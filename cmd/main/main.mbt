@@ -1,0 +1,437 @@
+///|
+let usage : String =
+  #|moon-zk setup <cubic|factor|mimc7|merkle_mimc|range8> [--seed N] [--out-vk FILE]
+  #|moon-zk prove <cubic|factor|mimc7|merkle_mimc|range8> [--seed N] [--blind N] [--out-dir DIR] [--x N] [--a N] [--b N] [--preimage N] [--key N] [--leaf N] [--val N] [--salt N]
+  #|moon-zk verify <vk.json> <public.json> <proof.json>
+  #|moon-zk eip197 <hex_input>
+  #|moon-zk inspect <cubic|factor|mimc7|merkle_mimc|range8> [--format text|md|json|r1cs-svg|pairing-svg] [--out FILE]
+  #|moon-zk bench [--iters N]
+
+///|
+fn parse_u64_arg(flag : String, raw : String) -> UInt64 raise @moon-zk.ZkError {
+  let n = @string.parse_int64(raw) catch {
+    _ =>
+      raise @moon-zk.ZkError::InvalidInput(
+        "invalid integer for \{flag}: \{raw}",
+      )
+  }
+  n.reinterpret_as_uint64()
+}
+
+///|
+fn parse_int_arg(flag : String, raw : String) -> Int32 raise @moon-zk.ZkError {
+  @string.parse_int(raw) catch {
+    _ =>
+      raise @moon-zk.ZkError::InvalidInput(
+        "invalid integer for \{flag}: \{raw}",
+      )
+  }
+}
+
+///|
+fn next_flag(
+  args : Array[String],
+  index : Int32,
+  flag : String,
+) -> String raise @moon-zk.ZkError {
+  guard index + 1 < args.length() else {
+    raise @moon-zk.ZkError::InvalidInput("\{flag} requires a value")
+  }
+  args[index + 1]
+}
+
+///|
+fn hex_to_bytes(raw : String) -> Bytes raise @moon-zk.ZkError {
+  let trimmed = raw.trim()
+  let clean = if trimmed.has_prefix("0x") || trimmed.has_prefix("0X") {
+    trimmed[2:].to_owned()
+  } else {
+    trimmed.to_owned()
+  }
+  if clean.length() % 2 != 0 {
+    raise @moon-zk.ZkError::InvalidInput("hex input must have even length")
+  }
+  let n = clean.length() / 2
+  let arr : FixedArray[Byte] = FixedArray::make(n, b'\x00')
+  fn nib(c : Int32) -> Int32 raise @moon-zk.ZkError {
+    if c >= 48 && c <= 57 {
+      c - 48
+    } else if c >= 97 && c <= 102 {
+      c - 87
+    } else if c >= 65 && c <= 70 {
+      c - 55
+    } else {
+      raise @moon-zk.ZkError::InvalidInput("invalid hex char code \{c}")
+    }
+  }
+  for i = 0; i < n; i = i + 1 {
+    let hi = nib(clean[i * 2].to_int())
+    let lo = nib(clean[i * 2 + 1].to_int())
+    arr[i] = ((hi << 4) | lo).to_byte()
+  }
+  Bytes::from_array(arr)
+}
+
+///|
+fn build_named_circuit(
+  name : String,
+  params : Map[String, String],
+) -> (@moon-zk.R1cs, Array[@moon-zk.Fr]) raise @moon-zk.ZkError {
+  fn get_fr(k : String, def : String) -> @moon-zk.Fr raise @moon-zk.ZkError {
+    let raw = match params.get(k) {
+      Some(v) => v
+      None => def
+    }
+    @moon-zk.Fr::from_str(raw)
+  }
+  match name {
+    "cubic" => @moon-zk.circuit_cubic(get_fr("x", "3"))
+    "factor" => @moon-zk.circuit_factor(get_fr("a", "17"), get_fr("b", "23"))
+    "mimc7" =>
+      @moon-zk.circuit_mimc7(
+        get_fr("preimage", "12345"),
+        get_fr("key", "67890"),
+      )
+    "merkle_mimc" =>
+      @moon-zk.circuit_merkle_mimc(
+        get_fr("leaf", "111"),
+        get_fr("s0", "222"),
+        true,
+        get_fr("s1", "333"),
+        false,
+      )
+    "range8" => {
+      let v_raw = match params.get("val") {
+        Some(v) => v
+        None => "173"
+      }
+      let v_int = parse_int_arg("--val", v_raw)
+      @moon-zk.circuit_range8(v_int, get_fr("salt", "9999"))
+    }
+    _ => raise @moon-zk.ZkError::InvalidInput("unknown circuit: \{name}")
+  }
+}
+
+///|
+async fn emit_text(content : String, out_path : String?) -> Unit {
+  match out_path {
+    Some(p) => @fs.write_file(p, content, create_mode=CreateOrTruncate)
+    None => println(content)
+  }
+}
+
+///|
+async fn cmd_setup(args : Array[String]) -> Int32 {
+  guard args.length() >= 2 else { raise @moon-zk.ZkError::InvalidInput(usage) }
+  let circuit = args[1]
+  let mut seed : UInt64 = 0x2026112700000001UL
+  let mut out_vk : String? = None
+  let params : Map[String, String] = Map([])
+  let mut i = 2
+  while i < args.length() {
+    match args[i] {
+      "--seed" => {
+        seed = parse_u64_arg("--seed", next_flag(args, i, "--seed"))
+        i = i + 2
+      }
+      "--out-vk" => {
+        out_vk = Some(next_flag(args, i, "--out-vk"))
+        i = i + 2
+      }
+      other => raise @moon-zk.ZkError::InvalidInput("unknown flag: \{other}")
+    }
+  }
+  let (r1cs, _) = build_named_circuit(circuit, params)
+  let (_, vk) = @moon-zk.groth16_setup(r1cs, seed~)
+  emit_text(@moon-zk.vk_to_snarkjs_json(vk).stringify(), out_vk)
+  0
+}
+
+///|
+async fn cmd_prove(args : Array[String]) -> Int32 {
+  guard args.length() >= 2 else { raise @moon-zk.ZkError::InvalidInput(usage) }
+  let circuit = args[1]
+  let mut seed : UInt64 = 0x2026112700000001UL
+  let mut blind : UInt64 = 0x5a4b50524f4f4601UL
+  let mut out_dir : String? = None
+  let params : Map[String, String] = Map([])
+  let mut i = 2
+  while i < args.length() {
+    match args[i] {
+      "--seed" => {
+        seed = parse_u64_arg("--seed", next_flag(args, i, "--seed"))
+        i = i + 2
+      }
+      "--blind" => {
+        blind = parse_u64_arg("--blind", next_flag(args, i, "--blind"))
+        i = i + 2
+      }
+      "--out-dir" => {
+        out_dir = Some(next_flag(args, i, "--out-dir"))
+        i = i + 2
+      }
+      "--x" => {
+        params.set("x", next_flag(args, i, "--x"))
+        i = i + 2
+      }
+      "--a" => {
+        params.set("a", next_flag(args, i, "--a"))
+        i = i + 2
+      }
+      "--b" => {
+        params.set("b", next_flag(args, i, "--b"))
+        i = i + 2
+      }
+      "--preimage" => {
+        params.set("preimage", next_flag(args, i, "--preimage"))
+        i = i + 2
+      }
+      "--key" => {
+        params.set("key", next_flag(args, i, "--key"))
+        i = i + 2
+      }
+      "--leaf" => {
+        params.set("leaf", next_flag(args, i, "--leaf"))
+        i = i + 2
+      }
+      "--val" => {
+        params.set("val", next_flag(args, i, "--val"))
+        i = i + 2
+      }
+      "--salt" => {
+        params.set("salt", next_flag(args, i, "--salt"))
+        i = i + 2
+      }
+      other => raise @moon-zk.ZkError::InvalidInput("unknown flag: \{other}")
+    }
+  }
+  let (r1cs, witness) = build_named_circuit(circuit, params)
+  let (pk, vk) = @moon-zk.groth16_setup(r1cs, seed~)
+  let proof = @moon-zk.groth16_prove(pk, r1cs, witness, blinding_seed=blind)
+  let pub_in = r1cs.public_inputs(witness)
+  let ok = @moon-zk.groth16_verify(vk, pub_in, proof)
+  let vk_str = @moon-zk.vk_to_snarkjs_json(vk).stringify()
+  let proof_str = @moon-zk.proof_to_snarkjs_json(proof).stringify()
+  let pub_str = @moon-zk.public_inputs_to_snarkjs_json(pub_in).stringify()
+  let summary = @moon-zk.build_run_summary(r1cs, witness, ok)
+  let r1cs_svg = @moon-zk.render_r1cs_svg(r1cs, witness=Some(witness))
+  let pair_svg = @moon-zk.render_pairing_svg(
+    r1cs.name,
+    r1cs.constraints.length(),
+    r1cs.num_wires,
+    r1cs.num_public,
+    ok,
+    proof,
+  )
+
+  match out_dir {
+    Some(dir) => {
+      @fs.write_file(
+        "\{dir}/verification_key.json",
+        vk_str,
+        create_mode=CreateOrTruncate,
+      )
+      @fs.write_file(
+        "\{dir}/proof.json",
+        proof_str,
+        create_mode=CreateOrTruncate,
+      )
+      @fs.write_file(
+        "\{dir}/public.json",
+        pub_str,
+        create_mode=CreateOrTruncate,
+      )
+      @fs.write_file(
+        "\{dir}/summary.json",
+        @moon-zk.render_report_json(summary).stringify(),
+        create_mode=CreateOrTruncate,
+      )
+      @fs.write_file("\{dir}/r1cs.svg", r1cs_svg, create_mode=CreateOrTruncate)
+      @fs.write_file(
+        "\{dir}/pairing.svg",
+        pair_svg,
+        create_mode=CreateOrTruncate,
+      )
+      println(@moon-zk.render_report_text(summary))
+    }
+    None => {
+      let obj : Map[String, Json] = {
+        "verified": Json::boolean(ok),
+        "summary": @moon-zk.render_report_json(summary),
+        "vk": @moon-zk.vk_to_snarkjs_json(vk),
+        "proof": @moon-zk.proof_to_snarkjs_json(proof),
+        "public": @moon-zk.public_inputs_to_snarkjs_json(pub_in),
+      }
+      println(Json::object(obj).stringify())
+    }
+  }
+  if ok {
+    0
+  } else {
+    1
+  }
+}
+
+///|
+async fn cmd_verify(args : Array[String]) -> Int32 {
+  guard args.length() >= 4 else { raise @moon-zk.ZkError::InvalidInput(usage) }
+  let vk_raw = @fs.read_file(args[1]).text()
+  let pub_raw = @fs.read_file(args[2]).text()
+  let proof_raw = @fs.read_file(args[3]).text()
+  let ok = @moon-zk.verify_snarkjs_json(vk_raw, pub_raw, proof_raw)
+  if ok {
+    println("VERIFIED")
+    0
+  } else {
+    println("REJECTED")
+    1
+  }
+}
+
+///|
+fn cmd_eip197(args : Array[String]) -> Int32 raise @moon-zk.ZkError {
+  guard args.length() >= 2 else { raise @moon-zk.ZkError::InvalidInput(usage) }
+  let raw_hex = args[1]
+  let bytes = if raw_hex == "empty" || raw_hex.length() == 0 {
+    Bytes::new(0)
+  } else {
+    hex_to_bytes(raw_hex)
+  }
+  let ok = @moon-zk.eip197_ecpairing(bytes[:])
+  if ok {
+    println("VALID")
+    0
+  } else {
+    println("INVALID")
+    1
+  }
+}
+
+///|
+async fn cmd_inspect(args : Array[String]) -> Int32 {
+  guard args.length() >= 2 else { raise @moon-zk.ZkError::InvalidInput(usage) }
+  let circuit = args[1]
+  let mut format = "text"
+  let mut out_path : String? = None
+  let params : Map[String, String] = Map([])
+  let mut i = 2
+  while i < args.length() {
+    match args[i] {
+      "--format" => {
+        format = next_flag(args, i, "--format")
+        i = i + 2
+      }
+      "--out" => {
+        out_path = Some(next_flag(args, i, "--out"))
+        i = i + 2
+      }
+      other => raise @moon-zk.ZkError::InvalidInput("unknown flag: \{other}")
+    }
+  }
+  let (r1cs, witness) = build_named_circuit(circuit, params)
+  let (pk, vk) = @moon-zk.groth16_setup(r1cs)
+  let proof = @moon-zk.groth16_prove(pk, r1cs, witness)
+  let ok = @moon-zk.groth16_verify(vk, r1cs.public_inputs(witness), proof)
+  let summary = @moon-zk.build_run_summary(r1cs, witness, ok)
+  let content = match format {
+    "md" => @moon-zk.render_report_markdown(summary)
+    "json" => @moon-zk.render_report_json(summary).stringify()
+    "r1cs-svg" => @moon-zk.render_r1cs_svg(r1cs, witness=Some(witness))
+    "pairing-svg" =>
+      @moon-zk.render_pairing_svg(
+        r1cs.name,
+        r1cs.constraints.length(),
+        r1cs.num_wires,
+        r1cs.num_public,
+        ok,
+        proof,
+      )
+    _ => @moon-zk.render_report_text(summary)
+  }
+  emit_text(content, out_path)
+  0
+}
+
+///|
+fn cmd_bench(args : Array[String]) -> Int32 raise @moon-zk.ZkError {
+  let mut iters = 3
+  let mut i = 1
+  while i < args.length() {
+    match args[i] {
+      "--iters" => {
+        iters = parse_int_arg("--iters", next_flag(args, i, "--iters"))
+        i = i + 2
+      }
+      other => raise @moon-zk.ZkError::InvalidInput("unknown flag: \{other}")
+    }
+  }
+  let g1 = @moon-zk.G1Affine::generator()
+  let g2 = @moon-zk.G2Affine::generator()
+  let mut pair_ok = true
+  for _k = 0; _k < iters; _k = _k + 1 {
+    let gt = @moon-zk.pairing(g1, g2)
+    if gt.is_one() {
+      pair_ok = false
+    }
+  }
+  let (r1cs, witness) = @moon-zk.circuit_cubic(@moon-zk.Fr::from_u64(3UL))
+  let (pk, vk) = @moon-zk.groth16_setup(r1cs)
+  let pub_in = r1cs.public_inputs(witness)
+  let mut proof = @moon-zk.groth16_prove(pk, r1cs, witness)
+  for _k = 1; _k < iters; _k = _k + 1 {
+    proof = @moon-zk.groth16_prove(pk, r1cs, witness)
+  }
+  let mut ver_ok = true
+  for _k = 0; _k < iters; _k = _k + 1 {
+    if !@moon-zk.groth16_verify(vk, pub_in, proof) {
+      ver_ok = false
+    }
+  }
+  let obj : Map[String, Json] = {
+    "iters": Json::number(iters.to_double()),
+    "pairing_ok": Json::boolean(pair_ok),
+    "verify_ok": Json::boolean(ver_ok),
+  }
+  println(Json::object(obj).stringify())
+  if pair_ok && ver_ok {
+    0
+  } else {
+    1
+  }
+}
+
+///|
+async fn run(args : Array[String]) -> Int32 {
+  match args.get(0) {
+    Some("setup") => cmd_setup(args)
+    Some("prove") => cmd_prove(args)
+    Some("verify") => cmd_verify(args)
+    Some("eip197") => cmd_eip197(args)
+    Some("inspect") => cmd_inspect(args)
+    Some("bench") => cmd_bench(args)
+    _ => raise @moon-zk.ZkError::InvalidInput(usage)
+  }
+}
+
+///|
+async fn main {
+  let args = @env.args()
+  if args.length() == 2 && (args[1] == "--help" || args[1] == "-h") {
+    println(usage)
+    return
+  }
+  let exit_code = match
+    (@async.with_timeout_opt(120_000, () => run(args[1:].to_owned())) catch {
+      error => {
+        println(@moon-zk.error_message(error))
+        Some(2)
+      }
+    }) {
+    Some(code) => code
+    None => {
+      println("operation timed out after 120s")
+      2
+    }
+  }
+  @env.exit(exit_code)
+}

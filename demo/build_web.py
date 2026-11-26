@@ -1,0 +1,125 @@
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DOCS = ROOT / "docs"
+FIXTURES_DIR = ROOT / "demo" / "fixtures" / "snarkjs_external"
+
+CIRCUIT_PRESETS = [
+    {
+        "id": "cubic",
+        "title": "Cubic Equation (x^3 + x + 5 = y)",
+        "tag": "Classic",
+        "description": "Vitalik's canonical R1CS/QAP example: prove knowledge of secret x satisfying x^3 + x + 5 = y without revealing x.",
+        "fields": [{"key": "x", "label": "Secret x", "default": "3"}],
+    },
+    {
+        "id": "factor",
+        "title": "Non-Trivial Factorization (a * b = N)",
+        "tag": "Privacy",
+        "description": "Prove knowledge of secret factors a, b with a*b = N and a != 1, b != 1 (enforced via multiplicative inverses of a-1 and b-1).",
+        "fields": [
+            {"key": "a", "label": "Secret factor a", "default": "17"},
+            {"key": "b", "label": "Secret factor b", "default": "23"},
+        ],
+    },
+    {
+        "id": "mimc7",
+        "title": "MiMC-7 Hash Preimage",
+        "tag": "Hash ZK",
+        "description": "10-round algebraic MiMC-7 permutation over BN254 F_r: prove knowledge of (preimage, key) hashing to public digest.",
+        "fields": [
+            {"key": "preimage", "label": "Secret preimage", "default": "12345"},
+            {"key": "key", "label": "Secret key", "default": "67890"},
+        ],
+    },
+    {
+        "id": "merkle_mimc",
+        "title": "2-Level MiMC Merkle Membership",
+        "tag": "Merkle",
+        "description": "Prove that a secret leaf belongs to a public MiMC-7 Merkle root via boolean direction selectors and conditional swaps.",
+        "fields": [
+            {"key": "leaf", "label": "Secret leaf", "default": "111"},
+            {"key": "sibling0", "label": "Sibling level 0", "default": "222"},
+            {"key": "sibling1", "label": "Sibling level 1", "default": "333"},
+        ],
+    },
+    {
+        "id": "range8",
+        "title": "8-Bit Range Proof + Commitment",
+        "tag": "Range",
+        "description": "Prove secret value lies in [0, 255] via 8 boolean bit constraints while matching a public MiMC-7 commitment H(value, salt).",
+        "fields": [
+            {"key": "value", "label": "Secret value (0..255)", "default": "173"},
+            {"key": "salt", "label": "Secret salt", "default": "9999"},
+        ],
+    },
+]
+
+
+def main() -> None:
+    cmd = ["moon", "build", "--target", "js", "--release", "--deny-warn", "web"]
+    print("Running:", " ".join(cmd))
+    subprocess.run(cmd, cwd=ROOT, check=True)
+
+    built_js = ROOT / "_build" / "js" / "release" / "build" / "web" / "web.js"
+    if not built_js.exists():
+        raise FileNotFoundError(f"Expected JS build artifact not found: {built_js}")
+
+    DOCS.mkdir(parents=True, exist_ok=True)
+    target_js = DOCS / "moon-zk.js"
+    shutil.copy2(built_js, target_js)
+    print(f"Copied {built_js} -> {target_js} ({target_js.stat().st_size} bytes)")
+
+    external_fixture = None
+    vk_file = FIXTURES_DIR / "verification_key.json"
+    pub_file = FIXTURES_DIR / "public.json"
+    proof_file = FIXTURES_DIR / "proof.json"
+    if vk_file.exists() and pub_file.exists() and proof_file.exists():
+        external_fixture = {
+            "title": "Official snarkjs@0.7.4 Groth16 Proof (7 * 13 = 91)",
+            "vk": json.loads(vk_file.read_text(encoding="utf-8")),
+            "public": json.loads(pub_file.read_text(encoding="utf-8")),
+            "proof": json.loads(proof_file.read_text(encoding="utf-8")),
+        }
+
+    presets_js = DOCS / "presets.js"
+    payload = {
+        "circuits": CIRCUIT_PRESETS,
+        "externalSnarkjs": external_fixture,
+    }
+    presets_js.write_text(
+        "globalThis.MOON_ZK_PRESETS = " + json.dumps(payload, ensure_ascii=False) + ";\n",
+        encoding="utf-8",
+    )
+    print(f"Wrote {presets_js} ({presets_js.stat().st_size} bytes)")
+
+    smoke = r"""
+require('./docs/moon-zk.js');
+require('./docs/presets.js');
+const Z = globalThis.MoonZk;
+for (const c of globalThis.MOON_ZK_PRESETS.circuits) {
+  const params = {};
+  for (const f of c.fields) params[f.key] = f.default;
+  const okRes = Z.proveCircuit(c.id, params, { tamper: false });
+  if (!okRes.ok || !okRes.verified) throw new Error('web proveCircuit failed for ' + c.id + ': ' + okRes.error);
+  if (!okRes.r1cs_svg.includes('moon-zk-r1cs')) throw new Error('missing r1cs svg for ' + c.id);
+  if (!okRes.pairing_svg.includes('moon-zk-pairing')) throw new Error('missing pairing svg for ' + c.id);
+  const badRes = Z.proveCircuit(c.id, params, { tamper: true });
+  if (!badRes.ok || badRes.verified) throw new Error('tampered proof was not rejected for ' + c.id);
+  console.log('WEB_SMOKE_OK', c.id, 'constraints=' + okRes.summary.num_constraints, 'verified=true', 'tamper=false');
+}
+const ext = globalThis.MOON_ZK_PRESETS.externalSnarkjs;
+if (ext) {
+  const vr = Z.verifySnarkjs(ext.vk, ext.public, ext.proof);
+  if (!vr.ok || !vr.verified) throw new Error('external snarkjs verify failed: ' + vr.error);
+  console.log('WEB_SMOKE_OK external_snarkjs verified=true');
+}
+"""
+    subprocess.run(["node", "-e", smoke], cwd=ROOT, check=True)
+
+
+if __name__ == "__main__":
+    main()

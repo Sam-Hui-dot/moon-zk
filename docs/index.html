@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>moon-zk — Zero-Upload BN254 Groth16 zk-SNARK Studio</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --panel: #0f172a;
+      --panel-2: #162036;
+      --border: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --pass: #22c55e;
+      --fail: #ef4444;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at top right, #0f1d38 0%, var(--bg) 55%);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      line-height: 1.5;
+    }
+    header {
+      padding: 20px 28px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: rgba(7, 11, 20, 0.85);
+      backdrop-filter: blur(8px);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    h1 { margin: 0; font-size: 1.25rem; letter-spacing: 0.02em; }
+    .subtitle { color: var(--muted); font-size: 0.86rem; }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      border: 1px solid #334155;
+      background: #0f172a;
+      color: var(--accent);
+    }
+    .container { max-width: 1240px; margin: 0 auto; padding: 24px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+    .tab-btn {
+      background: var(--panel);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 9px 16px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .tab-btn.active {
+      color: #0b1220;
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 330px 1fr;
+      gap: 20px;
+    }
+    @media (max-width: 920px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+    }
+    .preset-list { display: flex; flex-direction: column; gap: 8px; }
+    .preset-btn {
+      text-align: left;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .preset-btn.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .preset-title { font-weight: 700; font-size: 0.9rem; display: flex; justify-content: space-between; }
+    .preset-desc { color: var(--muted); font-size: 0.78rem; margin-top: 4px; }
+    .field { margin-top: 12px; }
+    .field label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; }
+    .field input, textarea {
+      width: 100%;
+      background: #070b14;
+      color: var(--text);
+      border: 1px solid #334155;
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.85rem;
+    }
+    .actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+    .btn {
+      border: none;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 0.86rem;
+    }
+    .btn-primary { background: var(--accent); color: #07101f; }
+    .btn-danger { background: #7f1d1d; color: #fecaca; border: 1px solid #ef4444; }
+    .status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border-radius: 10px;
+      margin-bottom: 16px;
+      font-family: ui-monospace, monospace;
+      font-size: 0.9rem;
+    }
+    .status-pass { background: rgba(34, 197, 94, 0.14); border: 1px solid var(--pass); color: #86efac; }
+    .status-fail { background: rgba(239, 68, 68, 0.16); border: 1px solid var(--fail); color: #fca5a5; }
+    .svg-box { overflow-x: auto; margin-bottom: 16px; }
+    .svg-box svg { max-width: 100%; height: auto; display: block; }
+    pre {
+      background: #070b14;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      overflow: auto;
+      max-height: 260px;
+      font-size: 0.78rem;
+      color: #cbd5e1;
+    }
+    .hidden { display: none; }
+    .json-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 720px) { .json-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>moon-zk Studio <span class="badge">BN254 Groth16 • 100% Pure MoonBit</span></h1>
+      <div class="subtitle">Zero-upload browser zk-SNARK prover, R1CS visualizer &amp; official snarkjs / EIP-197 verifier</div>
+    </div>
+    <div>
+      <a href="https://github.com/Sam-Hui-dot/moon-zk" style="color:#38bdf8;text-decoration:none;font-weight:600;">GitHub &rarr;</a>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="tabs">
+      <button class="tab-btn active" id="tab-prover">Interactive Groth16 Prover (5 Circuits)</button>
+      <button class="tab-btn" id="tab-verifier">External snarkjs Proof Verifier</button>
+    </div>
+
+    <div id="panel-prover" class="grid">
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:10px;">Select Circuit</div>
+        <div id="preset-list" class="preset-list"></div>
+        <div id="input-fields"></div>
+        <div class="actions">
+          <button class="btn btn-primary" id="btn-prove">Prove &amp; Verify</button>
+          <button class="btn btn-danger" id="btn-tamper">Tamper pi_a (Test Forgery)</button>
+        </div>
+        <div id="timing" class="subtitle" style="margin-top:10px;"></div>
+      </div>
+
+      <div class="card">
+        <div id="status-bar" class="status-bar status-pass">Ready — click Prove &amp; Verify</div>
+        <div class="svg-box" id="pairing-svg"></div>
+        <div class="svg-box" id="r1cs-svg"></div>
+        <div class="json-grid">
+          <div>
+            <div style="font-weight:700;font-size:0.85rem;margin-bottom:6px;">proof.json (snarkjs format)</div>
+            <pre id="out-proof"></pre>
+          </div>
+          <div>
+            <div style="font-weight:700;font-size:0.85rem;margin-bottom:6px;">public.json &amp; verification_key.json</div>
+            <pre id="out-vk"></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="panel-verifier" class="card hidden">
+      <div style="font-weight:700;margin-bottom:8px;">Verify Any Standard snarkjs BN254 Groth16 Proof Locally</div>
+      <div class="subtitle" style="margin-bottom:14px;">Preloaded with an authentic proof generated by official <code>snarkjs@0.7.4</code>. Edit any coordinate or public signal to verify tamper rejection.</div>
+      <div class="json-grid">
+        <div>
+          <label style="font-size:0.8rem;color:#94a3b8;">verification_key.json</label>
+          <textarea id="ext-vk" rows="10"></textarea>
+        </div>
+        <div>
+          <label style="font-size:0.8rem;color:#94a3b8;">proof.json</label>
+          <textarea id="ext-proof" rows="10"></textarea>
+        </div>
+      </div>
+      <div class="field">
+        <label>public.json</label>
+        <input id="ext-pub" type="text" />
+      </div>
+      <div class="actions">
+        <button class="btn btn-primary" id="btn-ext-verify">Verify Pairing Equation</button>
+        <button class="btn btn-danger" id="btn-ext-tamper">Tamper public[0] (+1)</button>
+      </div>
+      <div id="ext-status" class="status-bar status-pass" style="margin-top:14px;">Ready</div>
+      <div class="svg-box" id="ext-svg"></div>
+    </div>
+  </div>
+
+  <script src="./moon-zk.js"></script>
+  <script src="./presets.js"></script>
+  <script>
+    const presets = globalThis.MOON_ZK_PRESETS.circuits;
+    let activeCircuit = presets[0];
+
+    function renderPresets() {
+      const list = document.getElementById('preset-list');
+      list.innerHTML = '';
+      for (const c of presets) {
+        const btn = document.createElement('button');
+        btn.className = 'preset-btn' + (c.id === activeCircuit.id ? ' active' : '');
+        btn.innerHTML = `<div class="preset-title"><span>${c.title}</span><span class="badge">${c.tag}</span></div><div class="preset-desc">${c.description}</div>`;
+        btn.onclick = () => { activeCircuit = c; renderPresets(); renderInputs(); runProve(false); };
+        list.appendChild(btn);
+      }
+    }
+
+    function renderInputs() {
+      const box = document.getElementById('input-fields');
+      box.innerHTML = '';
+      for (const f of activeCircuit.fields) {
+        const div = document.createElement('div');
+        div.className = 'field';
+        div.innerHTML = `<label>${f.label}</label><input id="in-${f.key}" value="${f.default}" />`;
+        box.appendChild(div);
+      }
+    }
+
+    function runProve(tamper) {
+      const params = {};
+      for (const f of activeCircuit.fields) {
+        params[f.key] = document.getElementById('in-' + f.key).value.trim();
+      }
+      const t0 = performance.now();
+      const res = globalThis.MoonZk.proveCircuit(activeCircuit.id, params, { tamper });
+      const dt = (performance.now() - t0).toFixed(1);
+      const bar = document.getElementById('status-bar');
+      document.getElementById('timing').textContent = `Local browser execution time: ${dt} ms (zero network upload)`;
+
+      if (!res.ok) {
+        bar.className = 'status-bar status-fail';
+        bar.textContent = 'ERROR: ' + res.error;
+        return;
+      }
+      if (res.verified) {
+        bar.className = 'status-bar status-pass';
+        bar.textContent = `VERIFIED (PASS) — ${res.summary.circuit} | constraints=${res.summary.num_constraints} | public=${JSON.stringify(res.public)}`;
+      } else {
+        bar.className = 'status-bar status-fail';
+        bar.textContent = `REJECTED (FAIL) — Forged/tampered pi_a caught by Optimal Ate Pairing check!`;
+      }
+      document.getElementById('pairing-svg').innerHTML = res.pairing_svg;
+      document.getElementById('r1cs-svg').innerHTML = res.r1cs_svg;
+      document.getElementById('out-proof').textContent = JSON.stringify(res.proof, null, 2);
+      document.getElementById('out-vk').textContent = JSON.stringify({ public: res.public, vk: res.vk }, null, 2);
+    }
+
+    document.getElementById('btn-prove').onclick = () => runProve(false);
+    document.getElementById('btn-tamper').onclick = () => runProve(true);
+
+    // Tabs
+    const tabProver = document.getElementById('tab-prover');
+    const tabVerifier = document.getElementById('tab-verifier');
+    const panelProver = document.getElementById('panel-prover');
+    const panelVerifier = document.getElementById('panel-verifier');
+    tabProver.onclick = () => {
+      tabProver.classList.add('active'); tabVerifier.classList.remove('active');
+      panelProver.classList.remove('hidden'); panelVerifier.classList.add('hidden');
+    };
+    tabVerifier.onclick = () => {
+      tabVerifier.classList.add('active'); tabProver.classList.remove('active');
+      panelVerifier.classList.remove('hidden'); panelProver.classList.add('hidden');
+      runExtVerify();
+    };
+
+    // External snarkjs verifier
+    const ext = globalThis.MOON_ZK_PRESETS.externalSnarkjs;
+    if (ext) {
+      document.getElementById('ext-vk').value = JSON.stringify(ext.vk, null, 2);
+      document.getElementById('ext-proof').value = JSON.stringify(ext.proof, null, 2);
+      document.getElementById('ext-pub').value = JSON.stringify(ext.public);
+    }
+
+    function runExtVerify() {
+      const vk = document.getElementById('ext-vk').value;
+      const proof = document.getElementById('ext-proof').value;
+      const pub = document.getElementById('ext-pub').value;
+      const t0 = performance.now();
+      const res = globalThis.MoonZk.verifySnarkjs(vk, pub, proof);
+      const dt = (performance.now() - t0).toFixed(1);
+      const bar = document.getElementById('ext-status');
+      if (!res.ok) {
+        bar.className = 'status-bar status-fail';
+        bar.textContent = 'PARSE / SUBGROUP ERROR: ' + res.error;
+        document.getElementById('ext-svg').innerHTML = '';
+        return;
+      }
+      if (res.verified) {
+        bar.className = 'status-bar status-pass';
+        bar.textContent = `VERIFIED (PASS) in ${dt} ms — External snarkjs proof satisfies BN254 Groth16 pairing equation`;
+      } else {
+        bar.className = 'status-bar status-fail';
+        bar.textContent = `REJECTED (FAIL) in ${dt} ms — Pairing equation != 1_GT`;
+      }
+      document.getElementById('ext-svg').innerHTML = res.pairing_svg;
+    }
+
+    document.getElementById('btn-ext-verify').onclick = runExtVerify;
+    document.getElementById('btn-ext-tamper').onclick = () => {
+      try {
+        const arr = JSON.parse(document.getElementById('ext-pub').value);
+        arr[0] = (BigInt(arr[0]) + 1n).toString();
+        document.getElementById('ext-pub').value = JSON.stringify(arr);
+        runExtVerify();
+      } catch (e) {}
+    };
+
+    renderPresets();
+    renderInputs();
+    runProve(false);
+  </script>
+</body>
+</html>

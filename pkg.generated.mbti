@@ -1,0 +1,549 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "Sam-Hui-dot/moon-zk"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn build_run_summary(R1cs, Array[Fr], Bool) -> ZkRunSummary
+
+pub fn circuit_cubic(Fr) -> (R1cs, Array[Fr]) raise ZkError
+
+pub fn circuit_factor(Fr, Fr) -> (R1cs, Array[Fr]) raise ZkError
+
+pub fn circuit_merkle_mimc(Fr, Fr, Bool, Fr, Bool) -> (R1cs, Array[Fr]) raise ZkError
+
+pub fn circuit_mimc7(Fr, Fr) -> (R1cs, Array[Fr]) raise ZkError
+
+pub fn circuit_range8(Int32, Fr) -> (R1cs, Array[Fr]) raise ZkError
+
+pub fn compute_qap_h(R1cs, Array[Fr]) -> Array[Fr] raise ZkError
+
+pub fn coset_fft_in_place(Array[Fr], Fr, Fr) -> Unit
+
+pub fn coset_ifft_in_place(Array[Fr], Fr, Fr) -> Unit raise ZkError
+
+pub fn eip196_ecadd(BytesView) -> Bytes raise ZkError
+
+pub fn eip196_ecmul(BytesView) -> Bytes raise ZkError
+
+pub fn eip197_ecpairing(BytesView) -> Bool raise ZkError
+
+pub fn eip197_encode_pairs(Array[(G1Affine, G2Affine)]) -> Bytes
+
+pub fn error_message(Error) -> String
+
+pub fn fft_in_place(Array[Fr], Fr) -> Unit
+
+pub fn final_exponentiation(Fq12) -> Fq12
+
+pub let fp_modulus : U256
+
+pub let fr_modulus : U256
+
+pub fn g1_from_snarkjs_json(@json.Json, ctx? : String) -> G1Affine raise ZkError
+
+pub fn g1_msm(Array[G1Affine], Array[Fr]) -> G1Projective raise ZkError
+
+pub fn g1_to_snarkjs_json(G1Affine) -> @json.Json
+
+pub let g2_b : Fq2
+
+pub fn g2_from_snarkjs_json(@json.Json, ctx? : String) -> G2Affine raise ZkError
+
+pub fn g2_msm(Array[G2Affine], Array[Fr]) -> G2Projective raise ZkError
+
+pub fn g2_to_snarkjs_json(G2Affine) -> @json.Json
+
+pub fn groth16_prove(ProvingKey, R1cs, Array[Fr], r? : Fr?, s? : Fr?, blinding_seed? : UInt64) -> Proof raise ZkError
+
+pub fn groth16_setup(R1cs, seed? : UInt64) -> (ProvingKey, VerifyingKey) raise ZkError
+
+pub fn groth16_verify(VerifyingKey, Array[Fr], Proof) -> Bool raise ZkError
+
+pub fn ifft_in_place(Array[Fr], Fr) -> Unit raise ZkError
+
+pub fn miller_loop(Array[(G1Affine, G2Affine)]) -> Fq12
+
+pub fn mimc7_hash(Fr, Fr) -> Fr
+
+pub fn mont_mul(U256, U256, U256, UInt64) -> U256
+
+pub fn mont_reduce(FixedArray[UInt64], U256, UInt64) -> U256
+
+pub fn multi_pairing(Array[(G1Affine, G2Affine)]) -> Fq12
+
+pub fn multi_pairing_check(Array[(G1Affine, G2Affine)]) -> Bool
+
+pub fn next_power_of_two(Int32) -> (Int32, Int32)
+
+pub fn pairing(G1Affine, G2Affine) -> Fq12
+
+pub fn proof_from_snarkjs_str(String) -> Proof raise ZkError
+
+pub fn proof_to_snarkjs_json(Proof) -> @json.Json
+
+pub fn public_inputs_from_snarkjs_str(String) -> Array[Fr] raise ZkError
+
+pub fn public_inputs_to_snarkjs_json(Array[Fr]) -> @json.Json
+
+pub fn render_pairing_svg(String, Int32, Int32, Int32, Bool, Proof) -> String
+
+pub fn render_r1cs_svg(R1cs, witness? : Array[Fr]?) -> String
+
+pub fn render_report_json(ZkRunSummary) -> @json.Json
+
+pub fn render_report_markdown(ZkRunSummary) -> String
+
+pub fn render_report_text(ZkRunSummary) -> String
+
+pub fn verify_snarkjs_json(String, String, String) -> Bool raise ZkError
+
+pub fn vk_from_snarkjs_str(String) -> VerifyingKey raise ZkError
+
+pub fn vk_to_snarkjs_json(VerifyingKey) -> @json.Json
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror ZkError {
+  InvalidFieldElement(String)
+  InvalidCurvePoint(String)
+  InvalidSubgroup(String)
+  InvalidR1cs(String)
+  UnsatisfiedConstraint(String)
+  InvalidProof(String)
+  InvalidJson(String)
+  InvalidInput(String)
+}
+pub fn ZkError::equal(Self, Self) -> Bool
+pub fn ZkError::not_equal(Self, Self) -> Bool
+pub fn ZkError::to_repr(Self) -> @debug.Repr
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct Constraint {
+  a : LinearCombination
+  b : LinearCombination
+  c : LinearCombination
+  label : String
+}
+pub fn Constraint::equal(Self, Self) -> Bool
+pub fn Constraint::not_equal(Self, Self) -> Bool
+pub fn Constraint::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct Fp {
+  v : U256
+}
+pub fn Fp::add(Self, Self) -> Self
+pub fn Fp::double(Self) -> Self
+pub fn Fp::equal(Self, Self) -> Bool
+pub fn Fp::from_be_bytes(BytesView) -> Self raise ZkError
+pub fn Fp::from_decimal(String) -> Self raise ZkError
+pub fn Fp::from_hex(String) -> Self raise ZkError
+pub fn Fp::from_int(Int32) -> Self
+pub fn Fp::from_str(String) -> Self raise ZkError
+pub fn Fp::from_u256(U256) -> Self raise ZkError
+pub fn Fp::from_u64(UInt64) -> Self
+pub fn Fp::hash(Self) -> Int32
+pub fn Fp::hash_combine(Self, Hasher) -> Unit
+pub fn Fp::inv(Self) -> Self?
+pub fn Fp::is_zero(Self) -> Bool
+pub fn Fp::mul(Self, Self) -> Self
+pub fn Fp::neg(Self) -> Self
+pub fn Fp::not_equal(Self, Self) -> Bool
+pub fn Fp::one() -> Self
+pub fn Fp::output(Self, &Logger) -> Unit
+pub fn Fp::pow(Self, U256) -> Self
+pub fn Fp::sqrt(Self) -> Self?
+pub fn Fp::square(Self) -> Self
+pub fn Fp::sub(Self, Self) -> Self
+pub fn Fp::to_be_bytes(Self) -> Bytes
+pub fn Fp::to_decimal(Self) -> String
+pub fn Fp::to_hex(Self) -> String
+pub fn Fp::to_repr(Self) -> @debug.Repr
+pub fn Fp::to_string(Self) -> String
+pub fn Fp::to_u256(Self) -> U256
+pub fn Fp::zero() -> Self
+pub impl Add for Fp
+pub impl Mul for Fp
+pub impl Neg for Fp
+pub impl Show for Fp
+pub impl Sub for Fp
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct Fq12 {
+  c0 : Fq6
+  c1 : Fq6
+}
+pub fn Fq12::add(Self, Self) -> Self
+pub fn Fq12::conjugate(Self) -> Self
+pub fn Fq12::cyclotomic_pow_u64(Self, UInt64) -> Self
+pub fn Fq12::cyclotomic_square(Self) -> Self
+pub fn Fq12::equal(Self, Self) -> Bool
+pub fn Fq12::frobenius_map(Self, Int32) -> Self
+pub fn Fq12::hash(Self) -> Int32
+pub fn Fq12::hash_combine(Self, Hasher) -> Unit
+pub fn Fq12::inv(Self) -> Self?
+pub fn Fq12::is_one(Self) -> Bool
+pub fn Fq12::is_zero(Self) -> Bool
+pub fn Fq12::mul(Self, Self) -> Self
+pub fn Fq12::mul_by_034(Self, Fq2, Fq2, Fq2) -> Self
+pub fn Fq12::neg(Self) -> Self
+pub fn Fq12::new(Fq6, Fq6) -> Self
+pub fn Fq12::not_equal(Self, Self) -> Bool
+pub fn Fq12::one() -> Self
+pub fn Fq12::pow(Self, U256) -> Self
+pub fn Fq12::square(Self) -> Self
+pub fn Fq12::sub(Self, Self) -> Self
+pub fn Fq12::to_repr(Self) -> @debug.Repr
+pub fn Fq12::zero() -> Self
+pub impl Add for Fq12
+pub impl Mul for Fq12
+pub impl Neg for Fq12
+pub impl Sub for Fq12
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct Fq2 {
+  c0 : Fp
+  c1 : Fp
+}
+pub fn Fq2::add(Self, Self) -> Self
+pub fn Fq2::conjugate(Self) -> Self
+pub fn Fq2::double(Self) -> Self
+pub fn Fq2::equal(Self, Self) -> Bool
+pub fn Fq2::frobenius_map(Self, Int32) -> Self
+pub fn Fq2::hash(Self) -> Int32
+pub fn Fq2::hash_combine(Self, Hasher) -> Unit
+pub fn Fq2::inv(Self) -> Self?
+pub fn Fq2::is_zero(Self) -> Bool
+pub fn Fq2::mul(Self, Self) -> Self
+pub fn Fq2::mul_by_nonresidue(Self) -> Self
+pub fn Fq2::mul_fp(Self, Fp) -> Self
+pub fn Fq2::neg(Self) -> Self
+pub fn Fq2::new(Fp, Fp) -> Self
+pub fn Fq2::not_equal(Self, Self) -> Bool
+pub fn Fq2::one() -> Self
+pub fn Fq2::output(Self, &Logger) -> Unit
+pub fn Fq2::square(Self) -> Self
+pub fn Fq2::sub(Self, Self) -> Self
+pub fn Fq2::to_repr(Self) -> @debug.Repr
+pub fn Fq2::to_string(Self) -> String
+pub fn Fq2::zero() -> Self
+pub impl Add for Fq2
+pub impl Mul for Fq2
+pub impl Neg for Fq2
+pub impl Show for Fq2
+pub impl Sub for Fq2
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct Fq6 {
+  c0 : Fq2
+  c1 : Fq2
+  c2 : Fq2
+}
+pub fn Fq6::add(Self, Self) -> Self
+pub fn Fq6::double(Self) -> Self
+pub fn Fq6::equal(Self, Self) -> Bool
+pub fn Fq6::frobenius_map(Self, Int32) -> Self
+pub fn Fq6::hash(Self) -> Int32
+pub fn Fq6::hash_combine(Self, Hasher) -> Unit
+pub fn Fq6::inv(Self) -> Self?
+pub fn Fq6::is_zero(Self) -> Bool
+pub fn Fq6::mul(Self, Self) -> Self
+pub fn Fq6::mul_by_01(Self, Fq2, Fq2) -> Self
+pub fn Fq6::mul_by_1(Self, Fq2) -> Self
+pub fn Fq6::mul_by_nonresidue(Self) -> Self
+pub fn Fq6::neg(Self) -> Self
+pub fn Fq6::new(Fq2, Fq2, Fq2) -> Self
+pub fn Fq6::not_equal(Self, Self) -> Bool
+pub fn Fq6::one() -> Self
+pub fn Fq6::square(Self) -> Self
+pub fn Fq6::sub(Self, Self) -> Self
+pub fn Fq6::to_repr(Self) -> @debug.Repr
+pub fn Fq6::zero() -> Self
+pub impl Add for Fq6
+pub impl Mul for Fq6
+pub impl Neg for Fq6
+pub impl Sub for Fq6
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct Fr {
+  v : U256
+}
+pub fn Fr::add(Self, Self) -> Self
+pub fn Fr::double(Self) -> Self
+pub fn Fr::equal(Self, Self) -> Bool
+pub fn Fr::from_be_bytes(BytesView) -> Self raise ZkError
+pub fn Fr::from_decimal(String) -> Self raise ZkError
+pub fn Fr::from_hex(String) -> Self raise ZkError
+pub fn Fr::from_int(Int32) -> Self
+pub fn Fr::from_str(String) -> Self raise ZkError
+pub fn Fr::from_u256(U256) -> Self raise ZkError
+pub fn Fr::from_u256_mod(U256) -> Self
+pub fn Fr::from_u64(UInt64) -> Self
+pub fn Fr::hash(Self) -> Int32
+pub fn Fr::hash_combine(Self, Hasher) -> Unit
+pub fn Fr::inv(Self) -> Self?
+pub fn Fr::is_zero(Self) -> Bool
+pub fn Fr::mul(Self, Self) -> Self
+pub fn Fr::multiplicative_generator() -> Self
+pub fn Fr::neg(Self) -> Self
+pub fn Fr::not_equal(Self, Self) -> Bool
+pub fn Fr::one() -> Self
+pub fn Fr::output(Self, &Logger) -> Unit
+pub fn Fr::pow(Self, U256) -> Self
+pub fn Fr::root_of_unity(Int32) -> Self raise ZkError
+pub fn Fr::square(Self) -> Self
+pub fn Fr::sub(Self, Self) -> Self
+pub fn Fr::to_be_bytes(Self) -> Bytes
+pub fn Fr::to_decimal(Self) -> String
+pub fn Fr::to_hex(Self) -> String
+pub fn Fr::to_repr(Self) -> @debug.Repr
+pub fn Fr::to_string(Self) -> String
+pub fn Fr::to_u256(Self) -> U256
+pub fn Fr::zero() -> Self
+pub impl Add for Fr
+pub impl Mul for Fr
+pub impl Neg for Fr
+pub impl Show for Fr
+pub impl Sub for Fr
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct G1Affine {
+  x : Fp
+  y : Fp
+  infinity : Bool
+}
+pub fn G1Affine::equal(Self, Self) -> Bool
+pub fn G1Affine::from_eip196_bytes(BytesView) -> Self raise ZkError
+pub fn G1Affine::from_xy(Fp, Fp) -> Self raise ZkError
+pub fn G1Affine::from_xy_or_zero(Fp, Fp) -> Self raise ZkError
+pub fn G1Affine::generator() -> Self
+pub fn G1Affine::hash(Self) -> Int32
+pub fn G1Affine::hash_combine(Self, Hasher) -> Unit
+pub fn G1Affine::identity() -> Self
+pub fn G1Affine::is_identity(Self) -> Bool
+pub fn G1Affine::is_on_curve(Self) -> Bool
+pub fn G1Affine::neg(Self) -> Self
+pub fn G1Affine::not_equal(Self, Self) -> Bool
+pub fn G1Affine::scalar_mul(Self, Fr) -> G1Projective
+pub fn G1Affine::to_eip196_bytes(Self) -> Bytes
+pub fn G1Affine::to_projective(Self) -> G1Projective
+pub fn G1Affine::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct G1Projective {
+  x : Fp
+  y : Fp
+  z : Fp
+}
+pub fn G1Projective::add(Self, Self) -> Self
+pub fn G1Projective::add_mixed(Self, G1Affine) -> Self
+pub fn G1Projective::double(Self) -> Self
+pub fn G1Projective::equal(Self, Self) -> Bool
+pub fn G1Projective::generator() -> Self
+pub fn G1Projective::hash(Self) -> Int32
+pub fn G1Projective::hash_combine(Self, Hasher) -> Unit
+pub fn G1Projective::identity() -> Self
+pub fn G1Projective::is_identity(Self) -> Bool
+pub fn G1Projective::neg(Self) -> Self
+pub fn G1Projective::not_equal(Self, Self) -> Bool
+pub fn G1Projective::scalar_mul(Self, Fr) -> Self
+pub fn G1Projective::scalar_mul_u256(Self, U256) -> Self
+pub fn G1Projective::sub(Self, Self) -> Self
+pub fn G1Projective::to_affine(Self) -> G1Affine
+pub fn G1Projective::to_repr(Self) -> @debug.Repr
+pub impl Add for G1Projective
+pub impl Neg for G1Projective
+pub impl Sub for G1Projective
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct G2Affine {
+  x : Fq2
+  y : Fq2
+  infinity : Bool
+}
+pub fn G2Affine::equal(Self, Self) -> Bool
+pub fn G2Affine::frobenius_map_1(Self) -> Self
+pub fn G2Affine::frobenius_map_2(Self) -> Self
+pub fn G2Affine::from_eip197_bytes(BytesView) -> Self raise ZkError
+pub fn G2Affine::from_xy(Fq2, Fq2) -> Self raise ZkError
+pub fn G2Affine::from_xy_or_zero(Fq2, Fq2) -> Self raise ZkError
+pub fn G2Affine::generator() -> Self
+pub fn G2Affine::hash(Self) -> Int32
+pub fn G2Affine::hash_combine(Self, Hasher) -> Unit
+pub fn G2Affine::identity() -> Self
+pub fn G2Affine::is_identity(Self) -> Bool
+pub fn G2Affine::is_in_subgroup(Self) -> Bool
+pub fn G2Affine::is_on_curve(Self) -> Bool
+pub fn G2Affine::neg(Self) -> Self
+pub fn G2Affine::not_equal(Self, Self) -> Bool
+pub fn G2Affine::scalar_mul(Self, Fr) -> G2Projective
+pub fn G2Affine::to_eip197_bytes(Self) -> Bytes
+pub fn G2Affine::to_projective(Self) -> G2Projective
+pub fn G2Affine::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct G2Projective {
+  x : Fq2
+  y : Fq2
+  z : Fq2
+}
+pub fn G2Projective::add(Self, Self) -> Self
+pub fn G2Projective::add_mixed(Self, G2Affine) -> Self
+pub fn G2Projective::double(Self) -> Self
+pub fn G2Projective::equal(Self, Self) -> Bool
+pub fn G2Projective::generator() -> Self
+pub fn G2Projective::hash(Self) -> Int32
+pub fn G2Projective::hash_combine(Self, Hasher) -> Unit
+pub fn G2Projective::identity() -> Self
+pub fn G2Projective::is_identity(Self) -> Bool
+pub fn G2Projective::neg(Self) -> Self
+pub fn G2Projective::not_equal(Self, Self) -> Bool
+pub fn G2Projective::scalar_mul(Self, Fr) -> Self
+pub fn G2Projective::scalar_mul_u256(Self, U256) -> Self
+pub fn G2Projective::sub(Self, Self) -> Self
+pub fn G2Projective::to_affine(Self) -> G2Affine
+pub fn G2Projective::to_repr(Self) -> @debug.Repr
+pub impl Add for G2Projective
+pub impl Neg for G2Projective
+pub impl Sub for G2Projective
+
+#derive(Eq, @debug.Debug)
+pub struct LinearCombination {
+  terms : Array[(Int32, Fr)]
+}
+pub fn LinearCombination::add_lc(Self, Self) -> Self
+pub fn LinearCombination::add_term(Self, Int32, Fr) -> Self
+pub fn LinearCombination::equal(Self, Self) -> Bool
+pub fn LinearCombination::eval(Self, Array[Fr]) -> Fr
+pub fn LinearCombination::from_const(Fr) -> Self
+pub fn LinearCombination::from_wire(Int32) -> Self
+pub fn LinearCombination::not_equal(Self, Self) -> Bool
+pub fn LinearCombination::scale(Self, Fr) -> Self
+pub fn LinearCombination::sub_lc(Self, Self) -> Self
+pub fn LinearCombination::to_repr(Self) -> @debug.Repr
+pub fn LinearCombination::zero() -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct Proof {
+  a : G1Affine
+  b : G2Affine
+  c : G1Affine
+}
+pub fn Proof::equal(Self, Self) -> Bool
+pub fn Proof::new(G1Affine, G2Affine, G1Affine) -> Self
+pub fn Proof::not_equal(Self, Self) -> Bool
+pub fn Proof::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub struct ProvingKey {
+  vk : VerifyingKey
+  beta_g1 : G1Affine
+  delta_g1 : G1Affine
+  a_query : Array[G1Affine]
+  b_g1_query : Array[G1Affine]
+  b_g2_query : Array[G2Affine]
+  l_query : Array[G1Affine]
+  h_query : Array[G1Affine]
+}
+pub fn ProvingKey::equal(Self, Self) -> Bool
+pub fn ProvingKey::not_equal(Self, Self) -> Bool
+pub fn ProvingKey::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub struct R1cs {
+  name : String
+  num_public : Int32
+  num_wires : Int32
+  wire_names : Array[String]
+  constraints : Array[Constraint]
+}
+pub fn R1cs::check_witness(Self, Array[Fr]) -> Unit raise ZkError
+pub fn R1cs::equal(Self, Self) -> Bool
+pub fn R1cs::is_satisfied(Self, Array[Fr]) -> Bool
+pub fn R1cs::not_equal(Self, Self) -> Bool
+pub fn R1cs::public_inputs(Self, Array[Fr]) -> Array[Fr]
+pub fn R1cs::to_repr(Self) -> @debug.Repr
+
+pub struct R1csBuilder {
+  name : String
+  mut num_public : Int32
+  mut has_private : Bool
+  wire_names : Array[String]
+  witness : Array[Fr]
+  constraints : Array[Constraint]
+}
+pub fn R1csBuilder::alloc_private(Self, String, Fr) -> Int32
+pub fn R1csBuilder::alloc_public(Self, String, Fr) -> Int32 raise ZkError
+pub fn R1csBuilder::build(Self) -> (R1cs, Array[Fr])
+pub fn R1csBuilder::enforce(Self, LinearCombination, LinearCombination, LinearCombination, label? : String) -> Unit
+pub fn R1csBuilder::new(String) -> Self
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct U256 {
+  l0 : UInt64
+  l1 : UInt64
+  l2 : UInt64
+  l3 : UInt64
+}
+pub fn U256::add_carry(Self, Self) -> (Self, UInt64)
+pub fn U256::bit(Self, Int32) -> Bool
+pub fn U256::bit_length(Self) -> Int32
+pub fn U256::cmp(Self, Self) -> Int32
+pub fn U256::equal(Self, Self) -> Bool
+pub fn U256::from_be_bytes(BytesView) -> Self raise ZkError
+pub fn U256::from_decimal(String) -> Self raise ZkError
+pub fn U256::from_hex(String) -> Self raise ZkError
+pub fn U256::from_str(String) -> Self raise ZkError
+pub fn U256::from_u64(UInt64) -> Self
+pub fn U256::hash(Self) -> Int32
+pub fn U256::hash_combine(Self, Hasher) -> Unit
+pub fn U256::is_zero(Self) -> Bool
+pub fn U256::mul_wide(Self, Self) -> FixedArray[UInt64]
+pub fn U256::new(UInt64, UInt64, UInt64, UInt64) -> Self
+pub fn U256::not_equal(Self, Self) -> Bool
+pub fn U256::one() -> Self
+pub fn U256::output(Self, &Logger) -> Unit
+pub fn U256::shr1(Self) -> Self
+pub fn U256::sub_borrow(Self, Self) -> (UInt64, Self)
+pub fn U256::to_be_bytes(Self) -> Bytes
+pub fn U256::to_decimal(Self) -> String
+pub fn U256::to_hex(Self) -> String
+pub fn U256::to_repr(Self) -> @debug.Repr
+pub fn U256::to_string(Self) -> String
+pub fn U256::zero() -> Self
+pub impl Show for U256
+
+#derive(Eq, @debug.Debug)
+pub struct VerifyingKey {
+  alpha_g1 : G1Affine
+  beta_g2 : G2Affine
+  gamma_g2 : G2Affine
+  delta_g2 : G2Affine
+  ic : Array[G1Affine]
+}
+pub fn VerifyingKey::equal(Self, Self) -> Bool
+pub fn VerifyingKey::not_equal(Self, Self) -> Bool
+pub fn VerifyingKey::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub struct ZkRunSummary {
+  circuit : String
+  num_wires : Int32
+  num_public : Int32
+  num_constraints : Int32
+  witness_satisfied : Bool
+  proof_verified : Bool
+  public_inputs : Array[String]
+}
+pub fn ZkRunSummary::equal(Self, Self) -> Bool
+pub fn ZkRunSummary::not_equal(Self, Self) -> Bool
+pub fn ZkRunSummary::to_repr(Self) -> @debug.Repr
+
+// Type aliases
+
+// Traits

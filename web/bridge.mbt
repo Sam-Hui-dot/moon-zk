@@ -1,0 +1,196 @@
+///|
+fn json_err(err : Error) -> String {
+  let obj : Map[String, Json] = {
+    "ok": Json::boolean(false),
+    "error": Json::string(@moon-zk.error_message(err)),
+  }
+  Json::object(obj).stringify()
+}
+
+///|
+fn parse_params_map(raw : String) -> Map[String, String] raise @moon-zk.ZkError {
+  let m : Map[String, String] = Map([])
+  if raw.trim().length() == 0 {
+    return m
+  }
+  let parsed = @json.parse(raw) catch {
+    err => raise @moon-zk.ZkError::InvalidJson("invalid params JSON: \{err}")
+  }
+  match parsed {
+    Object(obj) =>
+      obj.each(fn(k, v) {
+        match v {
+          String(s) => m.set(k, s)
+          Number(n, ..) => m.set(k, n.to_int64().to_string())
+          True => m.set(k, "1")
+          False => m.set(k, "0")
+          _ => ()
+        }
+      })
+    _ => raise @moon-zk.ZkError::InvalidJson("params must be a JSON object")
+  }
+  m
+}
+
+///|
+fn get_fr_param(
+  params : Map[String, String],
+  key : String,
+  def : String,
+) -> @moon-zk.Fr raise @moon-zk.ZkError {
+  let raw = match params.get(key) {
+    Some(v) => v
+    None => def
+  }
+  @moon-zk.Fr::from_str(raw)
+}
+
+///|
+fn get_int_param(
+  params : Map[String, String],
+  key : String,
+  def : Int32,
+) -> Int32 raise @moon-zk.ZkError {
+  match params.get(key) {
+    Some(v) =>
+      @string.parse_int(v) catch {
+        _ =>
+          raise @moon-zk.ZkError::InvalidInput("invalid int for \{key}: \{v}")
+      }
+    None => def
+  }
+}
+
+///|
+/// Run Groth16 setup + prove + verify for one of the 5 built-in circuits in the browser.
+pub fn prove_circuit_json(
+  circuit : String,
+  params_json : String,
+  tamper_pi_a : Int32,
+) -> String {
+  try {
+    let params = parse_params_map(params_json)
+    let (r1cs, witness) = match circuit {
+      "cubic" => @moon-zk.circuit_cubic(get_fr_param(params, "x", "3"))
+      "factor" =>
+        @moon-zk.circuit_factor(
+          get_fr_param(params, "a", "17"),
+          get_fr_param(params, "b", "23"),
+        )
+      "mimc7" =>
+        @moon-zk.circuit_mimc7(
+          get_fr_param(params, "preimage", "12345"),
+          get_fr_param(params, "key", "67890"),
+        )
+      "merkle_mimc" =>
+        @moon-zk.circuit_merkle_mimc(
+          get_fr_param(params, "leaf", "111"),
+          get_fr_param(params, "sibling0", "222"),
+          get_int_param(params, "dir0", 1) != 0,
+          get_fr_param(params, "sibling1", "333"),
+          get_int_param(params, "dir1", 0) != 0,
+        )
+      "range8" =>
+        @moon-zk.circuit_range8(
+          get_int_param(params, "value", 173),
+          get_fr_param(params, "salt", "9999"),
+        )
+      _ => raise @moon-zk.ZkError::InvalidInput("unknown circuit: \{circuit}")
+    }
+    let (pk, vk) = @moon-zk.groth16_setup(r1cs, seed=0x2026112700000001UL)
+    let raw_proof = @moon-zk.groth16_prove(
+      pk,
+      r1cs,
+      witness,
+      blinding_seed=0x5a4b50524f4f4601UL,
+    )
+    let proof = if tamper_pi_a != 0 {
+      @moon-zk.Proof::new(raw_proof.a.neg(), raw_proof.b, raw_proof.c)
+    } else {
+      raw_proof
+    }
+    let pub_in = r1cs.public_inputs(witness)
+    let verified = @moon-zk.groth16_verify(vk, pub_in, proof)
+    let summary = @moon-zk.build_run_summary(r1cs, witness, verified)
+    let r1cs_svg = @moon-zk.render_r1cs_svg(r1cs, witness=Some(witness))
+    let pairing_svg = @moon-zk.render_pairing_svg(
+      r1cs.name,
+      r1cs.constraints.length(),
+      r1cs.num_wires,
+      r1cs.num_public,
+      verified,
+      proof,
+    )
+    let obj : Map[String, Json] = {
+      "ok": Json::boolean(true),
+      "verified": Json::boolean(verified),
+      "tampered": Json::boolean(tamper_pi_a != 0),
+      "vk": @moon-zk.vk_to_snarkjs_json(vk),
+      "proof": @moon-zk.proof_to_snarkjs_json(proof),
+      "public": @moon-zk.public_inputs_to_snarkjs_json(pub_in),
+      "summary": @moon-zk.render_report_json(summary),
+      "r1cs_svg": Json::string(r1cs_svg),
+      "pairing_svg": Json::string(pairing_svg),
+      "text": Json::string(@moon-zk.render_report_text(summary)),
+      "markdown": Json::string(@moon-zk.render_report_markdown(summary)),
+    }
+    Json::object(obj).stringify()
+  } catch {
+    err => json_err(err)
+  }
+}
+
+///|
+/// Verify an external snarkjs JSON bundle (verification_key.json, public.json, proof.json).
+pub fn verify_snarkjs_bundle_json(
+  vk_json : String,
+  public_json : String,
+  proof_json : String,
+) -> String {
+  try {
+    let vk = @moon-zk.vk_from_snarkjs_str(vk_json)
+    let pub_in = @moon-zk.public_inputs_from_snarkjs_str(public_json)
+    let proof = @moon-zk.proof_from_snarkjs_str(proof_json)
+    let verified = @moon-zk.groth16_verify(vk, pub_in, proof)
+    let pairing_svg = @moon-zk.render_pairing_svg(
+      "external-snarkjs",
+      0,
+      vk.ic.length(),
+      pub_in.length(),
+      verified,
+      proof,
+    )
+    let obj : Map[String, Json] = {
+      "ok": Json::boolean(true),
+      "verified": Json::boolean(verified),
+      "num_public": Json::number(pub_in.length().to_double()),
+      "pairing_svg": Json::string(pairing_svg),
+    }
+    Json::object(obj).stringify()
+  } catch {
+    err => json_err(err)
+  }
+}
+
+///|
+extern "js" fn register_browser_api(
+  prove_fn : (String, String, Int32) -> String,
+  verify_fn : (String, String, String) -> String,
+) -> Unit =
+  #|(proveFn, verifyFn) => {
+  #|  globalThis.MoonZk = {
+  #|    proveCircuit: (circuit, params = {}, opts = {}) =>
+  #|      JSON.parse(proveFn(circuit, JSON.stringify(params || {}), opts.tamper ? 1 : 0)),
+  #|    verifySnarkjs: (vkJson, publicJson, proofJson) => {
+  #|      const vkStr = typeof vkJson === "string" ? vkJson : JSON.stringify(vkJson);
+  #|      const pubStr = typeof publicJson === "string" ? publicJson : JSON.stringify(publicJson);
+  #|      const proofStr = typeof proofJson === "string" ? proofJson : JSON.stringify(proofJson);
+  #|      return JSON.parse(verifyFn(vkStr, pubStr, proofStr));
+  #|    },
+  #|  };
+  #|}
+
+///|
+fn main {
+  register_browser_api(prove_circuit_json, verify_snarkjs_bundle_json)
+}

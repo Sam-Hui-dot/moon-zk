@@ -1,6 +1,8 @@
 /_build/
 /.mooncakes/
 /demo/out/
+demo/.snarkjs-cache/
+
 /demo/.tlc-cache/
 /docs/moon-tla.js
 /docs/samples.js
