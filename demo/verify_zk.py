@@ -22,8 +22,9 @@ CIRCUITS = [
 
 
 def native_bin() -> Path:
-    exe = "main.exe" if platform.system() == "Windows" else "main"
-    return ROOT / "_build" / "native" / "release" / "build" / "cmd" / "main" / exe
+    base = ROOT / "_build" / "native" / "release" / "build" / "cmd" / "main"
+    exe = base / "main.exe"
+    return exe if exe.exists() or not (base / "main").exists() else base / "main"
 
 
 def ensure_native_cli() -> Path:
