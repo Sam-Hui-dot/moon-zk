@@ -1,0 +1,19 @@
+name = "Sam-Hui-dot/moon-zk"
+
+version = "0.1.0"
+
+license = "Apache-2.0"
+
+readme = "README.md"
+
+repository = "https://github.com/Sam-Hui-dot/moon-zk"
+
+keywords = [ "zk", "zk-snark", "groth16", "bn254", "pairing", "cryptography" ]
+
+description = "Pure-MoonBit BN254 optimal Ate bilinear pairing, R1CS/QAP/FFT, Groth16 zk-SNARK prover & verifier with snarkjs/EIP-197 interoperability and zero-upload browser studio"
+
+preferred_target = "wasm"
+
+import {
+  "moonbitlang/async@0.22.4",
+}
