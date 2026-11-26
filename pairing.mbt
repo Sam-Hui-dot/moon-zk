@@ -238,7 +238,7 @@ pub fn eip196_ecmul(input : BytesView) -> Bytes raise ZkError {
 ///|
 /// Encode a list of (G1, G2) pairs into Ethereum EIP-197 precompile input bytes (192 bytes per pair).
 pub fn eip197_encode_pairs(pairs : Array[(G1Affine, G2Affine)]) -> Bytes {
-  let buf = Buffer(size_hint=pairs.length() * 192)
+  let buf = Buffer()
   for pair in pairs {
     let (p, q) = pair
     buf.write_bytesview(p.to_eip196_bytes()[:])
