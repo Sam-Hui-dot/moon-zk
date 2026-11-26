@@ -293,7 +293,7 @@ fn cmd_eip197(args : Array[String]) -> Int32 raise @moon-zk.ZkError {
   guard args.length() >= 2 else { raise @moon-zk.ZkError::InvalidInput(usage) }
   let raw_hex = args[1]
   let bytes = if raw_hex == "empty" || raw_hex.length() == 0 {
-    Bytes::new(0)
+    Bytes::make(0, b'\x00')
   } else {
     hex_to_bytes(raw_hex)
   }

@@ -128,7 +128,7 @@ test "ethereum eip-196 ecadd and ecmul official vectors" {
 ///|
 test "ethereum eip-197 ecpairing official positive and negative vectors" {
   // Empty input => true (empty product is 1)
-  assert_true(@moon-zk.eip197_ecpairing(Bytes::new(0)[:]))
+  assert_true(@moon-zk.eip197_ecpairing(Bytes::make(0, b'\x00')[:]))
 
   // Positive: e(G1, 2*G2) * e(-2*G1, G2) == 1
   let g1 = @moon-zk.G1Affine::generator()
@@ -184,7 +184,7 @@ test "ethereum eip-197 ecpairing official positive and negative vectors" {
 
   // Non-multiple of 192 bytes must be rejected
   let bad_len_rejected = try {
-    let _ = @moon-zk.eip197_ecpairing(Bytes::new(10)[:])
+    let _ = @moon-zk.eip197_ecpairing(Bytes::make(10, b'\x00')[:])
     false
   } catch {
     @moon-zk.ZkError::InvalidInput(_) => true
