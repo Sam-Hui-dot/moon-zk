@@ -1,0 +1,286 @@
+///|
+fn jstr(s : String) -> Json {
+  Json::string(s)
+}
+
+///|
+fn jarr(items : Array[Json]) -> Json {
+  Json::array(items)
+}
+
+///|
+fn fq2_to_snarkjs_json(v : Fq2) -> Json {
+  jarr([jstr(v.c0.to_decimal()), jstr(v.c1.to_decimal())])
+}
+
+///|
+fn fq6_to_snarkjs_json(v : Fq6) -> Json {
+  jarr([
+    fq2_to_snarkjs_json(v.c0),
+    fq2_to_snarkjs_json(v.c1),
+    fq2_to_snarkjs_json(v.c2),
+  ])
+}
+
+///|
+fn fq12_to_snarkjs_json(v : Fq12) -> Json {
+  jarr([fq6_to_snarkjs_json(v.c0), fq6_to_snarkjs_json(v.c1)])
+}
+
+///|
+/// Encode a G1Affine point in snarkjs projective JSON format: ["x", "y", "1"] (or ["0", "1", "0"] for identity).
+pub fn g1_to_snarkjs_json(p : G1Affine) -> Json {
+  if p.infinity {
+    jarr([jstr("0"), jstr("1"), jstr("0")])
+  } else {
+    jarr([jstr(p.x.to_decimal()), jstr(p.y.to_decimal()), jstr("1")])
+  }
+}
+
+///|
+/// Encode a G2Affine point in snarkjs projective JSON format:
+/// [["x.c0", "x.c1"], ["y.c0", "y.c1"], ["1", "0"]].
+pub fn g2_to_snarkjs_json(q : G2Affine) -> Json {
+  if q.infinity {
+    jarr([
+      jarr([jstr("0"), jstr("0")]),
+      jarr([jstr("1"), jstr("0")]),
+      jarr([jstr("0"), jstr("0")]),
+    ])
+  } else {
+    jarr([
+      fq2_to_snarkjs_json(q.x),
+      fq2_to_snarkjs_json(q.y),
+      jarr([jstr("1"), jstr("0")]),
+    ])
+  }
+}
+
+///|
+/// Export a VerifyingKey to standard snarkjs `verification_key.json`.
+pub fn vk_to_snarkjs_json(vk : VerifyingKey) -> Json {
+  let ic_arr : Array[Json] = []
+  for pt in vk.ic {
+    ic_arr.push(g1_to_snarkjs_json(pt))
+  }
+  let alphabeta = pairing(vk.alpha_g1, vk.beta_g2)
+  let obj : Map[String, Json] = {
+    "protocol": jstr("groth16"),
+    "curve": jstr("bn128"),
+    "nPublic": Json::number((vk.ic.length() - 1).to_double()),
+    "vk_alpha_1": g1_to_snarkjs_json(vk.alpha_g1),
+    "vk_beta_2": g2_to_snarkjs_json(vk.beta_g2),
+    "vk_gamma_2": g2_to_snarkjs_json(vk.gamma_g2),
+    "vk_delta_2": g2_to_snarkjs_json(vk.delta_g2),
+    "vk_alphabeta_12": fq12_to_snarkjs_json(alphabeta),
+    "IC": jarr(ic_arr),
+  }
+  Json::object(obj)
+}
+
+///|
+/// Export a Proof to standard snarkjs `proof.json`.
+pub fn proof_to_snarkjs_json(proof : Proof) -> Json {
+  let obj : Map[String, Json] = {
+    "pi_a": g1_to_snarkjs_json(proof.a),
+    "pi_b": g2_to_snarkjs_json(proof.b),
+    "pi_c": g1_to_snarkjs_json(proof.c),
+    "protocol": jstr("groth16"),
+    "curve": jstr("bn128"),
+  }
+  Json::object(obj)
+}
+
+///|
+/// Export public inputs to standard snarkjs `public.json` (array of decimal strings).
+pub fn public_inputs_to_snarkjs_json(inputs : Array[Fr]) -> Json {
+  let arr : Array[Json] = []
+  for x in inputs {
+    arr.push(jstr(x.to_decimal()))
+  }
+  jarr(arr)
+}
+
+///|
+fn expect_string(j : Json, ctx : String) -> String raise ZkError {
+  match j {
+    String(s) => s
+    _ => raise ZkError::InvalidJson("expected string for \{ctx}")
+  }
+}
+
+///|
+fn expect_array(j : Json, ctx : String) -> Array[Json] raise ZkError {
+  match j {
+    Array(a) => a
+    _ => raise ZkError::InvalidJson("expected array for \{ctx}")
+  }
+}
+
+///|
+fn expect_object(j : Json, ctx : String) -> Map[String, Json] raise ZkError {
+  match j {
+    Object(m) => m
+    _ => raise ZkError::InvalidJson("expected object for \{ctx}")
+  }
+}
+
+///|
+fn get_field(
+  m : Map[String, Json],
+  key : String,
+  ctx : String,
+) -> Json raise ZkError {
+  match m.get(key) {
+    Some(v) => v
+    None => raise ZkError::InvalidJson("missing field '\{key}' in \{ctx}")
+  }
+}
+
+///|
+fn parse_fq2_json(j : Json, ctx : String) -> Fq2 raise ZkError {
+  let a = expect_array(j, ctx)
+  if a.length() != 2 {
+    raise ZkError::InvalidJson("expected 2 elements for Fq2 in \{ctx}")
+  }
+  let c0 = Fp::from_str(expect_string(a[0], "\{ctx}[0]"))
+  let c1 = Fp::from_str(expect_string(a[1], "\{ctx}[1]"))
+  Fq2::new(c0, c1)
+}
+
+///|
+/// Decode a G1Affine point from snarkjs JSON (accepts 2-element affine or 3-element projective).
+/// Enforces canonical F_p and curve membership.
+pub fn g1_from_snarkjs_json(
+  j : Json,
+  ctx~ : String = "G1",
+) -> G1Affine raise ZkError {
+  let a = expect_array(j, ctx)
+  if a.length() != 2 && a.length() != 3 {
+    raise ZkError::InvalidJson(
+      "expected 2 or 3 coordinates for \{ctx}, got \{a.length()}",
+    )
+  }
+  let x = Fp::from_str(expect_string(a[0], "\{ctx}[0]"))
+  let y = Fp::from_str(expect_string(a[1], "\{ctx}[1]"))
+  if a.length() == 3 {
+    let z = Fp::from_str(expect_string(a[2], "\{ctx}[2]"))
+    if z.is_zero() {
+      return G1Affine::identity()
+    }
+    if z == Fp::one() {
+      return G1Affine::from_xy(x, y)
+    }
+    let z_inv = z.inv().unwrap()
+    let z_inv2 = z_inv.square()
+    let z_inv3 = z_inv2.mul(z_inv)
+    return G1Affine::from_xy(x.mul(z_inv2), y.mul(z_inv3))
+  }
+  G1Affine::from_xy_or_zero(x, y)
+}
+
+///|
+/// Decode a G2Affine point from snarkjs JSON (accepts 2-element affine or 3-element projective).
+/// Enforces canonical F_p, twist curve membership, and prime-order subgroup membership.
+pub fn g2_from_snarkjs_json(
+  j : Json,
+  ctx~ : String = "G2",
+) -> G2Affine raise ZkError {
+  let a = expect_array(j, ctx)
+  if a.length() != 2 && a.length() != 3 {
+    raise ZkError::InvalidJson(
+      "expected 2 or 3 coordinates for \{ctx}, got \{a.length()}",
+    )
+  }
+  let x = parse_fq2_json(a[0], "\{ctx}[0]")
+  let y = parse_fq2_json(a[1], "\{ctx}[1]")
+  if a.length() == 3 {
+    let z = parse_fq2_json(a[2], "\{ctx}[2]")
+    if z.is_zero() {
+      return G2Affine::identity()
+    }
+    if z == Fq2::one() {
+      return G2Affine::from_xy(x, y)
+    }
+    let z_inv = z.inv().unwrap()
+    let z_inv2 = z_inv.square()
+    let z_inv3 = z_inv2.mul(z_inv)
+    return G2Affine::from_xy(x.mul(z_inv2), y.mul(z_inv3))
+  }
+  G2Affine::from_xy_or_zero(x, y)
+}
+
+///|
+fn parse_json_str(raw : String) -> Json raise ZkError {
+  @json.parse(raw) catch {
+    err => raise ZkError::InvalidJson("JSON parse error: \{err}")
+  }
+}
+
+///|
+/// Parse a snarkjs `verification_key.json` string into a validated VerifyingKey.
+pub fn vk_from_snarkjs_str(raw : String) -> VerifyingKey raise ZkError {
+  let m = expect_object(parse_json_str(raw), "verification_key")
+  let alpha_g1 = g1_from_snarkjs_json(
+    get_field(m, "vk_alpha_1", "verification_key"),
+    ctx="vk_alpha_1",
+  )
+  let beta_g2 = g2_from_snarkjs_json(
+    get_field(m, "vk_beta_2", "verification_key"),
+    ctx="vk_beta_2",
+  )
+  let gamma_g2 = g2_from_snarkjs_json(
+    get_field(m, "vk_gamma_2", "verification_key"),
+    ctx="vk_gamma_2",
+  )
+  let delta_g2 = g2_from_snarkjs_json(
+    get_field(m, "vk_delta_2", "verification_key"),
+    ctx="vk_delta_2",
+  )
+  let ic_json = expect_array(
+    get_field(m, "IC", "verification_key"),
+    "verification_key.IC",
+  )
+  let ic : Array[G1Affine] = []
+  for i = 0; i < ic_json.length(); i = i + 1 {
+    ic.push(g1_from_snarkjs_json(ic_json[i], ctx="IC[\{i}]"))
+  }
+  if ic.length() == 0 {
+    raise ZkError::InvalidJson("verification_key.IC cannot be empty")
+  }
+  { alpha_g1, beta_g2, gamma_g2, delta_g2, ic, }
+}
+
+///|
+/// Parse a snarkjs `proof.json` string into a validated Proof.
+pub fn proof_from_snarkjs_str(raw : String) -> Proof raise ZkError {
+  let m = expect_object(parse_json_str(raw), "proof")
+  let a = g1_from_snarkjs_json(get_field(m, "pi_a", "proof"), ctx="pi_a")
+  let b = g2_from_snarkjs_json(get_field(m, "pi_b", "proof"), ctx="pi_b")
+  let c = g1_from_snarkjs_json(get_field(m, "pi_c", "proof"), ctx="pi_c")
+  { a, b, c, }
+}
+
+///|
+/// Parse a snarkjs `public.json` string (array of decimal strings) into Array[Fr].
+pub fn public_inputs_from_snarkjs_str(raw : String) -> Array[Fr] raise ZkError {
+  let arr = expect_array(parse_json_str(raw), "public")
+  let out : Array[Fr] = []
+  for i = 0; i < arr.length(); i = i + 1 {
+    out.push(Fr::from_str(expect_string(arr[i], "public[\{i}]")))
+  }
+  out
+}
+
+///|
+/// Convenience one-shot snarkjs JSON verification: returns true iff the proof is valid.
+pub fn verify_snarkjs_json(
+  vk_json : String,
+  public_json : String,
+  proof_json : String,
+) -> Bool raise ZkError {
+  let vk = vk_from_snarkjs_str(vk_json)
+  let pub_in = public_inputs_from_snarkjs_str(public_json)
+  let proof = proof_from_snarkjs_str(proof_json)
+  groth16_verify(vk, pub_in, proof)
+}
