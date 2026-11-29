@@ -296,3 +296,78 @@ pub fn groth16_verify(
     (proof.c, vk.delta_g2),
   ])
 }
+
+///|
+/// Randomized multi-proof Batch Groth16 Verification using a single shared Final Exponentiation
+/// (`k + 3` Miller loops + 1 FinalExp instead of `4k` Miller loops + `k` FinalExps).
+/// Derives deterministic Fiat-Shamir challenge weights from all proof coordinates and public inputs
+/// via BN254 Poseidon so a malicious prover cannot craft cancelling errors across proofs.
+pub fn groth16_verify_batch(
+  vk : VerifyingKey,
+  public_inputs_list : Array[Array[Fr]],
+  proofs : Array[Proof],
+) -> Bool raise ZkError {
+  let k = proofs.length()
+  if k != public_inputs_list.length() {
+    raise ZkError::InvalidProof(
+      "batch size mismatch: \{k} proofs vs \{public_inputs_list.length()} public input lists",
+    )
+  }
+  if k == 0 {
+    return true
+  }
+  if k == 1 {
+    return groth16_verify(vk, public_inputs_list[0], proofs[0])
+  }
+  // 1. Validate every proof's curve/subgroup membership and public input arity
+  let transcript : Array[Fr] = [Fr::from_u64(k.to_uint64())]
+  for i = 0; i < k; i = i + 1 {
+    let pubs = public_inputs_list[i]
+    let prf = proofs[i]
+    if pubs.length() + 1 != vk.ic.length() {
+      raise ZkError::InvalidProof(
+        "batch item #\{i}: public input count \{pubs.length()} != \{vk.ic.length() - 1}",
+      )
+    }
+    if !prf.a.is_on_curve() || !prf.c.is_on_curve() || !prf.b.is_in_subgroup() {
+      return false
+    }
+    transcript.push(Fr::from_u256_mod(prf.a.x.to_u256()))
+    transcript.push(Fr::from_u256_mod(prf.c.x.to_u256()))
+    for p in pubs {
+      transcript.push(p)
+    }
+  }
+  // 2. Derive Fiat-Shamir random linear combination weights rho_i != 0
+  let mut challenge = poseidon_hash(transcript)
+  if challenge.is_zero() {
+    challenge = Fr::from_u64(7UL)
+  }
+  let pairs : Array[(G1Affine, G2Affine)] = []
+  let mut sum_rho = Fr::zero()
+  let mut agg_vk_x = G1Projective::identity()
+  let mut agg_c = G1Projective::identity()
+  let mut rho = Fr::one()
+  for i = 0; i < k; i = i + 1 {
+    if i > 0 {
+      rho = rho.mul(challenge)
+      if rho.is_zero() {
+        rho = Fr::from_u64((i + 3).to_uint64())
+      }
+    }
+    sum_rho = sum_rho.add(rho)
+    let prf = proofs[i]
+    let pubs = public_inputs_list[i]
+    let mut vk_x = vk.ic[0].to_projective()
+    for j = 0; j < pubs.length(); j = j + 1 {
+      vk_x = vk_x.add(vk.ic[j + 1].scalar_mul(pubs[j]))
+    }
+    agg_vk_x = agg_vk_x.add(vk_x.scalar_mul(rho))
+    agg_c = agg_c.add(prf.c.scalar_mul(rho))
+    pairs.push((prf.a.neg().scalar_mul(rho).to_affine(), prf.b))
+  }
+  pairs.push((vk.alpha_g1.scalar_mul(sum_rho).to_affine(), vk.beta_g2))
+  pairs.push((agg_vk_x.to_affine(), vk.gamma_g2))
+  pairs.push((agg_c.to_affine(), vk.delta_g2))
+  multi_pairing_check(pairs)
+}

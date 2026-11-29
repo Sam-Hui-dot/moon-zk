@@ -15,6 +15,8 @@ pub fn circuit_factor(Fr, Fr) -> (R1cs, Array[Fr]) raise ZkError
 
 pub fn circuit_merkle_mimc(Fr, Fr, Bool, Fr, Bool) -> (R1cs, Array[Fr]) raise ZkError
 
+pub fn circuit_merkle_poseidon(Fr, Array[Fr], Array[Bool]) -> (R1cs, Array[Fr]) raise ZkError
+
 pub fn circuit_mimc7(Fr, Fr) -> (R1cs, Array[Fr]) raise ZkError
 
 pub fn circuit_range8(Int32, Fr) -> (R1cs, Array[Fr]) raise ZkError
@@ -25,6 +27,10 @@ pub fn coset_fft_in_place(Array[Fr], Fr, Fr) -> Unit
 
 pub fn coset_ifft_in_place(Array[Fr], Fr, Fr) -> Unit raise ZkError
 
+pub fn decode_iden3_r1cs(BytesView, name? : String) -> R1cs raise ZkError
+
+pub fn decode_iden3_wtns(BytesView) -> Array[Fr] raise ZkError
+
 pub fn eip196_ecadd(BytesView) -> Bytes raise ZkError
 
 pub fn eip196_ecmul(BytesView) -> Bytes raise ZkError
@@ -33,7 +39,15 @@ pub fn eip197_ecpairing(BytesView) -> Bool raise ZkError
 
 pub fn eip197_encode_pairs(Array[(G1Affine, G2Affine)]) -> Bytes
 
+pub fn encode_iden3_r1cs(R1cs) -> Bytes
+
+pub fn encode_iden3_wtns(Array[Fr]) -> Bytes
+
 pub fn error_message(Error) -> String
+
+pub fn export_solidity_calldata(Proof, Array[Fr]) -> String
+
+pub fn export_solidity_verifier(VerifyingKey, contract_name? : String) -> String
 
 pub fn fft_in_place(Array[Fr], Fr) -> Unit
 
@@ -63,6 +77,8 @@ pub fn groth16_setup(R1cs, seed? : UInt64) -> (ProvingKey, VerifyingKey) raise Z
 
 pub fn groth16_verify(VerifyingKey, Array[Fr], Proof) -> Bool raise ZkError
 
+pub fn groth16_verify_batch(VerifyingKey, Array[Array[Fr]], Array[Proof]) -> Bool raise ZkError
+
 pub fn ifft_in_place(Array[Fr], Fr) -> Unit raise ZkError
 
 pub fn miller_loop(Array[(G1Affine, G2Affine)]) -> Fq12
@@ -80,6 +96,12 @@ pub fn multi_pairing_check(Array[(G1Affine, G2Affine)]) -> Bool
 pub fn next_power_of_two(Int32) -> (Int32, Int32)
 
 pub fn pairing(G1Affine, G2Affine) -> Fq12
+
+pub fn poseidon2(Fr, Fr) -> Fr
+
+pub fn poseidon_hash(Array[Fr]) -> Fr
+
+pub fn poseidon_permute(Array[Fr]) -> Array[Fr]
 
 pub fn proof_from_snarkjs_str(String) -> Proof raise ZkError
 
@@ -122,6 +144,32 @@ pub fn ZkError::not_equal(Self, Self) -> Bool
 pub fn ZkError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
+pub struct CircuitBuilder {
+  name : String
+  pub_wires : Array[(String, Fr)]
+  priv_wires : Array[(String, Fr)]
+  raw_constraints : Array[(Array[(Int32, Fr)], Array[(Int32, Fr)], Array[(Int32, Fr)], String)]
+}
+pub fn CircuitBuilder::add(Self, Wire, Wire, String) -> Wire
+pub fn CircuitBuilder::alloc_private(Self, String, Fr) -> Wire
+pub fn CircuitBuilder::alloc_public(Self, String, Fr) -> Wire
+pub fn CircuitBuilder::assert_bool(Self, Wire, String) -> Unit
+pub fn CircuitBuilder::assert_const(Self, Wire, Fr, String) -> Unit
+pub fn CircuitBuilder::assert_eq(Self, Wire, Wire, String) -> Unit
+pub fn CircuitBuilder::enforce(Self, Array[(Wire, Fr)], Array[(Wire, Fr)], Array[(Wire, Fr)], String) -> Unit
+pub fn CircuitBuilder::finalize(Self) -> (R1cs, Array[Fr]) raise ZkError
+pub fn CircuitBuilder::is_equal(Self, Wire, Wire, String) -> Wire
+pub fn CircuitBuilder::is_zero(Self, Wire, String) -> Wire
+pub fn CircuitBuilder::less_than(Self, Wire, Wire, Int32, String) -> Wire
+pub fn CircuitBuilder::mul(Self, Wire, Wire, String) -> Wire
+pub fn CircuitBuilder::mux(Self, Wire, Wire, Wire, String) -> Wire
+pub fn CircuitBuilder::new(String) -> Self
+pub fn CircuitBuilder::num2bits(Self, Wire, Int32, String) -> Array[Wire]
+pub fn CircuitBuilder::one(Self) -> Wire
+pub fn CircuitBuilder::poseidon2(Self, Wire, Wire, String) -> Wire
+pub fn CircuitBuilder::sub(Self, Wire, Wire, String) -> Wire
+pub fn CircuitBuilder::val(Self, Wire) -> Fr
+
 #derive(Eq, @debug.Debug)
 pub struct Constraint {
   a : LinearCombination
@@ -529,6 +577,14 @@ pub struct VerifyingKey {
 pub fn VerifyingKey::equal(Self, Self) -> Bool
 pub fn VerifyingKey::not_equal(Self, Self) -> Bool
 pub fn VerifyingKey::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub struct Wire {
+  tag : Int32
+}
+pub fn Wire::equal(Self, Self) -> Bool
+pub fn Wire::not_equal(Self, Self) -> Bool
+pub fn Wire::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
 pub struct ZkRunSummary {

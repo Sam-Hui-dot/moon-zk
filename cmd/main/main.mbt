@@ -100,6 +100,17 @@ fn build_named_circuit(
         get_fr("s1", "333"),
         false,
       )
+    "poseidon_merkle" =>
+      @moon-zk.circuit_merkle_poseidon(
+        get_fr("leaf", "1234567"),
+        [
+          get_fr("s0", "11"),
+          get_fr("s1", "22"),
+          get_fr("s2", "33"),
+          get_fr("s3", "44"),
+        ],
+        [true, false, true, false],
+      )
     "range8" => {
       let v_raw = match params.get("val") {
         Some(v) => v
