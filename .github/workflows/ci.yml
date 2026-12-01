@@ -45,10 +45,10 @@ jobs:
           printf 'members = ["library", "consumer"]\n' > "$WS/moon.work"
           cat > "$WS/consumer/moon.mod" << 'EOF'
           name = "consumer/zk-check"
-          version = "0.2.0"
+          version = "0.2.1"
 
           import {
-            "Sam-Hui-dot/moon-zk@0.2.0",
+            "Sam-Hui-dot/moon-zk@0.2.1",
           }
           EOF
           cat > "$WS/consumer/moon.pkg" << 'EOF'

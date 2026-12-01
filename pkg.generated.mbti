@@ -19,6 +19,8 @@ pub fn circuit_merkle_poseidon(Fr, Array[Fr], Array[Bool]) -> (R1cs, Array[Fr]) 
 
 pub fn circuit_mimc7(Fr, Fr) -> (R1cs, Array[Fr]) raise ZkError
 
+pub fn circuit_poseidon_commit(Fr, Fr, Int32, max_bits? : Int32) -> (R1cs, Array[Fr]) raise ZkError
+
 pub fn circuit_range8(Int32, Fr) -> (R1cs, Array[Fr]) raise ZkError
 
 pub fn compute_qap_h(R1cs, Array[Fr]) -> Array[Fr] raise ZkError
@@ -156,6 +158,8 @@ pub fn CircuitBuilder::alloc_public(Self, String, Fr) -> Wire
 pub fn CircuitBuilder::assert_bool(Self, Wire, String) -> Unit
 pub fn CircuitBuilder::assert_const(Self, Wire, Fr, String) -> Unit
 pub fn CircuitBuilder::assert_eq(Self, Wire, Wire, String) -> Unit
+pub fn CircuitBuilder::assert_less_than(Self, Wire, Wire, Int32, String) -> Unit
+pub fn CircuitBuilder::assert_range(Self, Wire, Int32, String) -> Unit
 pub fn CircuitBuilder::enforce(Self, Array[(Wire, Fr)], Array[(Wire, Fr)], Array[(Wire, Fr)], String) -> Unit
 pub fn CircuitBuilder::finalize(Self) -> (R1cs, Array[Fr]) raise ZkError
 pub fn CircuitBuilder::is_equal(Self, Wire, Wire, String) -> Wire
