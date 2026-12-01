@@ -363,3 +363,38 @@ pub fn circuit_merkle_poseidon(
   cb.assert_eq(cur, root_pub, "root_match")
   cb.finalize()
 }
+
+///|
+/// Build a Semaphore/Zcash-style private Poseidon commitment + nullifier + range-checked amount circuit.
+/// Public outputs: `commitment = Poseidon2(secret, amount)`, `nullifier_hash = Poseidon2(nullifier, secret)`.
+/// Private inputs: `secret`, `nullifier`, `amount` (constrained to `0 <= amount < 2^max_bits`).
+pub fn circuit_poseidon_commit(
+  secret : Fr,
+  nullifier : Fr,
+  amount : Int32,
+  max_bits~ : Int32 = 16,
+) -> (R1cs, Array[Fr]) raise ZkError {
+  if max_bits <= 0 || max_bits > 62 {
+    raise ZkError::InvalidInput("max_bits must be in 1..62")
+  }
+  if amount < 0 {
+    raise ZkError::InvalidInput("amount must be non-negative")
+  }
+  let amount_fr = Fr::from_u64(amount.to_int64().reinterpret_as_uint64())
+  let expected_commit = poseidon2(secret, amount_fr)
+  let expected_nullifier = poseidon2(nullifier, secret)
+
+  let cb = CircuitBuilder::new("poseidon_commit_\{max_bits}b")
+  let pub_commit = cb.alloc_public("commitment", expected_commit)
+  let pub_nullifier = cb.alloc_public("nullifier_hash", expected_nullifier)
+  let w_secret = cb.alloc_private("secret", secret)
+  let w_nullifier = cb.alloc_private("nullifier", nullifier)
+  let w_amount = cb.alloc_private("amount", amount_fr)
+
+  cb.assert_range(w_amount, max_bits, "amount_range")
+  let computed_commit = cb.poseidon2(w_secret, w_amount, "commit_hash")
+  let computed_nullifier = cb.poseidon2(w_nullifier, w_secret, "nullifier_hash")
+  cb.assert_eq(computed_commit, pub_commit, "commit_eq")
+  cb.assert_eq(computed_nullifier, pub_nullifier, "nullifier_eq")
+  cb.finalize()
+}

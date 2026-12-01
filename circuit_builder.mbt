@@ -330,6 +330,30 @@ pub fn CircuitBuilder::less_than(
 }
 
 ///|
+/// Enforce `0 <= x < 2^num_bits` by decomposing `x` into `num_bits` boolean wires.
+pub fn CircuitBuilder::assert_range(
+  self : CircuitBuilder,
+  x : Wire,
+  num_bits : Int32,
+  label : String,
+) -> Unit {
+  ignore(self.num2bits(x, num_bits, label))
+}
+
+///|
+/// Enforce `a < b` for `num_bits`-bit unsigned integers (`num_bits <= 62`).
+pub fn CircuitBuilder::assert_less_than(
+  self : CircuitBuilder,
+  a : Wire,
+  b : Wire,
+  num_bits : Int32,
+  label : String,
+) -> Unit {
+  let lt = self.less_than(a, b, num_bits, label)
+  self.assert_const(lt, Fr::one(), "\{label}_must_be_true")
+}
+
+///|
 /// Finalize the builder into a verified Circom-layout `(R1cs, Array[Fr])`.
 pub fn CircuitBuilder::finalize(
   self : CircuitBuilder,

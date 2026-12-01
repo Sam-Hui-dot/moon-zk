@@ -75,3 +75,44 @@ test "v0.2.0 Batch Groth16 verify (valid + tampered rejection) and Solidity expo
   let cd = @moon-zk.export_solidity_calldata(p1, pubs1)
   assert_true(cd.contains("\"35\""))
 }
+
+///|
+test "v0.2.1 assert_range, assert_less_than, and circuit_poseidon_commit end-to-end" {
+  // 1. Valid range + less_than check
+  let cb = @moon-zk.CircuitBuilder::new("range_lt")
+  let pub_bound = cb.alloc_public("bound", @moon-zk.Fr::from_u64(100UL))
+  let priv_val = cb.alloc_private("val", @moon-zk.Fr::from_u64(42UL))
+  cb.assert_range(priv_val, 8, "val_u8")
+  cb.assert_less_than(priv_val, pub_bound, 8, "val_lt_bound")
+  let (r1cs_ok, w_ok) = cb.finalize()
+  r1cs_ok.check_witness(w_ok)
+
+  // 2. Out-of-range value (300 >= 2^8) must fail witness check
+  let cb_bad = @moon-zk.CircuitBuilder::new("range_bad")
+  let priv_bad = cb_bad.alloc_private("val", @moon-zk.Fr::from_u64(300UL))
+  cb_bad.assert_range(priv_bad, 8, "val_u8")
+  let bad_failed = try {
+    ignore(cb_bad.finalize())
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(bad_failed)
+
+  // 3. Semaphore-style Poseidon commitment + nullifier + 16-bit range proof
+  let (r1cs, w) = @moon-zk.circuit_poseidon_commit(
+    @moon-zk.Fr::from_u64(987654321UL),
+    @moon-zk.Fr::from_u64(123456789UL),
+    2500,
+    max_bits=16,
+  )
+  assert_eq(r1cs.num_public, 2)
+  assert_true(r1cs.constraints.length() > 450)
+  let (pk, vk) = @moon-zk.groth16_setup(r1cs, seed=0xC0FFEE1234UL)
+  let proof = @moon-zk.groth16_prove(pk, r1cs, w, blinding_seed=0xBEEF5678UL)
+  let pubs = r1cs.public_inputs(w)
+  assert_true(@moon-zk.groth16_verify(vk, pubs, proof))
+  // Tampered nullifier_hash must fail verification
+  let forged = [pubs[0], pubs[1].add(@moon-zk.Fr::one())]
+  assert_false(@moon-zk.groth16_verify(vk, forged, proof))
+}
