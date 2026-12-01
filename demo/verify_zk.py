@@ -18,6 +18,8 @@ CIRCUITS = [
     ("mimc7", ["--preimage", "12345", "--key", "67890"]),
     ("merkle_mimc", ["--leaf", "111"]),
     ("range8", ["--val", "173", "--salt", "9999"]),
+    ("poseidon_merkle", ["--leaf", "1234567"]),
+    ("poseidon_commit", ["--val", "2500"]),
 ]
 
 
@@ -171,6 +173,10 @@ const ffjavascript = require('ffjavascript');
             text=True,
         )
         assert "SNARKJS_VERIFY_OK" in proc.stdout, proc.stdout + proc.stderr
+        assert (out_dir / "Groth16Verifier.sol").read_text(encoding="utf-8").find("contract Groth16Verifier") >= 0
+        assert (out_dir / "calldata.txt").read_text(encoding="utf-8").strip().startswith("[")
+        assert (out_dir / "circuit.r1cs").read_bytes()[:4] == b"r1cs"
+        assert (out_dir / "witness.wtns").read_bytes()[:4] == b"wtns"
         summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
         print(
             f"  [PASS] {name}: constraints={summary['num_constraints']}, "

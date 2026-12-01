@@ -111,6 +111,19 @@ fn build_named_circuit(
         ],
         [true, false, true, false],
       )
+    "poseidon_commit" => {
+      let amt_raw = match params.get("val") {
+        Some(v) => v
+        None => "2500"
+      }
+      let amt = parse_int_arg("--val", amt_raw)
+      @moon-zk.circuit_poseidon_commit(
+        get_fr("preimage", "987654321"),
+        get_fr("key", "123456789"),
+        amt,
+        max_bits=16,
+      )
+    }
     "range8" => {
       let v_raw = match params.get("val") {
         Some(v) => v
@@ -261,6 +274,26 @@ async fn cmd_prove(args : Array[String]) -> Int32 {
       @fs.write_file(
         "\{dir}/pairing.svg",
         pair_svg,
+        create_mode=CreateOrTruncate,
+      )
+      @fs.write_file(
+        "\{dir}/Groth16Verifier.sol",
+        @moon-zk.export_solidity_verifier(vk),
+        create_mode=CreateOrTruncate,
+      )
+      @fs.write_file(
+        "\{dir}/calldata.txt",
+        @moon-zk.export_solidity_calldata(proof, pub_in),
+        create_mode=CreateOrTruncate,
+      )
+      @fs.write_file(
+        "\{dir}/circuit.r1cs",
+        @moon-zk.encode_iden3_r1cs(r1cs),
+        create_mode=CreateOrTruncate,
+      )
+      @fs.write_file(
+        "\{dir}/witness.wtns",
+        @moon-zk.encode_iden3_wtns(witness),
         create_mode=CreateOrTruncate,
       )
       println(@moon-zk.render_report_text(summary))
