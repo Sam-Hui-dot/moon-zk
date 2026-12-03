@@ -72,3 +72,8 @@ python3 demo/verify_zk.py
 # Zero-upload browser studio build + Node smoke test
 python3 demo/build_web.py
 ```
+
+## License & Third-Party Notices
+
+- Project license: [Apache-2.0](LICENSE)
+- Upstream & compiled artifact notices (`moonbitlang/core` Apache-2.0 §4(d) & embedded Go/V8/fdlibm/musl/FreeBSD/Zlib notices for `docs/moon-zk.js`): see [NOTICE](NOTICE), [docs/NOTICE](docs/NOTICE), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
