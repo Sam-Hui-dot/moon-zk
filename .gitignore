@@ -2,9 +2,8 @@
 /.mooncakes/
 /demo/out/
 demo/.snarkjs-cache/
-
-/demo/.tlc-cache/
-/docs/moon-tla.js
-/docs/samples.js
-states/
+/docs/moon-zk.js
+/docs/presets.js
+**/__pycache__/
+*.pyc
 *.old

@@ -3,7 +3,7 @@
 Pure-MoonBit **BN254 (alt_bn128)** Optimal Ate bilinear pairing, R1CS / QAP / Radix-2 Coset FFT, and **Groth16 zk-SNARK** prover & verifier with zero external dependencies in the root library, full bidirectional **`snarkjs`** JSON interoperability, **Ethereum EIP-196 / EIP-197** precompile compatibility, native SVG visualization, and a zero-upload browser studio.
 
 - **Live Browser Studio**: https://sam-hui-dot.github.io/moon-zk/
-- **Mooncakes Package**: `Sam-Hui-dot/moon-zk@0.2.1`
+- **Mooncakes Package**: `Sam-Hui-dot/moon-zk@0.2.2`
 - **License**: Apache-2.0
 
 ## Architecture
@@ -18,7 +18,7 @@ Pure-MoonBit **BN254 (alt_bn128)** Optimal Ate bilinear pairing, R1CS / QAP / Ra
 
 ## Quick Start (Library)
 
-Add `Sam-Hui-dot/moon-zk@0.2.1` to `moon.mod`, then:
+Add `Sam-Hui-dot/moon-zk@0.2.2` to `moon.mod`, then:
 
 ```moonbit
 fn main raise {

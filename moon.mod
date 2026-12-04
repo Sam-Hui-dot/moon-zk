@@ -1,6 +1,6 @@
 name = "Sam-Hui-dot/moon-zk"
 
-version = "0.2.1"
+version = "0.2.2"
 
 license = "Apache-2.0"
 
