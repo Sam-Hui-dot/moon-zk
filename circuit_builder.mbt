@@ -254,13 +254,16 @@ pub fn CircuitBuilder::mux(
 }
 
 ///|
-/// Standard `Num2Bits(n)` gadget: decomposes `x` into `n` little-endian boolean wires.
+/// Decompose into 0..253 little-endian boolean wires. At most 253 bits keeps the sum below Fr.
 pub fn CircuitBuilder::num2bits(
   self : CircuitBuilder,
   x : Wire,
   num_bits : Int32,
   label : String,
-) -> Array[Wire] {
+) -> Array[Wire] raise ZkError {
+  guard num_bits >= 0 && num_bits <= 253 else {
+    raise ZkError::InvalidInput("num2bits width must be in 0..253")
+  }
   let u = self.val(x).to_u256()
   let bits : Array[Wire] = []
   let sum_terms : Array[(Wire, Fr)] = []
@@ -306,7 +309,12 @@ pub fn CircuitBuilder::less_than(
   b : Wire,
   num_bits : Int32,
   label : String,
-) -> Wire {
+) -> Wire raise ZkError {
+  guard num_bits >= 0 && num_bits <= 62 else {
+    raise ZkError::InvalidInput("less_than width must be in 0..62")
+  }
+  self.assert_range(a, num_bits, "\{label}_a")
+  self.assert_range(b, num_bits, "\{label}_b")
   // diff = a + 2^n - b; bit n of diff is 0 iff a < b, so out = 1 - bit[n]
   let pow2n = Fr::from_u64(1UL << num_bits)
   let diff_val = self.val(a).add(pow2n).sub(self.val(b))
@@ -336,7 +344,7 @@ pub fn CircuitBuilder::assert_range(
   x : Wire,
   num_bits : Int32,
   label : String,
-) -> Unit {
+) -> Unit raise ZkError {
   ignore(self.num2bits(x, num_bits, label))
 }
 
@@ -348,7 +356,7 @@ pub fn CircuitBuilder::assert_less_than(
   b : Wire,
   num_bits : Int32,
   label : String,
-) -> Unit {
+) -> Unit raise ZkError {
   let lt = self.less_than(a, b, num_bits, label)
   self.assert_const(lt, Fr::one(), "\{label}_must_be_true")
 }

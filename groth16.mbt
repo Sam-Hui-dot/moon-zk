@@ -93,28 +93,71 @@ fn SeedRng::next_nonzero_fr(self : SeedRng) -> Fr {
 }
 
 ///|
-/// Groth16 trusted setup for an R1CS circuit using a deterministic 64-bit seed.
-/// Returns (ProvingKey, VerifyingKey).
+priv struct ScalarEntropy {
+  bytes : BytesView
+  mut offset : Int32
+}
+
+///|
+fn ScalarEntropy::next_nonzero_fr(self : ScalarEntropy) -> Fr raise ZkError {
+  while self.bytes.length() - self.offset >= 32 {
+    let candidate = read_u256_le(self.bytes, self.offset)
+    self.offset += 32
+    // Rejection sampling on 254 random bits gives uniform nonzero Fr elements.
+    let u = U256::new(
+      candidate.l0,
+      candidate.l1,
+      candidate.l2,
+      candidate.l3 & 0x3fffffffffffffffUL,
+    )
+    if u != U256::zero() && u.cmp(fr_modulus) < 0 {
+      return Fr::from_u256(u)
+    }
+  }
+  raise ZkError::InvalidInput("insufficient CSPRNG entropy for Groth16 scalars")
+}
+
+///|
+/// Single-party Groth16 setup. Supply fresh secret CSPRNG bytes (2048 recommended).
+/// Treat these bytes and the derived scalars as toxic waste. Persist only the keys.
 pub fn groth16_setup(
   r1cs : R1cs,
-  seed~ : UInt64 = 0x2026112700000001UL,
+  entropy : BytesView,
+) -> (ProvingKey, VerifyingKey) raise ZkError {
+  let source : ScalarEntropy = { bytes: entropy, offset: 0, }
+  setup_with_scalars(r1cs, () => source.next_nonzero_fr())
+}
+
+///|
+/// Reproducible setup for tests only. Anyone with the seed can reconstruct the toxic waste.
+pub fn groth16_setup_deterministic_for_test(
+  r1cs : R1cs,
+  seed~ : UInt64,
 ) -> (ProvingKey, VerifyingKey) raise ZkError {
   let rng = SeedRng::new(seed)
+  setup_with_scalars(r1cs, () => rng.next_nonzero_fr())
+}
+
+///|
+fn setup_with_scalars(
+  r1cs : R1cs,
+  sample : () -> Fr raise ZkError,
+) -> (ProvingKey, VerifyingKey) raise ZkError {
   let m_con = r1cs.constraints.length()
   let (n, log_n) = next_power_of_two(if m_con < 1 { 1 } else { m_con })
   let omega = Fr::root_of_unity(log_n)
 
   // Sample toxic waste tau, alpha, beta, gamma, delta (ensure tau^n != 1)
-  let mut tau = rng.next_nonzero_fr()
+  let mut tau = sample()
   let mut z_tau = tau.pow(U256::from_u64(n.to_uint64())).sub(Fr::one())
   while z_tau.is_zero() {
-    tau = rng.next_nonzero_fr()
+    tau = sample()
     z_tau = tau.pow(U256::from_u64(n.to_uint64())).sub(Fr::one())
   }
-  let alpha = rng.next_nonzero_fr()
-  let beta = rng.next_nonzero_fr()
-  let gamma = rng.next_nonzero_fr()
-  let delta = rng.next_nonzero_fr()
+  let alpha = sample()
+  let beta = sample()
+  let gamma = sample()
+  let delta = sample()
 
   let gamma_inv = gamma.inv().unwrap()
   let delta_inv = delta.inv().unwrap()
@@ -201,25 +244,53 @@ pub fn groth16_setup(
 }
 
 ///|
-/// Generate a zero-knowledge Groth16 proof (A in G1, B in G2, C in G1)
-/// with blinding factors derived from `r_seed` (or explicit r, s).
+/// Generate a Groth16 proof using fresh secret CSPRNG bytes (2048 recommended).
+/// Draw new entropy for each proof. Setup entropy is unnecessary.
 pub fn groth16_prove(
   pk : ProvingKey,
   r1cs : R1cs,
   witness : Array[Fr],
-  r~ : Fr? = None,
-  s~ : Fr? = None,
-  blinding_seed~ : UInt64 = 0x5a4b50524f4f4601UL,
+  entropy : BytesView,
+) -> Proof raise ZkError {
+  let source : ScalarEntropy = { bytes: entropy, offset: 0, }
+  let r = source.next_nonzero_fr()
+  let s = source.next_nonzero_fr()
+  prove_with_blinding(pk, r1cs, witness, r, s)
+}
+
+///|
+/// Reproducible proof for tests only. Public or reused blinding can expose witness information.
+pub fn groth16_prove_deterministic_for_test(
+  pk : ProvingKey,
+  r1cs : R1cs,
+  witness : Array[Fr],
+  blinding_seed~ : UInt64,
+) -> Proof raise ZkError {
+  let rng = SeedRng::new(blinding_seed)
+  let r = rng.next_nonzero_fr()
+  let s = rng.next_nonzero_fr()
+  prove_with_blinding(pk, r1cs, witness, r, s)
+}
+
+///|
+fn prove_with_blinding(
+  pk : ProvingKey,
+  r1cs : R1cs,
+  witness : Array[Fr],
+  blind_r : Fr,
+  blind_s : Fr,
 ) -> Proof raise ZkError {
   r1cs.check_witness(witness)
-  let rng = SeedRng::new(blinding_seed)
-  let blind_r = match r {
-    Some(v) => v
-    None => rng.next_nonzero_fr()
-  }
-  let blind_s = match s {
-    Some(v) => v
-    None => rng.next_nonzero_fr()
+  let (n, _) = next_power_of_two(r1cs.constraints.length())
+  if pk.vk.ic.length() != r1cs.num_public + 1 ||
+    pk.a_query.length() != r1cs.num_wires ||
+    pk.b_g1_query.length() != r1cs.num_wires ||
+    pk.b_g2_query.length() != r1cs.num_wires ||
+    pk.l_query.length() != r1cs.num_wires - r1cs.num_public - 1 ||
+    pk.h_query.length() != n - 1 {
+    raise ZkError::InvalidInput(
+      "proving key dimensions do not match the circuit",
+    )
   }
 
   let h_coeffs = compute_qap_h(r1cs, witness)
@@ -298,6 +369,28 @@ pub fn groth16_verify(
 }
 
 ///|
+fn append_fp_to_transcript(transcript : Array[Fr], coordinate : Fp) -> Unit {
+  // Two 128-bit chunks encode Fp injectively in Fr; reduction modulo r does not.
+  let u = coordinate.to_u256()
+  transcript.push(Fr::from_u256_mod(U256::new(u.l0, u.l1, 0UL, 0UL)))
+  transcript.push(Fr::from_u256_mod(U256::new(u.l2, u.l3, 0UL, 0UL)))
+}
+
+///|
+fn append_g1_to_transcript(transcript : Array[Fr], point : G1Affine) -> Unit {
+  append_fp_to_transcript(transcript, point.x)
+  append_fp_to_transcript(transcript, point.y)
+}
+
+///|
+fn append_g2_to_transcript(transcript : Array[Fr], point : G2Affine) -> Unit {
+  append_fp_to_transcript(transcript, point.x.c0)
+  append_fp_to_transcript(transcript, point.x.c1)
+  append_fp_to_transcript(transcript, point.y.c0)
+  append_fp_to_transcript(transcript, point.y.c1)
+}
+
+///|
 /// Randomized multi-proof Batch Groth16 Verification using a single shared Final Exponentiation
 /// (`k + 3` Miller loops + 1 FinalExp instead of `4k` Miller loops + `k` FinalExps).
 /// Derives deterministic Fiat-Shamir challenge weights from all proof coordinates and public inputs
@@ -320,7 +413,18 @@ pub fn groth16_verify_batch(
     return groth16_verify(vk, public_inputs_list[0], proofs[0])
   }
   // 1. Validate every proof's curve/subgroup membership and public input arity
-  let transcript : Array[Fr] = [Fr::from_u64(k.to_uint64())]
+  let transcript : Array[Fr] = [
+    Fr::from_u64(0x47524f5448313642UL), // "GROTH16B" domain separator
+    Fr::from_u64(k.to_uint64()),
+    Fr::from_u64(vk.ic.length().to_uint64()),
+  ]
+  append_g1_to_transcript(transcript, vk.alpha_g1)
+  append_g2_to_transcript(transcript, vk.beta_g2)
+  append_g2_to_transcript(transcript, vk.gamma_g2)
+  append_g2_to_transcript(transcript, vk.delta_g2)
+  for point in vk.ic {
+    append_g1_to_transcript(transcript, point)
+  }
   for i = 0; i < k; i = i + 1 {
     let pubs = public_inputs_list[i]
     let prf = proofs[i]
@@ -332,8 +436,9 @@ pub fn groth16_verify_batch(
     if !prf.a.is_on_curve() || !prf.c.is_on_curve() || !prf.b.is_in_subgroup() {
       return false
     }
-    transcript.push(Fr::from_u256_mod(prf.a.x.to_u256()))
-    transcript.push(Fr::from_u256_mod(prf.c.x.to_u256()))
+    append_g1_to_transcript(transcript, prf.a)
+    append_g2_to_transcript(transcript, prf.b)
+    append_g1_to_transcript(transcript, prf.c)
     for p in pubs {
       transcript.push(p)
     }

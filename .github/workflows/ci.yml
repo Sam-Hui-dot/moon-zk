@@ -48,7 +48,7 @@ jobs:
           version = "0.2.1"
 
           import {
-            "Sam-Hui-dot/moon-zk@0.2.1",
+            "Sam-Hui-dot/moon-zk@0.2.3",
           }
           EOF
           cat > "$WS/consumer/moon.pkg" << 'EOF'
@@ -60,8 +60,8 @@ jobs:
           cat > "$WS/consumer/main.mbt" << 'EOF'
           fn main raise {
             let (r1cs, witness) = @zk.circuit_cubic(@zk.Fr::from_u64(3UL))
-            let (pk, vk) = @zk.groth16_setup(r1cs)
-            let proof = @zk.groth16_prove(pk, r1cs, witness)
+            let (pk, vk) = @zk.groth16_setup_deterministic_for_test(r1cs, seed=1UL)
+            let proof = @zk.groth16_prove_deterministic_for_test(pk, r1cs, witness, blinding_seed=2UL)
             guard @zk.groth16_verify(vk, r1cs.public_inputs(witness), proof) else {
               abort("groth16 verify failed")
             }

@@ -25,7 +25,7 @@ fn write_u256_le(buf : Buffer, u : U256) -> Unit {
 
 ///|
 fn read_u32_le(data : BytesView, off : Int32) -> UInt32 raise ZkError {
-  if off < 0 || off + 4 > data.length() {
+  if off < 0 || off > data.length() - 4 {
     raise ZkError::InvalidInput("unexpected EOF reading u32 at offset \{off}")
   }
   data[off].to_uint() |
@@ -36,7 +36,7 @@ fn read_u32_le(data : BytesView, off : Int32) -> UInt32 raise ZkError {
 
 ///|
 fn read_u64_le(data : BytesView, off : Int32) -> UInt64 raise ZkError {
-  if off < 0 || off + 8 > data.length() {
+  if off < 0 || off > data.length() - 8 {
     raise ZkError::InvalidInput("unexpected EOF reading u64 at offset \{off}")
   }
   let mut acc = 0UL
@@ -48,7 +48,7 @@ fn read_u64_le(data : BytesView, off : Int32) -> UInt64 raise ZkError {
 
 ///|
 fn read_u256_le(data : BytesView, off : Int32) -> U256 raise ZkError {
-  if off < 0 || off + 32 > data.length() {
+  if off < 0 || off > data.length() - 32 {
     raise ZkError::InvalidInput("unexpected EOF reading u256 at offset \{off}")
   }
   U256::new(
@@ -60,9 +60,55 @@ fn read_u256_le(data : BytesView, off : Int32) -> U256 raise ZkError {
 }
 
 ///|
+fn read_iden3_sections(
+  data : BytesView,
+  magic : Bytes,
+  version : UInt32,
+  max_known_type : UInt32,
+) -> Map[UInt32, BytesView] raise ZkError {
+  if data.length() < 12 || data[:4] != magic[:] {
+    raise ZkError::InvalidInput("invalid iden3 magic header")
+  }
+  if read_u32_le(data, 4) != version {
+    raise ZkError::InvalidInput(
+      "unsupported iden3 version (expected \{version})",
+    )
+  }
+  let count = read_u32_le(data, 8)
+  if count.to_uint64() > ((data.length() - 12) / 12).to_uint64() {
+    raise ZkError::InvalidInput("iden3 section count exceeds file length")
+  }
+  let sections : Map[UInt32, BytesView] = Map([])
+  let mut off = 12
+  for _ in 0..<count.reinterpret_as_int() {
+    if data.length() - off < 12 {
+      raise ZkError::InvalidInput("truncated iden3 section header")
+    }
+    let kind = read_u32_le(data, off)
+    let size = read_u64_le(data, off + 4)
+    off += 12
+    if size > (data.length() - off).to_uint64() {
+      raise ZkError::InvalidInput("iden3 section \{kind} exceeds file length")
+    }
+    let end = off + size.to_int()
+    if kind >= 1U && kind <= max_known_type {
+      if sections.get(kind) is Some(_) {
+        raise ZkError::InvalidInput("duplicate iden3 section \{kind}")
+      }
+      sections.set(kind, data[off:end])
+    }
+    off = end
+  }
+  if off != data.length() {
+    raise ZkError::InvalidInput("unexpected data after iden3 sections")
+  }
+  sections
+}
+
+///|
 /// Encode an `R1cs` into the official `iden3/r1csfile` v1 binary format (`.r1cs`).
 pub fn encode_iden3_r1cs(r1cs : R1cs) -> Bytes {
-  // Build Section 1 (Header): 4 + 32 + 4*6 = 60 bytes
+  // Build Section 1 (Header): 4 + 32 + 5*4 + 8 = 64 bytes
   let sec1 = Buffer()
   write_u32_le(sec1, 32U) // field_size = 32 bytes (BN254 Fr)
   write_u256_le(sec1, fr_modulus)
@@ -125,95 +171,67 @@ pub fn decode_iden3_r1cs(
   data : BytesView,
   name~ : String = "iden3_r1cs",
 ) -> R1cs raise ZkError {
-  if data.length() < 12 ||
-    data[0] != b'r' ||
-    data[1] != b'1' ||
-    data[2] != b'c' ||
-    data[3] != b's' {
-    raise ZkError::InvalidR1cs("invalid .r1cs magic header (expected 'r1cs')")
+  let sections = read_iden3_sections(data, b"r1cs", 1U, 3U)
+  guard sections.get(1U) is Some(header) &&
+    sections.get(2U) is Some(body) &&
+    sections.get(3U) is Some(wire_map) else {
+    raise ZkError::InvalidR1cs("missing .r1cs header, constraints or wire map")
   }
-  let version = read_u32_le(data, 4)
-  if version != 1U {
-    raise ZkError::InvalidR1cs(
-      "unsupported .r1cs version \{version} (expected 1)",
-    )
+  if header.length() != 64 || read_u32_le(header, 0) != 32U {
+    raise ZkError::InvalidR1cs("expected a 64-byte BN254 .r1cs header")
   }
-  let n_sections = read_u32_le(data, 8).reinterpret_as_int()
-  let mut off = 12
-  let mut sec1_off = -1
-  let mut sec1_len = 0
-  let mut sec2_off = -1
-  let mut sec2_len = 0
-  for _s = 0; _s < n_sections; _s = _s + 1 {
-    let stype = read_u32_le(data, off)
-    let slen = read_u64_le(data, off + 4).to_int()
-    off += 12
-    if off + slen > data.length() {
-      raise ZkError::InvalidR1cs("section \{stype} exceeds file length")
-    }
-    if stype == 1U {
-      sec1_off = off
-      sec1_len = slen
-    } else if stype == 2U {
-      sec2_off = off
-      sec2_len = slen
-    }
-    off += slen
-  }
-  if sec1_off < 0 || sec2_off < 0 {
-    raise ZkError::InvalidR1cs(
-      "missing required section 1 (header) or 2 (constraints)",
-    )
-  }
-  if sec1_len < 60 {
-    raise ZkError::InvalidR1cs("section 1 header too short")
-  }
-  let field_sz = read_u32_le(data, sec1_off)
-  if field_sz != 32U {
-    raise ZkError::InvalidR1cs(
-      "unsupported field size \{field_sz} (expected 32 for BN254)",
-    )
-  }
-  let prime = read_u256_le(data, sec1_off + 4)
-  if prime != fr_modulus {
+  if read_u256_le(header, 4) != fr_modulus {
     raise ZkError::InvalidR1cs("prime modulus does not match BN254 Fr")
   }
-  let num_wires = read_u32_le(data, sec1_off + 36).reinterpret_as_int()
-  let n_pub_out = read_u32_le(data, sec1_off + 40).reinterpret_as_int()
-  let n_pub_in = read_u32_le(data, sec1_off + 44).reinterpret_as_int()
-  let num_public = n_pub_out + n_pub_in
-  let m_constraints = read_u32_le(data, sec1_off + 60).reinterpret_as_int()
+  let wires = read_u32_le(header, 36).to_uint64()
+  let public_count = read_u32_le(header, 40).to_uint64() +
+    read_u32_le(header, 44).to_uint64()
+  let private_inputs = read_u32_le(header, 48).to_uint64()
+  if wires == 0UL ||
+    public_count + private_inputs >= wires ||
+    wire_map.length() % 8 != 0 ||
+    wires != (wire_map.length() / 8).to_uint64() {
+    raise ZkError::InvalidR1cs("invalid .r1cs wire counts or wire map length")
+  }
+  let num_wires = wires.to_int()
+  let num_public = public_count.to_int()
+  let count = read_u32_le(header, 60).to_uint64()
+  if count > (body.length() / 12).to_uint64() {
+    raise ZkError::InvalidR1cs("constraint count exceeds .r1cs section length")
+  }
 
-  let mut cur = sec2_off
-  let sec2_end = sec2_off + sec2_len
+  let mut cur = 0
   fn read_lc() -> LinearCombination raise ZkError {
-    let n_terms = read_u32_le(data, cur).reinterpret_as_int()
+    let n_terms = read_u32_le(body, cur)
     cur += 4
+    if n_terms.to_uint64() > ((body.length() - cur) / 36).to_uint64() {
+      raise ZkError::InvalidR1cs(
+        "linear combination exceeds constraints section",
+      )
+    }
     let terms : Array[(Int32, Fr)] = []
-    for _t = 0; _t < n_terms; _t = _t + 1 {
-      let wid = read_u32_le(data, cur).reinterpret_as_int()
-      let coeff = Fr::from_u256(read_u256_le(data, cur + 4))
-      cur += 36
-      if wid < 0 || wid >= num_wires {
+    for _ in 0..<n_terms.reinterpret_as_int() {
+      let wid = read_u32_le(body, cur)
+      if wid.to_uint64() >= wires {
         raise ZkError::InvalidR1cs(
-          "wire id \{wid} out of range 0..\{num_wires}",
+          "wire id \{wid} out of range 0..<\{num_wires}",
         )
       }
-      terms.push((wid, coeff))
+      let coeff = Fr::from_u256(read_u256_le(body, cur + 4))
+      cur += 36
+      terms.push((wid.reinterpret_as_int(), coeff))
     }
     { terms, }
   }
   let constraints : Array[Constraint] = []
-  for i = 0; i < m_constraints; i = i + 1 {
-    if cur > sec2_end {
-      raise ZkError::InvalidR1cs(
-        "constraints section truncated at constraint \{i}",
-      )
-    }
+  for i in 0..<count.to_int() {
     let a = read_lc()
     let b = read_lc()
     let c = read_lc()
     constraints.push({ a, b, c, label: "c\{i}", })
+  }
+  if cur != body.length() {
+    raise ZkError::InvalidR1cs("unexpected data after .r1cs constraints")
   }
   let wire_names : Array[String] = []
   for i = 0; i < num_wires; i = i + 1 {
@@ -253,59 +271,25 @@ pub fn encode_iden3_wtns(witness : Array[Fr]) -> Bytes {
 ///|
 /// Decode an official `iden3/wtns` v2 binary file (`.wtns`) into a `Fr` witness vector.
 pub fn decode_iden3_wtns(data : BytesView) -> Array[Fr] raise ZkError {
-  if data.length() < 12 ||
-    data[0] != b'w' ||
-    data[1] != b't' ||
-    data[2] != b'n' ||
-    data[3] != b's' {
-    raise ZkError::InvalidInput("invalid .wtns magic header (expected 'wtns')")
+  let sections = read_iden3_sections(data, b"wtns", 2U, 2U)
+  guard sections.get(1U) is Some(header) && sections.get(2U) is Some(body) else {
+    raise ZkError::InvalidInput("missing .wtns header or witness data")
   }
-  let version = read_u32_le(data, 4)
-  if version != 2U {
-    raise ZkError::InvalidInput(
-      "unsupported .wtns version \{version} (expected 2)",
-    )
+  if header.length() != 40 || read_u32_le(header, 0) != 32U {
+    raise ZkError::InvalidInput("expected a 40-byte BN254 .wtns header")
   }
-  let n_sections = read_u32_le(data, 8).reinterpret_as_int()
-  let mut off = 12
-  let mut sec1_off = -1
-  let mut sec2_off = -1
-  let mut sec2_len = 0
-  for _s = 0; _s < n_sections; _s = _s + 1 {
-    let stype = read_u32_le(data, off)
-    let slen = read_u64_le(data, off + 4).to_int()
-    off += 12
-    if off + slen > data.length() {
-      raise ZkError::InvalidInput("wtns section \{stype} exceeds file length")
-    }
-    if stype == 1U {
-      sec1_off = off
-    } else if stype == 2U {
-      sec2_off = off
-      sec2_len = slen
-    }
-    off += slen
-  }
-  if sec1_off < 0 || sec2_off < 0 {
-    raise ZkError::InvalidInput("missing required wtns section 1 or 2")
-  }
-  let field_sz = read_u32_le(data, sec1_off)
-  if field_sz != 32U {
-    raise ZkError::InvalidInput("unsupported wtns field size \{field_sz}")
-  }
-  let prime = read_u256_le(data, sec1_off + 4)
-  if prime != fr_modulus {
+  if read_u256_le(header, 4) != fr_modulus {
     raise ZkError::InvalidInput("wtns prime does not match BN254 Fr")
   }
-  let n_witness = read_u32_le(data, sec1_off + 36).reinterpret_as_int()
-  if sec2_len < n_witness * 32 {
+  let count = read_u32_le(header, 36).to_uint64()
+  if body.length() % 32 != 0 || count != (body.length() / 32).to_uint64() {
     raise ZkError::InvalidInput(
-      "wtns section 2 too short for \{n_witness} field elements",
+      "wtns section 2 length does not match witness count",
     )
   }
   let out : Array[Fr] = []
-  for i = 0; i < n_witness; i = i + 1 {
-    out.push(Fr::from_u256(read_u256_le(data, sec2_off + i * 32)))
+  for i in 0..<count.to_int() {
+    out.push(Fr::from_u256(read_u256_le(body, i * 32)))
   }
   out
 }

@@ -48,8 +48,11 @@ test "groth16 end-to-end setup, prove, verify, tamper rejection, and snarkjs jso
   for idx = 0; idx < circuits.length(); idx = idx + 1 {
     let (r1cs, witness) = circuits[idx]
     assert_true(r1cs.is_satisfied(witness))
-    let (pk, vk) = @moon-zk.groth16_setup(r1cs, seed=1000UL + idx.to_uint64())
-    let proof = @moon-zk.groth16_prove(
+    let (pk, vk) = @moon-zk.groth16_setup_deterministic_for_test(
+      r1cs,
+      seed=1000UL + idx.to_uint64(),
+    )
+    let proof = @moon-zk.groth16_prove_deterministic_for_test(
       pk,
       r1cs,
       witness,
@@ -89,4 +92,47 @@ test "groth16 end-to-end setup, prove, verify, tamper rejection, and snarkjs jso
     assert_true(@moon-zk.render_report_text(summary).contains("PASS"))
     assert_true(@moon-zk.render_report_markdown(summary).contains("PASS"))
   }
+}
+
+///|
+test "Groth16 persists the proving key and uses independent proof entropy" {
+  let (r1cs, witness) = @moon-zk.circuit_cubic(@moon-zk.Fr::from_u64(3UL))
+  // Fixed scalar candidates are test fixtures, not entropy sources.
+  let setup_bytes = b"\x02".repeat(32) +
+    b"\x03".repeat(32) +
+    b"\x04".repeat(32) +
+    b"\x05".repeat(32) +
+    b"\x06".repeat(32)
+  let (pk, vk) = @moon-zk.groth16_setup(r1cs, setup_bytes[:])
+  let key_json = @moon-zk.proving_key_to_json(pk)
+  let restored = @moon-zk.proving_key_from_str(key_json.stringify())
+  assert_eq(restored, pk)
+  let blind1 = b"\xff".repeat(32) +
+    b"\x00".repeat(32) +
+    b"\x07".repeat(32) +
+    b"\x08".repeat(32)
+  let blind2 = b"\x09".repeat(32) + b"\x0a".repeat(32)
+  let first = @moon-zk.groth16_prove(restored, r1cs, witness, blind1[:])
+  let second = @moon-zk.groth16_prove(restored, r1cs, witness, blind2[:])
+  assert_true(first != second)
+  assert_true(@moon-zk.groth16_verify(vk, r1cs.public_inputs(witness), first))
+  assert_true(@moon-zk.groth16_verify(vk, r1cs.public_inputs(witness), second))
+  assert_true(
+    (Ok(@moon-zk.groth16_setup(r1cs, b""[:])) catch { e => Err(e) })
+    is Err(@moon-zk.ZkError::InvalidInput(_)),
+  )
+  assert_true(
+    (Ok(@moon-zk.groth16_prove(restored, r1cs, witness, blind1[:96])) catch {
+      e => Err(e)
+    })
+    is Err(@moon-zk.ZkError::InvalidInput(_)),
+  )
+  guard key_json is Object(fields) else { fail("expected proving key object") }
+  fields.set("a_query", Json::array([]))
+  assert_true(
+    (Ok(@moon-zk.proving_key_from_str(key_json.stringify())) catch {
+      e => Err(e)
+    })
+    is Err(@moon-zk.ZkError::InvalidJson(_)),
+  )
 }

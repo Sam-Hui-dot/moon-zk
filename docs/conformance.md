@@ -1,6 +1,6 @@
-# `moon-zk@0.2.0` Standards Conformance & Interoperability Matrix
+# `moon-zk@0.2.3` Standards Conformance & Interoperability Matrix
 
-| Standard / Ecosystem Target | Scope Implemented in `moon-zk@0.2.0` | Verification Oracle |
+| Standard / Ecosystem Target | Scope Implemented in `moon-zk@0.2.3` | Verification Oracle |
 | --- | --- | --- |
 | **BN254 (`alt_bn128`) Fields & Tower** | 4-limb `UInt64` Montgomery $\mathbb{F}_p, \mathbb{F}_r$, $\mathbb{F}_{p^2} \to \mathbb{F}_{p^6} \to \mathbb{F}_{p^{12}}$ Karatsuba, Frobenius, Cyclotomic Square | `field_test.mbt` + EIP-197 + `snarkjs` |
 | **Ethereum EIP-196 & EIP-197** | `ecAdd (0x06)`, `ecMul (0x07)`, `ecPairing (0x08)`, strict canonical `< p`, on-curve, and $G_2$ prime-order subgroup checks | `pairing_test.mbt` + `demo/verify_zk.py` (7/7 vectors) |
@@ -11,4 +11,5 @@
 
 ## Known Scope Boundaries
 - Currently targets **BN254 (`alt_bn128`)** scalar/base fields (BLS12-381 is planned for a future release).
-- `groth16_setup` uses a deterministic local seed intended for testing, education, and single-party prototyping; production deployments should load keys from a multi-party Powers-of-Tau ceremony (`.zkey` / `verification_key.json`).
+- `groth16_setup` and `groth16_prove` require fresh, independently drawn CSPRNG bytes. Deterministic seed APIs are explicitly named for testing.
+- Local setup assumes a trusted operator who protects and discards the trapdoor. Deployments that distribute trust need a verified multi-party ceremony with a circuit-specific phase. This release uses moon-zk JSON for proving keys and standard snarkjs JSON for verification keys and proofs. See the [membership example](../README.md#independent-poseidon-membership-example).

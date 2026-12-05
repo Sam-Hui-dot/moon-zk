@@ -1,16 +1,23 @@
 import json
-import os
 import platform
 import shutil
 import subprocess
-import sys
+import tempfile
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEMO_OUT = ROOT / "demo" / "out"
-FIXTURES_DIR = ROOT / "demo" / "fixtures" / "snarkjs_external"
+EXTERNAL_OUT = DEMO_OUT / "snarkjs_external"
 SNARKJS_CACHE = ROOT / "demo" / ".snarkjs-cache"
+SNARKJS_VERSION = "0.7.4"
+# The demo registry pins this depth-4 Poseidon root before the prover runs.
+# Its sample path is leaf 1234567, siblings [11, 22, 33, 44], and directions [1, 0, 1, 0].
+APPROVED_ROOT = "5158528250984222547200392901730576393069962824377276537068022388424392857890"
+PUBLIC_ARTIFACTS = {
+    "verification_key.json", "proof.json", "public.json", "summary.json",
+    "r1cs.svg", "pairing.svg", "Groth16Verifier.sol", "calldata.txt", "circuit.r1cs",
+}
 
 CIRCUITS = [
     ("cubic", ["--x", "3"]),
@@ -30,28 +37,28 @@ def native_bin() -> Path:
 
 
 def ensure_native_cli() -> Path:
+    subprocess.run(
+        ["moon", "build", "--target", "native", "--release", "--deny-warn", "cmd/main"],
+        cwd=ROOT,
+        check=True,
+    )
     bin_path = native_bin()
-    if not bin_path.exists():
-        subprocess.run(
-            ["moon", "build", "--target", "native", "--release", "--deny-warn", "cmd/main"],
-            cwd=ROOT,
-            check=True,
-        )
     if not bin_path.exists():
         raise FileNotFoundError(f"Native CLI binary not found: {bin_path}")
     return bin_path
 
 
 def ensure_snarkjs() -> Path:
-    pkg_dir = SNARKJS_CACHE / "node_modules" / "snarkjs"
-    if not pkg_dir.exists():
+    pkg = SNARKJS_CACHE / "node_modules" / "snarkjs" / "package.json"
+    if not pkg.exists() or json.loads(pkg.read_text(encoding="utf-8"))["version"] != SNARKJS_VERSION:
         SNARKJS_CACHE.mkdir(parents=True, exist_ok=True)
         npm_cmd = "npm.cmd" if platform.system() == "Windows" else "npm"
         subprocess.run(
-            [npm_cmd, "install", "--no-save", "--no-audit", "--no-fund", "snarkjs@0.7.4"],
+            [npm_cmd, "install", "--no-save", "--no-audit", "--no-fund", f"snarkjs@{SNARKJS_VERSION}"],
             cwd=SNARKJS_CACHE,
             check=True,
         )
+    assert json.loads(pkg.read_text(encoding="utf-8"))["version"] == SNARKJS_VERSION
     return SNARKJS_CACHE
 
 
@@ -116,12 +123,11 @@ def verify_eip197_vectors(cli: Path) -> list[dict]:
     return results
 
 
-def verify_snarkjs_direction_a(cli: Path, cache: Path) -> list[dict]:
+def verify_snarkjs_direction_a(cli: Path, cache: Path, scratch: Path) -> list[dict]:
     print("=== [2A/3] Direction A: moon-zk prove -> official snarkjs.groth16.verify ===")
     node_script = r"""
 const fs = require('fs');
 const snarkjs = require('snarkjs');
-const ffjavascript = require('ffjavascript');
 (async () => {
   const dir = process.argv[1];
   const vk = JSON.parse(fs.readFileSync(dir + '/verification_key.json', 'utf8'));
@@ -149,24 +155,23 @@ const ffjavascript = require('ffjavascript');
     console.error('snarkjs accepted tampered pi_a in ' + dir);
     process.exit(1);
   }
+  if (process.argv[2] && !await snarkjs.wtns.check(dir + '/circuit.r1cs', process.argv[2])) {
+    throw new Error('snarkjs rejected the explicit .wtns export');
+  }
   console.log('SNARKJS_VERIFY_OK');
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
 """
     results = []
     for name, extra_args in CIRCUITS:
-        out_dir = DEMO_OUT / "circuits" / name
-        out_dir.mkdir(parents=True, exist_ok=True)
+        out_dir = scratch / name
+        witness_file = scratch / "cubic-private.wtns"
+        witness_args = ["--out-witness", str(witness_file)] if name == "cubic" else []
         t0 = time.perf_counter()
-        subprocess.run(
-            [str(cli), "prove", name, "--out-dir", str(out_dir)] + extra_args,
-            check=True,
-            capture_output=True,
-            text=True,
-        )
+        run_cli(cli, "prove", name, "--local-setup", "--out-dir", str(out_dir), *extra_args, *witness_args)
         prove_ms = (time.perf_counter() - t0) * 1000.0
         proc = subprocess.run(
-            ["node", "-e", node_script, str(out_dir)],
+            ["node", "-e", node_script, str(out_dir), *([str(witness_file)] if witness_args else [])],
             cwd=cache,
             check=True,
             capture_output=True,
@@ -174,9 +179,12 @@ const ffjavascript = require('ffjavascript');
         )
         assert "SNARKJS_VERIFY_OK" in proc.stdout, proc.stdout + proc.stderr
         assert (out_dir / "Groth16Verifier.sol").read_text(encoding="utf-8").find("contract Groth16Verifier") >= 0
-        assert (out_dir / "calldata.txt").read_text(encoding="utf-8").strip().startswith("[")
+        assert len(json.loads((out_dir / "calldata.txt").read_text(encoding="utf-8"))) == 4
         assert (out_dir / "circuit.r1cs").read_bytes()[:4] == b"r1cs"
-        assert (out_dir / "witness.wtns").read_bytes()[:4] == b"wtns"
+        assert {p.name for p in out_dir.iterdir()} == PUBLIC_ARTIFACTS
+        if witness_args:
+            assert witness_file.read_bytes()[:4] == b"wtns"
+            print("  [PASS] public-only directory; snarkjs.wtns.check accepts explicit separate .wtns export")
         summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
         print(
             f"  [PASS] {name}: constraints={summary['num_constraints']}, "
@@ -195,9 +203,100 @@ const ffjavascript = require('ffjavascript');
     return results
 
 
+def run_cli(cli: Path, *args: str, expected: int = 0) -> str:
+    proc = subprocess.run([str(cli), *args], capture_output=True, text=True)
+    if proc.returncode != expected:
+        raise AssertionError(f"CLI {args[0]} returned {proc.returncode}, expected {expected}: {proc.stdout}{proc.stderr}")
+    return proc.stdout.strip()
+
+
+def verify_independent_membership(cli: Path, cache: Path, scratch: Path) -> None:
+    print("=== Independent verifier: depth-4 Poseidon membership ===")
+    setup = scratch / "setup"
+    alternate_setup = scratch / "alternate-setup"
+    prover = scratch / "prover"
+    verifier = scratch / "verifier"
+    prover.mkdir()
+    verifier.mkdir()
+
+    for key_dir in (setup, alternate_setup):
+        run_cli(cli, "setup", "poseidon_merkle", "--out-dir", str(key_dir))
+        assert {p.name for p in key_dir.iterdir()} == {"proving_key.json", "verification_key.json"}
+    shutil.copyfile(setup / "proving_key.json", prover / "proving_key.json")
+    shutil.copyfile(setup / "verification_key.json", verifier / "verification_key.json")
+    shutil.copyfile(alternate_setup / "verification_key.json", verifier / "wrong_key.json")
+    (verifier / "approved_root.json").write_text(json.dumps(APPROVED_ROOT), encoding="utf-8")
+    assert (verifier / "verification_key.json").read_bytes() != (verifier / "wrong_key.json").read_bytes()
+    print("  [PASS] Setup persisted PK/VK only; verifier pinned its own VK and demo registry root before proving")
+
+    inputs = {"leaf": "1234567", "s0": "11", "s1": "22", "s2": "33", "s3": "44",
+              "dir0": "1", "dir1": "0", "dir2": "1", "dir3": "0"}
+    for name, leaf in (("member", "1234567"), ("repeat", "1234567"), ("foreign", "1234568")):
+        witness_inputs = prover / f"{name}.json"
+        witness_inputs.write_text(json.dumps({**inputs, "leaf": leaf}), encoding="utf-8")
+        out = prover / name
+        run_cli(cli, "prove", "poseidon_merkle", "--proving-key", str(prover / "proving_key.json"),
+                "--inputs", str(witness_inputs), "--out-dir", str(out))
+        assert {p.name for p in out.iterdir()} == PUBLIC_ARTIFACTS
+        inbox = verifier / name
+        inbox.mkdir()
+        for filename in ("proof.json", "public.json"):
+            shutil.copyfile(out / filename, inbox / filename)
+    assert (verifier / "member" / "public.json").read_bytes() == (verifier / "repeat" / "public.json").read_bytes()
+    assert (verifier / "member" / "proof.json").read_bytes() != (verifier / "repeat" / "proof.json").read_bytes()
+    print("  [PASS] Prover loaded the persisted PK; same witness yielded distinct proofs")
+
+    for key, inbox, expected, message in (
+        ("verification_key.json", "member", 0, "VERIFIED"),
+        ("verification_key.json", "repeat", 0, "VERIFIED"),
+        ("verification_key.json", "foreign", 1, "REJECTED: unapproved Merkle root"),
+        ("wrong_key.json", "member", 1, "REJECTED"),
+    ):
+        output = run_cli(cli, "verify", str(verifier / key), str(verifier / inbox / "public.json"),
+                         str(verifier / inbox / "proof.json"), "--expected-root", APPROVED_ROOT, expected=expected)
+        assert output == message, output
+        print(f"  [PASS] moon-zk verify ({key}, {inbox}): {output}")
+
+    node_script = r"""
+const fs = require('node:fs');
+const path = require('node:path');
+const snarkjs = require('snarkjs');
+const dir = process.argv[1];
+const read = file => JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+const approved = read('approved_root.json');
+const vk = read('verification_key.json');
+const wrongVk = read('wrong_key.json');
+const load = name => [read(name + '/public.json'), read(name + '/proof.json')];
+const check = async (key, [signals, proof]) => {
+  if (signals.length !== 1 || signals[0] !== approved) return 'REJECTED_ROOT';
+  return await snarkjs.groth16.verify(key, signals, proof) ? 'VERIFIED' : 'REJECTED_KEY';
+};
+(async () => {
+  const member = load('member');
+  const repeat = load('repeat');
+  const foreign = load('foreign');
+  // A valid proof about another root must still fail the verifier's policy.
+  if (!await snarkjs.groth16.verify(vk, ...foreign)) throw new Error('foreign proof invalid');
+  const cases = [
+    ['approved member', vk, member, 'VERIFIED'],
+    ['reblinded member', vk, repeat, 'VERIFIED'],
+    ['valid proof for foreign root', vk, foreign, 'REJECTED_ROOT'],
+    ['trusted root with wrong verification key', wrongVk, member, 'REJECTED_KEY'],
+  ];
+  for (const [label, key, bundle, expected] of cases) {
+    const result = await check(key, bundle);
+    if (result !== expected) throw new Error(label + ': ' + result);
+    console.log('  [PASS] snarkjs@0.7.4 ' + label + ': ' + result);
+  }
+  process.exit(0);
+})().catch(err => { console.error(err); process.exit(1); });
+"""
+    subprocess.run(["node", "-e", node_script, str(verifier)], cwd=cache, check=True)
+
+
 def verify_snarkjs_direction_b(cli: Path, cache: Path) -> dict:
     print("=== [2B/3] Direction B: official snarkjs full Groth16 -> moon-zk verify ===")
-    FIXTURES_DIR.mkdir(parents=True, exist_ok=True)
+    EXTERNAL_OUT.mkdir(parents=True, exist_ok=True)
     # Build a real iden3 binary .r1cs + .wtns for x * y = out (x=7, y=13, out=91)
     # and run the full official snarkjs pipeline: powersOfTau -> phase2 -> zKey -> prove -> exportVK
     gen_script = r"""
@@ -309,7 +408,7 @@ function buildWtnsBuffer(a, b) {
 })().catch((e) => { console.error(e); process.exit(1); });
 """
     proc = subprocess.run(
-        ["node", "-e", gen_script, str(FIXTURES_DIR)],
+        ["node", "-e", gen_script, str(EXTERNAL_OUT)],
         cwd=cache,
         check=True,
         capture_output=True,
@@ -317,9 +416,9 @@ function buildWtnsBuffer(a, b) {
     )
     assert "SNARKJS_GENERATED_OK" in proc.stdout, proc.stdout + proc.stderr
 
-    vk_p = FIXTURES_DIR / "verification_key.json"
-    pub_p = FIXTURES_DIR / "public.json"
-    proof_p = FIXTURES_DIR / "proof.json"
+    vk_p = EXTERNAL_OUT / "verification_key.json"
+    pub_p = EXTERNAL_OUT / "public.json"
+    proof_p = EXTERNAL_OUT / "proof.json"
 
     # 1. Valid snarkjs proof -> moon-zk verify must PASS (exit 0)
     t0 = time.perf_counter()
@@ -359,6 +458,7 @@ def run_perf_benchmark(cli: Path) -> dict:
     js_ms = None
     if js_bundle.exists():
         js_bench = (
+            "globalThis.window = { crypto: require('node:crypto').webcrypto };\n"
             "require('./docs/moon-zk.js');\n"
             "const t0 = performance.now();\n"
             "const r = globalThis.MoonZk.proveCircuit('cubic', { x: '3' });\n"
@@ -377,7 +477,7 @@ def run_perf_benchmark(cli: Path) -> dict:
     print(f"  Native CLI bench (3x pairing+prove+verify): {native_total_ms:.1f} ms")
     if js_ms is not None:
         print(f"  JS Browser Studio cubic (setup+prove+verify): {js_ms:.1f} ms")
-    print(f"  Wasm full 10-test suite (all 5 Groth16 circuits): {wasm_suite_ms:.1f} ms")
+    print(f"  Wasm test suite: {wasm_suite_ms:.1f} ms")
     return {
         "native_bench_3x_ms": round(native_total_ms, 1),
         "js_cubic_ms": js_ms,
@@ -391,7 +491,10 @@ def main() -> None:
     cache = ensure_snarkjs()
 
     eip_res = verify_eip197_vectors(cli)
-    dir_a = verify_snarkjs_direction_a(cli, cache)
+    with tempfile.TemporaryDirectory(prefix="verify-", dir=DEMO_OUT) as temp:
+        scratch = Path(temp)
+        dir_a = verify_snarkjs_direction_a(cli, cache, scratch)
+        verify_independent_membership(cli, cache, scratch)
     dir_b = verify_snarkjs_direction_b(cli, cache)
     perf = run_perf_benchmark(cli)
 
@@ -416,9 +519,13 @@ def main() -> None:
         "### Direction B: Official `snarkjs` Full Groth16 -> `moon-zk verify`",
         f"- Authentic `snarkjs` (`powersOfTau` -> `preparePhase2` -> `zKey.newZKey` -> `groth16.prove`) verified by `moon-zk`: **PASS** ({dir_b['verify_ms']} ms); tampered public signal rejected: **PASS**.",
         "",
-        "## 3. Multi-Backend Benchmark",
+        "## 3. Independent Poseidon Merkle verifier",
+        "- Pinned VK and registry root before proving. Approved member and reblinded proof passed in moon-zk and snarkjs@0.7.4.",
+        "- A valid proof for an unapproved root and a proof checked against a different setup's VK were both rejected.",
+        "",
+        "## 4. Multi-Backend Benchmark",
         f"- Native CLI (`3x` pairing + Groth16 prove + verify): **{perf['native_bench_3x_ms']} ms**",
-        f"- Wasm full 10-test suite (including all 5 Groth16 circuits): **{perf['wasm_full_suite_ms']} ms**",
+        f"- Wasm test suite: **{perf['wasm_full_suite_ms']} ms**",
     ]
     if perf["js_cubic_ms"] is not None:
         lines.append(f"- Browser JS bundle (`cubic` setup + prove + verify): **{perf['js_cubic_ms']} ms**")

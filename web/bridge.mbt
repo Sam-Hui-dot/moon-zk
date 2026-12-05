@@ -67,6 +67,8 @@ pub fn prove_circuit_json(
   circuit : String,
   params_json : String,
   tamper_pi_a : Int32,
+  setup_entropy : Bytes,
+  proof_entropy : Bytes,
 ) -> String {
   try {
     let params = parse_params_map(params_json)
@@ -97,13 +99,8 @@ pub fn prove_circuit_json(
         )
       _ => raise @moon-zk.ZkError::InvalidInput("unknown circuit: \{circuit}")
     }
-    let (pk, vk) = @moon-zk.groth16_setup(r1cs, seed=0x2026112700000001UL)
-    let raw_proof = @moon-zk.groth16_prove(
-      pk,
-      r1cs,
-      witness,
-      blinding_seed=0x5a4b50524f4f4601UL,
-    )
+    let (pk, vk) = @moon-zk.groth16_setup(r1cs, setup_entropy[:])
+    let raw_proof = @moon-zk.groth16_prove(pk, r1cs, witness, proof_entropy[:])
     let proof = if tamper_pi_a != 0 {
       @moon-zk.Proof::new(raw_proof.a.neg(), raw_proof.b, raw_proof.c)
     } else {
@@ -174,13 +171,29 @@ pub fn verify_snarkjs_bundle_json(
 
 ///|
 extern "js" fn register_browser_api(
-  prove_fn : (String, String, Int32) -> String,
+  prove_fn : (String, String, Int32, Bytes, Bytes) -> String,
   verify_fn : (String, String, String) -> String,
 ) -> Unit =
   #|(proveFn, verifyFn) => {
   #|  globalThis.MoonZk = {
-  #|    proveCircuit: (circuit, params = {}, opts = {}) =>
-  #|      JSON.parse(proveFn(circuit, JSON.stringify(params || {}), opts.tamper ? 1 : 0)),
+  #|    proveCircuit: (circuit, params = {}, opts = {}) => {
+  #|      const crypto = typeof window === "undefined" ? globalThis.crypto : window.crypto;
+  #|      if (typeof crypto?.getRandomValues !== "function") {
+  #|        return { ok: false, error: "Web Crypto getRandomValues is unavailable" };
+  #|      }
+  #|      const setupEntropy = new Uint8Array(2048);
+  #|      const proofEntropy = new Uint8Array(2048);
+  #|      try {
+  #|        crypto.getRandomValues(setupEntropy);
+  #|        crypto.getRandomValues(proofEntropy);
+  #|        return JSON.parse(proveFn(circuit, JSON.stringify(params || {}), opts.tamper ? 1 : 0, setupEntropy, proofEntropy));
+  #|      } catch (err) {
+  #|        return { ok: false, error: String(err) };
+  #|      } finally {
+  #|        setupEntropy.fill(0);
+  #|        proofEntropy.fill(0);
+  #|      }
+  #|    },
   #|    verifySnarkjs: (vkJson, publicJson, proofJson) => {
   #|      const vkStr = typeof vkJson === "string" ? vkJson : JSON.stringify(vkJson);
   #|      const pubStr = typeof publicJson === "string" ? publicJson : JSON.stringify(publicJson);

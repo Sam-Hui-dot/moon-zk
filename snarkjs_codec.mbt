@@ -57,14 +57,12 @@ pub fn g2_to_snarkjs_json(q : G2Affine) -> Json {
 }
 
 ///|
-/// Export a VerifyingKey to standard snarkjs `verification_key.json`.
-pub fn vk_to_snarkjs_json(vk : VerifyingKey) -> Json {
+fn vk_json_fields(vk : VerifyingKey) -> Map[String, Json] {
   let ic_arr : Array[Json] = []
   for pt in vk.ic {
     ic_arr.push(g1_to_snarkjs_json(pt))
   }
-  let alphabeta = pairing(vk.alpha_g1, vk.beta_g2)
-  let obj : Map[String, Json] = {
+  {
     "protocol": jstr("groth16"),
     "curve": jstr("bn128"),
     "nPublic": Json::number((vk.ic.length() - 1).to_double()),
@@ -72,8 +70,35 @@ pub fn vk_to_snarkjs_json(vk : VerifyingKey) -> Json {
     "vk_beta_2": g2_to_snarkjs_json(vk.beta_g2),
     "vk_gamma_2": g2_to_snarkjs_json(vk.gamma_g2),
     "vk_delta_2": g2_to_snarkjs_json(vk.delta_g2),
-    "vk_alphabeta_12": fq12_to_snarkjs_json(alphabeta),
     "IC": jarr(ic_arr),
+  }
+}
+
+///|
+/// Export a VerifyingKey to standard snarkjs verification_key.json.
+pub fn vk_to_snarkjs_json(vk : VerifyingKey) -> Json {
+  let fields = vk_json_fields(vk)
+  fields.set(
+    "vk_alphabeta_12",
+    fq12_to_snarkjs_json(pairing(vk.alpha_g1, vk.beta_g2)),
+  )
+  Json::object(fields)
+}
+
+///|
+/// Serialize a moon-zk proving key, including the corresponding verifier key.
+/// This versioned format contains only group points and is distinct from snarkjs .zkey.
+pub fn proving_key_to_json(pk : ProvingKey) -> Json {
+  let obj : Map[String, Json] = {
+    "format": jstr("moon-zk-groth16-bn254-pk-v1"),
+    "vk": Json::object(vk_json_fields(pk.vk)),
+    "beta_g1": g1_to_snarkjs_json(pk.beta_g1),
+    "delta_g1": g1_to_snarkjs_json(pk.delta_g1),
+    "a_query": jarr(pk.a_query.map(g1_to_snarkjs_json)),
+    "b_g1_query": jarr(pk.b_g1_query.map(g1_to_snarkjs_json)),
+    "b_g2_query": jarr(pk.b_g2_query.map(g2_to_snarkjs_json)),
+    "l_query": jarr(pk.l_query.map(g1_to_snarkjs_json)),
+    "h_query": jarr(pk.h_query.map(g1_to_snarkjs_json)),
   }
   Json::object(obj)
 }
@@ -220,7 +245,12 @@ fn parse_json_str(raw : String) -> Json raise ZkError {
 ///|
 /// Parse a snarkjs `verification_key.json` string into a validated VerifyingKey.
 pub fn vk_from_snarkjs_str(raw : String) -> VerifyingKey raise ZkError {
-  let m = expect_object(parse_json_str(raw), "verification_key")
+  vk_from_json(parse_json_str(raw))
+}
+
+///|
+fn vk_from_json(json : Json) -> VerifyingKey raise ZkError {
+  let m = expect_object(json, "verification_key")
   let alpha_g1 = g1_from_snarkjs_json(
     get_field(m, "vk_alpha_1", "verification_key"),
     ctx="vk_alpha_1",
@@ -249,6 +279,66 @@ pub fn vk_from_snarkjs_str(raw : String) -> VerifyingKey raise ZkError {
     raise ZkError::InvalidJson("verification_key.IC cannot be empty")
   }
   { alpha_g1, beta_g2, gamma_g2, delta_g2, ic, }
+}
+
+///|
+fn pk_g1_query(
+  m : Map[String, Json],
+  name : String,
+) -> Array[G1Affine] raise ZkError {
+  let items = expect_array(get_field(m, name, "proving_key"), name)
+  let points : Array[G1Affine] = []
+  for i, item in items {
+    points.push(g1_from_snarkjs_json(item, ctx="\{name}[\{i}]"))
+  }
+  points
+}
+
+///|
+/// Parse a moon-zk proving key, checking the point encodings, subgroup and query lengths.
+pub fn proving_key_from_str(raw : String) -> ProvingKey raise ZkError {
+  let m = expect_object(parse_json_str(raw), "proving_key")
+  let format = expect_string(get_field(m, "format", "proving_key"), "format")
+  guard format == "moon-zk-groth16-bn254-pk-v1" else {
+    raise ZkError::InvalidJson("unsupported proving key format")
+  }
+  let vk = vk_from_json(get_field(m, "vk", "proving_key"))
+  let beta_g1 = g1_from_snarkjs_json(
+    get_field(m, "beta_g1", "proving_key"),
+    ctx="beta_g1",
+  )
+  let delta_g1 = g1_from_snarkjs_json(
+    get_field(m, "delta_g1", "proving_key"),
+    ctx="delta_g1",
+  )
+  if vk.alpha_g1.is_identity() ||
+    vk.beta_g2.is_identity() ||
+    vk.gamma_g2.is_identity() ||
+    vk.delta_g2.is_identity() ||
+    beta_g1.is_identity() ||
+    delta_g1.is_identity() {
+    raise ZkError::InvalidJson("proving key setup points must be non-identity")
+  }
+  let a_query = pk_g1_query(m, "a_query")
+  let b_g1_query = pk_g1_query(m, "b_g1_query")
+  let b_g2_json = expect_array(
+    get_field(m, "b_g2_query", "proving_key"),
+    "b_g2_query",
+  )
+  let b_g2_query : Array[G2Affine] = []
+  for i, item in b_g2_json {
+    b_g2_query.push(g2_from_snarkjs_json(item, ctx="b_g2_query[\{i}]"))
+  }
+  let l_query = pk_g1_query(m, "l_query")
+  let h_query = pk_g1_query(m, "h_query")
+  let n = a_query.length()
+  if b_g1_query.length() != n ||
+    b_g2_query.length() != n ||
+    vk.ic.length() > n ||
+    l_query.length() != n - vk.ic.length() {
+    raise ZkError::InvalidJson("inconsistent proving key query lengths")
+  }
+  { vk, beta_g1, delta_g1, a_query, b_g1_query, b_g2_query, l_query, h_query, }
 }
 
 ///|

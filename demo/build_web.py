@@ -17,9 +17,9 @@ CIRCUIT_PRESETS = [
     },
     {
         "id": "factor",
-        "title": "Non-Trivial Factorization (a * b = N)",
+        "title": "Finite-Field Product (a * b = N)",
         "tag": "Privacy",
-        "description": "Prove knowledge of secret factors a, b with a*b = N and a != 1, b != 1 (enforced via multiplicative inverses of a-1 and b-1).",
+        "description": "Prove a*b = N in BN254 Fr with a and b different from 1. The product is modulo the field order.",
         "fields": [
             {"key": "a", "label": "Secret factor a", "default": "17"},
             {"key": "b", "label": "Secret factor b", "default": "23"},
@@ -104,20 +104,41 @@ def main() -> None:
     print(f"Wrote {presets_js} ({presets_js.stat().st_size} bytes)")
 
     smoke = r"""
+const webcrypto = require('node:crypto').webcrypto;
+const requests = [];
+globalThis.window = {
+  crypto: { getRandomValues(bytes) {
+    webcrypto.getRandomValues(bytes);
+    requests.push(Buffer.from(bytes));
+    return bytes;
+  } },
+};
 require('./docs/moon-zk.js');
 require('./docs/presets.js');
 const Z = globalThis.MoonZk;
 for (const c of globalThis.MOON_ZK_PRESETS.circuits) {
   const params = {};
   for (const f of c.fields) params[f.key] = f.default;
+  const requestCount = requests.length;
   const okRes = Z.proveCircuit(c.id, params, { tamper: false });
   if (!okRes.ok || !okRes.verified) throw new Error('web proveCircuit failed for ' + c.id + ': ' + okRes.error);
   if (!okRes.r1cs_svg.includes('moon-zk-r1cs')) throw new Error('missing r1cs svg for ' + c.id);
   if (!okRes.pairing_svg.includes('moon-zk-pairing')) throw new Error('missing pairing svg for ' + c.id);
   const badRes = Z.proveCircuit(c.id, params, { tamper: true });
   if (!badRes.ok || badRes.verified) throw new Error('tampered proof was not rejected for ' + c.id);
+  const entropy = requests.slice(requestCount);
+  if (entropy.length !== 4 || entropy.some(b => b.length !== 2048) ||
+      new Set(entropy.map(b => b.toString('hex'))).size !== 4) {
+    throw new Error('separate fresh setup/proof entropy missing for ' + c.id);
+  }
+  if (JSON.stringify(okRes.vk) === JSON.stringify(badRes.vk)) {
+    throw new Error('local setup reused the verification key for ' + c.id);
+  }
   console.log('WEB_SMOKE_OK', c.id, 'constraints=' + okRes.summary.num_constraints, 'verified=true', 'tamper=false');
 }
+globalThis.window.crypto = undefined;
+if (Z.proveCircuit('cubic').ok) throw new Error('proving succeeded without Web Crypto');
+console.log('WEB_SMOKE_OK missing_web_crypto rejected=true');
 const ext = globalThis.MOON_ZK_PRESETS.externalSnarkjs;
 if (ext) {
   const vr = Z.verifySnarkjs(ext.vk, ext.public, ext.proof);

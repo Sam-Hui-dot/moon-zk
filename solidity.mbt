@@ -101,9 +101,10 @@ pub fn export_solidity_verifier(
   sb.write_string("            let p := add(m, 0x100)\n")
   sb.write_string("            let ax := calldataload(_pA)\n")
   sb.write_string("            let ay := calldataload(add(_pA, 0x20))\n")
+  sb.write_string("            if iszero(lt(ay, PRIME_Q)) { revert(0, 0) }\n")
   sb.write_string("            mstore(p, ax)\n")
   sb.write_string(
-    "            mstore(add(p, 0x20), mod(sub(PRIME_Q, mod(ay, PRIME_Q)), PRIME_Q))\n",
+    "            mstore(add(p, 0x20), mod(sub(PRIME_Q, ay), PRIME_Q))\n",
   )
   sb.write_string("            mstore(add(p, 0x40), calldataload(_pB))\n")
   sb.write_string(
@@ -152,7 +153,7 @@ pub fn export_solidity_calldata(
   public_inputs : Array[Fr],
 ) -> String {
   let sb = StringBuilder()
-  sb.write_string("[\"\{fp_dec(proof.a.x)}\", \"\{fp_dec(proof.a.y)}\"], ")
+  sb.write_string("[[\"\{fp_dec(proof.a.x)}\", \"\{fp_dec(proof.a.y)}\"], ")
   sb.write_string(
     "[[\"\{fp_dec(proof.b.x.c1)}\", \"\{fp_dec(proof.b.x.c0)}\"], [\"\{fp_dec(proof.b.y.c1)}\", \"\{fp_dec(proof.b.y.c0)}\"]], ",
   )
@@ -163,6 +164,6 @@ pub fn export_solidity_calldata(
     }
     sb.write_string("\"\{public_inputs[i].to_u256().to_decimal()}\"")
   }
-  sb.write_string("]")
+  sb.write_string("]]")
   sb.to_string()
 }

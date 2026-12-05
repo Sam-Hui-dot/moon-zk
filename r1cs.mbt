@@ -390,7 +390,7 @@ pub fn circuit_cubic(x : Fr) -> (R1cs, Array[Fr]) raise ZkError {
 }
 
 ///|
-/// Built-in Circuit 2: Non-trivial integer factorization a * b = n with a != 1 and b != 1.
+/// Built-in Circuit 2: a * b = n in BN254 Fr with a != 1 and b != 1.
 /// Public: [n]. Private: a, b.
 pub fn circuit_factor(a : Fr, b_val : Fr) -> (R1cs, Array[Fr]) raise ZkError {
   let n = a.mul(b_val)

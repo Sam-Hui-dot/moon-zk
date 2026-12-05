@@ -1,21 +1,22 @@
 ///|
 let usage : String =
-  #|moon-zk setup <cubic|factor|mimc7|merkle_mimc|range8> [--seed N] [--out-vk FILE]
-  #|moon-zk prove <cubic|factor|mimc7|merkle_mimc|range8> [--seed N] [--blind N] [--out-dir DIR] [--x N] [--a N] [--b N] [--preimage N] [--key N] [--leaf N] [--val N] [--salt N]
-  #|moon-zk verify <vk.json> <public.json> <proof.json>
+  #|Circuits: cubic|factor|mimc7|merkle_mimc|range8|poseidon_merkle|poseidon_commit
+  #|moon-zk setup <circuit> --out-dir NEW_DIR
+  #|moon-zk prove <circuit> (--proving-key FILE | --local-setup) [--inputs FILE] [--out-dir NEW_DIR] [--out-witness PRIVATE_FILE]
+  #|              [--x N] [--a N] [--b N] [--preimage N] [--key N] [--leaf N] [--s0 N ... --s3 N] [--dir0 0|1 ... --dir3 0|1] [--val N] [--salt N]
+  #|moon-zk verify <vk.json> <public.json> <proof.json> [--expected-root ROOT]
   #|moon-zk eip197 <hex_input>
   #|moon-zk inspect <cubic|factor|mimc7|merkle_mimc|range8> [--format text|md|json|r1cs-svg|pairing-svg] [--out FILE]
   #|moon-zk bench [--iters N]
 
 ///|
-fn parse_u64_arg(flag : String, raw : String) -> UInt64 raise @moon-zk.ZkError {
-  let n = @string.parse_int64(raw) catch {
-    _ =>
-      raise @moon-zk.ZkError::InvalidInput(
-        "invalid integer for \{flag}: \{raw}",
-      )
+fn os_entropy() -> Bytes raise @moon-zk.ZkError {
+  guard @env.rand(2048) is Some(entropy) else {
+    raise @moon-zk.ZkError::InvalidInput(
+      "OS cryptographic random source unavailable",
+    )
   }
-  n.reinterpret_as_uint64()
+  entropy
 }
 
 ///|
@@ -84,6 +85,14 @@ fn build_named_circuit(
     }
     @moon-zk.Fr::from_str(raw)
   }
+  fn get_direction(k : String, default : Bool) -> Bool raise @moon-zk.ZkError {
+    match params.get(k) {
+      None => default
+      Some("0") => false
+      Some("1") => true
+      _ => raise @moon-zk.ZkError::InvalidInput("\{k} must be 0 or 1")
+    }
+  }
   match name {
     "cubic" => @moon-zk.circuit_cubic(get_fr("x", "3"))
     "factor" => @moon-zk.circuit_factor(get_fr("a", "17"), get_fr("b", "23"))
@@ -96,9 +105,9 @@ fn build_named_circuit(
       @moon-zk.circuit_merkle_mimc(
         get_fr("leaf", "111"),
         get_fr("s0", "222"),
-        true,
+        get_direction("dir0", true),
         get_fr("s1", "333"),
-        false,
+        get_direction("dir1", false),
       )
     "poseidon_merkle" =>
       @moon-zk.circuit_merkle_poseidon(
@@ -109,7 +118,12 @@ fn build_named_circuit(
           get_fr("s2", "33"),
           get_fr("s3", "44"),
         ],
-        [true, false, true, false],
+        [
+          get_direction("dir0", true),
+          get_direction("dir1", false),
+          get_direction("dir2", true),
+          get_direction("dir3", false),
+        ],
       )
     "poseidon_commit" => {
       let amt_raw = match params.get("val") {
@@ -146,155 +160,170 @@ async fn emit_text(content : String, out_path : String?) -> Unit {
 
 ///|
 async fn cmd_setup(args : Array[String]) -> Int32 {
-  guard args.length() >= 2 else { raise @moon-zk.ZkError::InvalidInput(usage) }
-  let circuit = args[1]
-  let mut seed : UInt64 = 0x2026112700000001UL
-  let mut out_vk : String? = None
-  let params : Map[String, String] = Map([])
-  let mut i = 2
-  while i < args.length() {
-    match args[i] {
-      "--seed" => {
-        seed = parse_u64_arg("--seed", next_flag(args, i, "--seed"))
-        i = i + 2
-      }
-      "--out-vk" => {
-        out_vk = Some(next_flag(args, i, "--out-vk"))
-        i = i + 2
-      }
-      other => raise @moon-zk.ZkError::InvalidInput("unknown flag: \{other}")
-    }
+  guard args is [_, circuit, "--out-dir", dir] else {
+    raise @moon-zk.ZkError::InvalidInput(usage)
   }
-  let (r1cs, _) = build_named_circuit(circuit, params)
-  let (_, vk) = @moon-zk.groth16_setup(r1cs, seed~)
-  emit_text(@moon-zk.vk_to_snarkjs_json(vk).stringify(), out_vk)
+  let (r1cs, _) = build_named_circuit(circuit, Map([]))
+  let (pk, vk) = @moon-zk.groth16_setup(r1cs, os_entropy()[:])
+  let pk_json = @moon-zk.proving_key_to_json(pk).stringify()
+  let vk_json = @moon-zk.vk_to_snarkjs_json(vk).stringify()
+  @fs.mkdir(dir, recursive=true)
+  @fs.write_file("\{dir}/proving_key.json", pk_json, create_mode=CreateNew)
+  @fs.write_file("\{dir}/verification_key.json", vk_json, create_mode=CreateNew)
+  println("SETUP: wrote proving_key.json and verification_key.json to \{dir}")
   0
+}
+
+///|
+fn is_input_name(key : String) -> Bool {
+  match key {
+    "x"
+    | "a"
+    | "b"
+    | "preimage"
+    | "key"
+    | "leaf"
+    | "s0"
+    | "s1"
+    | "s2"
+    | "s3"
+    | "dir0"
+    | "dir1"
+    | "dir2"
+    | "dir3"
+    | "val"
+    | "salt" => true
+    _ => false
+  }
 }
 
 ///|
 async fn cmd_prove(args : Array[String]) -> Int32 {
   guard args.length() >= 2 else { raise @moon-zk.ZkError::InvalidInput(usage) }
   let circuit = args[1]
-  let mut seed : UInt64 = 0x2026112700000001UL
-  let mut blind : UInt64 = 0x5a4b50524f4f4601UL
+  let mut key_path : String? = None
   let mut out_dir : String? = None
+  let mut out_witness : String? = None
+  let mut inputs_path : String? = None
+  let mut local_setup = false
   let params : Map[String, String] = Map([])
   let mut i = 2
   while i < args.length() {
-    match args[i] {
-      "--seed" => {
-        seed = parse_u64_arg("--seed", next_flag(args, i, "--seed"))
-        i = i + 2
+    let flag = args[i]
+    match flag {
+      "--local-setup" => {
+        local_setup = true
+        i += 1
+        continue
       }
-      "--blind" => {
-        blind = parse_u64_arg("--blind", next_flag(args, i, "--blind"))
-        i = i + 2
+      "--proving-key" => key_path = Some(next_flag(args, i, flag))
+      "--out-dir" => out_dir = Some(next_flag(args, i, flag))
+      "--out-witness" => out_witness = Some(next_flag(args, i, flag))
+      "--inputs" => inputs_path = Some(next_flag(args, i, flag))
+      other =>
+        if other.has_prefix("--") && is_input_name(other[2:].to_owned()) {
+          params.set(other[2:].to_owned(), next_flag(args, i, flag))
+        } else {
+          raise @moon-zk.ZkError::InvalidInput("unknown flag: \{other}")
+        }
+    }
+    i += 2
+  }
+  guard local_setup != (key_path is Some(_)) else {
+    raise @moon-zk.ZkError::InvalidInput(
+      "choose --proving-key FILE or --local-setup",
+    )
+  }
+  if inputs_path is Some(path) {
+    guard params.is_empty() else {
+      raise @moon-zk.ZkError::InvalidInput(
+        "choose --inputs or individual circuit flags",
+      )
+    }
+    guard @json.parse(@fs.read_file(path).text()) is Object(inputs) else {
+      raise @moon-zk.ZkError::InvalidInput(
+        "--inputs must contain a JSON object",
+      )
+    }
+    for key, item in inputs {
+      guard is_input_name(key) && item is String(value) else {
+        raise @moon-zk.ZkError::InvalidInput(
+          "invalid circuit input \{key}: expected a decimal string",
+        )
       }
-      "--out-dir" => {
-        out_dir = Some(next_flag(args, i, "--out-dir"))
-        i = i + 2
-      }
-      "--x" => {
-        params.set("x", next_flag(args, i, "--x"))
-        i = i + 2
-      }
-      "--a" => {
-        params.set("a", next_flag(args, i, "--a"))
-        i = i + 2
-      }
-      "--b" => {
-        params.set("b", next_flag(args, i, "--b"))
-        i = i + 2
-      }
-      "--preimage" => {
-        params.set("preimage", next_flag(args, i, "--preimage"))
-        i = i + 2
-      }
-      "--key" => {
-        params.set("key", next_flag(args, i, "--key"))
-        i = i + 2
-      }
-      "--leaf" => {
-        params.set("leaf", next_flag(args, i, "--leaf"))
-        i = i + 2
-      }
-      "--val" => {
-        params.set("val", next_flag(args, i, "--val"))
-        i = i + 2
-      }
-      "--salt" => {
-        params.set("salt", next_flag(args, i, "--salt"))
-        i = i + 2
-      }
-      other => raise @moon-zk.ZkError::InvalidInput("unknown flag: \{other}")
+      params.set(key, value)
     }
   }
   let (r1cs, witness) = build_named_circuit(circuit, params)
-  let (pk, vk) = @moon-zk.groth16_setup(r1cs, seed~)
-  let proof = @moon-zk.groth16_prove(pk, r1cs, witness, blinding_seed=blind)
+  let pk = match key_path {
+    Some(path) => @moon-zk.proving_key_from_str(@fs.read_file(path).text())
+    None => {
+      let (pk, _) = @moon-zk.groth16_setup(r1cs, os_entropy()[:])
+      pk
+    }
+  }
+  let vk = pk.vk
+  let proof = @moon-zk.groth16_prove(pk, r1cs, witness, os_entropy()[:])
   let pub_in = r1cs.public_inputs(witness)
   let ok = @moon-zk.groth16_verify(vk, pub_in, proof)
-  let vk_str = @moon-zk.vk_to_snarkjs_json(vk).stringify()
-  let proof_str = @moon-zk.proof_to_snarkjs_json(proof).stringify()
-  let pub_str = @moon-zk.public_inputs_to_snarkjs_json(pub_in).stringify()
+  guard ok else {
+    raise @moon-zk.ZkError::InvalidProof(
+      "proof failed local verification; check that the proving key matches the circuit",
+    )
+  }
+  let vk_json = @moon-zk.vk_to_snarkjs_json(vk)
+  let proof_json = @moon-zk.proof_to_snarkjs_json(proof)
+  let pub_json = @moon-zk.public_inputs_to_snarkjs_json(pub_in)
   let summary = @moon-zk.build_run_summary(r1cs, witness, ok)
-  let r1cs_svg = @moon-zk.render_r1cs_svg(r1cs, witness=Some(witness))
-  let pair_svg = @moon-zk.render_pairing_svg(
-    r1cs.name,
-    r1cs.constraints.length(),
-    r1cs.num_wires,
-    r1cs.num_public,
-    ok,
-    proof,
-  )
 
   match out_dir {
     Some(dir) => {
+      @fs.mkdir(dir, recursive=true)
+      let r1cs_svg = @moon-zk.render_r1cs_svg(r1cs)
+      let pair_svg = @moon-zk.render_pairing_svg(
+        r1cs.name,
+        r1cs.constraints.length(),
+        r1cs.num_wires,
+        r1cs.num_public,
+        ok,
+        proof,
+      )
       @fs.write_file(
         "\{dir}/verification_key.json",
-        vk_str,
-        create_mode=CreateOrTruncate,
+        vk_json.stringify(),
+        create_mode=CreateNew,
       )
       @fs.write_file(
         "\{dir}/proof.json",
-        proof_str,
-        create_mode=CreateOrTruncate,
+        proof_json.stringify(),
+        create_mode=CreateNew,
       )
       @fs.write_file(
         "\{dir}/public.json",
-        pub_str,
-        create_mode=CreateOrTruncate,
+        pub_json.stringify(),
+        create_mode=CreateNew,
       )
       @fs.write_file(
         "\{dir}/summary.json",
         @moon-zk.render_report_json(summary).stringify(),
-        create_mode=CreateOrTruncate,
+        create_mode=CreateNew,
       )
-      @fs.write_file("\{dir}/r1cs.svg", r1cs_svg, create_mode=CreateOrTruncate)
-      @fs.write_file(
-        "\{dir}/pairing.svg",
-        pair_svg,
-        create_mode=CreateOrTruncate,
-      )
+      @fs.write_file("\{dir}/r1cs.svg", r1cs_svg, create_mode=CreateNew)
+      @fs.write_file("\{dir}/pairing.svg", pair_svg, create_mode=CreateNew)
       @fs.write_file(
         "\{dir}/Groth16Verifier.sol",
         @moon-zk.export_solidity_verifier(vk),
-        create_mode=CreateOrTruncate,
+        create_mode=CreateNew,
       )
       @fs.write_file(
         "\{dir}/calldata.txt",
         @moon-zk.export_solidity_calldata(proof, pub_in),
-        create_mode=CreateOrTruncate,
+        create_mode=CreateNew,
       )
       @fs.write_file(
         "\{dir}/circuit.r1cs",
         @moon-zk.encode_iden3_r1cs(r1cs),
-        create_mode=CreateOrTruncate,
-      )
-      @fs.write_file(
-        "\{dir}/witness.wtns",
-        @moon-zk.encode_iden3_wtns(witness),
-        create_mode=CreateOrTruncate,
+        create_mode=CreateNew,
       )
       println(@moon-zk.render_report_text(summary))
     }
@@ -302,27 +331,44 @@ async fn cmd_prove(args : Array[String]) -> Int32 {
       let obj : Map[String, Json] = {
         "verified": Json::boolean(ok),
         "summary": @moon-zk.render_report_json(summary),
-        "vk": @moon-zk.vk_to_snarkjs_json(vk),
-        "proof": @moon-zk.proof_to_snarkjs_json(proof),
-        "public": @moon-zk.public_inputs_to_snarkjs_json(pub_in),
+        "vk": vk_json,
+        "proof": proof_json,
+        "public": pub_json,
       }
       println(Json::object(obj).stringify())
     }
   }
-  if ok {
-    0
-  } else {
-    1
+  if out_witness is Some(path) {
+    @fs.write_file(
+      path,
+      @moon-zk.encode_iden3_wtns(witness),
+      create_mode=CreateNew,
+      permission=0o600,
+    )
   }
+  0
 }
 
 ///|
 async fn cmd_verify(args : Array[String]) -> Int32 {
-  guard args.length() >= 4 else { raise @moon-zk.ZkError::InvalidInput(usage) }
-  let vk_raw = @fs.read_file(args[1]).text()
-  let pub_raw = @fs.read_file(args[2]).text()
-  let proof_raw = @fs.read_file(args[3]).text()
-  let ok = @moon-zk.verify_snarkjs_json(vk_raw, pub_raw, proof_raw)
+  let (vk_path, pub_path, proof_path, expected_root) = match args {
+    [_, vk, pub_inputs, proof] => (vk, pub_inputs, proof, None)
+    [_, vk, pub_inputs, proof, "--expected-root", root] =>
+      (vk, pub_inputs, proof, Some(@moon-zk.Fr::from_str(root)))
+    _ => raise @moon-zk.ZkError::InvalidInput(usage)
+  }
+  let pub_inputs = @moon-zk.public_inputs_from_snarkjs_str(
+    @fs.read_file(pub_path).text(),
+  )
+  if expected_root is Some(root) {
+    guard pub_inputs is [actual] && actual == root else {
+      println("REJECTED: unapproved Merkle root")
+      return 1
+    }
+  }
+  let vk = @moon-zk.vk_from_snarkjs_str(@fs.read_file(vk_path).text())
+  let proof = @moon-zk.proof_from_snarkjs_str(@fs.read_file(proof_path).text())
+  let ok = @moon-zk.groth16_verify(vk, pub_inputs, proof)
   if ok {
     println("VERIFIED")
     0
@@ -373,8 +419,8 @@ async fn cmd_inspect(args : Array[String]) -> Int32 {
     }
   }
   let (r1cs, witness) = build_named_circuit(circuit, params)
-  let (pk, vk) = @moon-zk.groth16_setup(r1cs)
-  let proof = @moon-zk.groth16_prove(pk, r1cs, witness)
+  let (pk, vk) = @moon-zk.groth16_setup(r1cs, os_entropy()[:])
+  let proof = @moon-zk.groth16_prove(pk, r1cs, witness, os_entropy()[:])
   let ok = @moon-zk.groth16_verify(vk, r1cs.public_inputs(witness), proof)
   let summary = @moon-zk.build_run_summary(r1cs, witness, ok)
   let content = match format {
@@ -419,11 +465,11 @@ fn cmd_bench(args : Array[String]) -> Int32 raise @moon-zk.ZkError {
     }
   }
   let (r1cs, witness) = @moon-zk.circuit_cubic(@moon-zk.Fr::from_u64(3UL))
-  let (pk, vk) = @moon-zk.groth16_setup(r1cs)
+  let (pk, vk) = @moon-zk.groth16_setup(r1cs, os_entropy()[:])
   let pub_in = r1cs.public_inputs(witness)
-  let mut proof = @moon-zk.groth16_prove(pk, r1cs, witness)
+  let mut proof = @moon-zk.groth16_prove(pk, r1cs, witness, os_entropy()[:])
   for _k = 1; _k < iters; _k = _k + 1 {
-    proof = @moon-zk.groth16_prove(pk, r1cs, witness)
+    proof = @moon-zk.groth16_prove(pk, r1cs, witness, os_entropy()[:])
   }
   let mut ver_ok = true
   for _k = 0; _k < iters; _k = _k + 1 {
