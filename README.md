@@ -79,9 +79,24 @@ cp prover/public/proof.json prover/public/public.json verifier/inbox/
 
 The `factor` preset constrains `a * b = n mod r` in the BN254 scalar field and excludes `1` for each operand. The circuit allows zero and has no range constraints on the factors or integer no-wrap guarantee.
 
-## Verification & External Oracles (`7/7` Circuits Verified by `snarkjs@0.7.4`)
+## Prove with external iden3 files
 
-The oracle suite checks proofs for all seven built-in circuits in snarkjs, a proof produced by snarkjs in moon-zk, and seven EIP-197 vectors.
+The CLI accepts BN254 `.r1cs` v1 and `.wtns` v2 files. The wire order is constant one, public outputs, public inputs, then private and intermediate wires. The Groth16 path supports rank-1 constraints. Files with nonempty custom-gate sections are rejected. [iden3 binary format](https://github.com/iden3/r1csfile/blob/master/doc/r1cs_bin_format.md)
+
+```bash
+"$CLI" setup-r1cs circuit.r1cs --out-dir setup-keys
+"$CLI" prove-r1cs circuit.r1cs --proving-key setup-keys/proving_key.json \
+  --witness witness.wtns --out-dir proof-public
+"$CLI" verify setup-keys/verification_key.json proof-public/public.json proof-public/proof.json
+```
+
+Use fresh output directories. External setup writes the moon-zk proving key and the snarkjs verification key. The proving key records a Poseidon digest of the exact input file, so keep the original `.r1cs` for proving. This detects accidental key and circuit mismatches. The prover still obtains its key from the setup operator it trusts. Each proof draws fresh bytes from the OS CSPRNG. The proof directory contains `proof.json`, `public.json`, `Groth16Verifier.sol`, and `calldata.txt`. Keep the original `.wtns` in private storage.
+
+## Verification and external oracles
+
+The suite checks all seven built-in circuits with `snarkjs@0.7.4`, verifies a proof produced by snarkjs in moon-zk, and exercises seven EIP-197 vectors. It also builds two independent one-constraint iden3 fixtures, checks them with `r1cs.info` and `wtns.check`, and runs separate native setup and prove processes. snarkjs accepts valid proofs for the fixture with two public signals and rejects altered signals or proof coordinates. For the zero-public fixture, `snarkjs@0.7.4` throws `Scalar size does not match` on the empty MSM. The suite verifies that fixture with ffjavascript's pairing equation and on the local EVM.
+
+The EVM check compiles the Solidity exported for both fixtures and the built-in Poseidon commitment with `solc@0.8.30` targeting Shanghai. It deploys each contract in `@ethereumjs/vm@8.1.1` and uses `ethers@6.15.0` to ABI-encode the exported arguments. The tests check valid calldata, independent changes to A, B, C and public signals, out-of-field inputs, and unexpected signals for the zero-public contract. The Python script installs its pinned oracle packages into the ignored `demo/.snarkjs-cache/` when needed.
 
 | Circuit | Constraints | Wires | `snarkjs@0.7.4` Verify | Tampered Input/Proof |
 | --- | ---: | ---: | --- | --- |
@@ -100,12 +115,64 @@ for target in wasm wasm-gc js native; do
   moon test --target "$target" --deny-warn
 done
 
-# External Oracle: Ethereum EIP-197 vectors + Bidirectional official snarkjs@0.7.4 cross-verification
+moon fmt --check
+git diff --check
+
+# Independent snarkjs and local EVM oracles
 python3 demo/verify_zk.py
 
-# Zero-upload browser studio build + Node smoke test
+# Native performance samples and medians
+python3 demo/benchmark.py
+
+# Browser Studio build and Node smoke test
 python3 demo/build_web.py
 ```
+
+## Native performance
+
+Run `python3 -u demo/benchmark.py` from the repository root. The script builds the native release CLI, measures each operation using the MoonBit monotonic clock, and saves individual samples in `demo/out/benchmark.json`. Use `--iters N` to change the sample count.
+
+The setup timing includes query generation. Setup reuses fixed-generator multiplication tables for larger circuits. The prove and verify timings reuse one key pair. Before sampling, each circuit runs a warm-up setup, proof and verification. Timed operations exclude process startup, circuit construction, random byte acquisition, JSON, and file I/O. For each circuit the batch tests use 16 independently blinded proofs of the same sample witness under one key. The two verification methods use the same proofs and alternate their run order. Speedup is the ratio of sequential and batch medians.
+
+Measured on 2026-12-07 on Windows 11 x64 (build 26200), Intel Core Ultra 9 275HX, MoonBit `0.1.20261126` (`ccd306a`), and Python 3.13.12. Native release, three samples per measurement.
+
+| Circuit | Constraints | Wires | Setup ms | Prove ms | Verify ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| cubic | 3 | 5 | 222.857 | 81.764 | 122.434 |
+| factor | 3 | 6 | 237.562 | 137.261 | 119.297 |
+| mimc7 | 42 | 45 | 837.131 | 1072.391 | 150.108 |
+| merkle_mimc | 89 | 93 | 1583.675 | 1236.712 | 132.599 |
+| range8 | 51 | 53 | 987.192 | 1062.088 | 149.875 |
+| poseidon_merkle | 989 | 995 | 15715.608 | 7182.950 | 138.365 |
+| poseidon_commit | 507 | 510 | 8619.110 | 5054.122 | 160.811 |
+| poseidon_merkle_d10 | 2471 | 2483 | 43962.267 | 18014.533 | 140.878 |
+
+| Circuit | Proofs | Sequential ms | Batch ms | Speedup |
+| --- | ---: | ---: | ---: | ---: |
+| cubic | 4 | 606.826 | 478.131 | 1.27x |
+| cubic | 8 | 1202.349 | 811.683 | 1.48x |
+| cubic | 16 | 2259.607 | 1357.955 | 1.66x |
+| factor | 4 | 557.113 | 440.364 | 1.27x |
+| factor | 8 | 1122.918 | 747.209 | 1.50x |
+| factor | 16 | 2230.633 | 1305.687 | 1.71x |
+| mimc7 | 4 | 609.975 | 476.530 | 1.28x |
+| mimc7 | 8 | 1151.556 | 760.513 | 1.51x |
+| mimc7 | 16 | 2331.737 | 1510.118 | 1.54x |
+| merkle_mimc | 4 | 512.864 | 426.944 | 1.20x |
+| merkle_mimc | 8 | 1049.072 | 692.708 | 1.51x |
+| merkle_mimc | 16 | 2160.751 | 1291.142 | 1.67x |
+| range8 | 4 | 572.238 | 466.505 | 1.23x |
+| range8 | 8 | 1135.027 | 773.007 | 1.47x |
+| range8 | 16 | 2386.775 | 1468.078 | 1.63x |
+| poseidon_merkle | 4 | 595.585 | 465.920 | 1.28x |
+| poseidon_merkle | 8 | 1215.961 | 787.800 | 1.54x |
+| poseidon_merkle | 16 | 2206.165 | 1265.429 | 1.74x |
+| poseidon_commit | 4 | 622.382 | 500.551 | 1.24x |
+| poseidon_commit | 8 | 1053.098 | 772.359 | 1.36x |
+| poseidon_commit | 16 | 2277.030 | 1378.017 | 1.65x |
+| poseidon_merkle_d10 | 4 | 548.199 | 410.462 | 1.34x |
+| poseidon_merkle_d10 | 8 | 1083.663 | 718.616 | 1.51x |
+| poseidon_merkle_d10 | 16 | 2425.636 | 1476.772 | 1.64x |
 
 ## License & Third-Party Notices
 

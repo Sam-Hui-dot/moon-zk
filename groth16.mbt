@@ -139,12 +139,48 @@ pub fn groth16_setup_deterministic_for_test(
 }
 
 ///|
+// A Groth16 setup multiplies the same two generators by many scalars. Share
+// tables of [digit * 16^window]G across all of the queries in that setup.
+fn[P] fixed_generator_mul(
+  generator : P,
+  identity : P,
+  add : (P, P) -> P,
+  double : (P) -> P,
+) -> (Fr) -> P {
+  let mut base = generator
+  let windows = Array::makei(64, _ => {
+    let digits = FixedArray::make(16, identity)
+    digits[1] = base
+    for digit in 2..<16 {
+      digits[digit] = add(digits[digit - 1], base)
+    }
+    base = double(double(double(double(base))))
+    digits
+  })
+  scalar => {
+    let raw = scalar.to_u256()
+    let limbs = [raw.l0, raw.l1, raw.l2, raw.l3]
+    let mut result = identity
+    for i, limb in limbs {
+      for window in 0..<16 {
+        let digit = ((limb >> (window * 4)) & 0xfUL).to_int()
+        if digit != 0 {
+          result = add(result, windows[i * 16 + window][digit])
+        }
+      }
+    }
+    result
+  }
+}
+
+///|
 fn setup_with_scalars(
   r1cs : R1cs,
   sample : () -> Fr raise ZkError,
 ) -> (ProvingKey, VerifyingKey) raise ZkError {
   let m_con = r1cs.constraints.length()
-  let (n, log_n) = next_power_of_two(if m_con < 1 { 1 } else { m_con })
+  r1cs.check_shape()
+  let (n, log_n) = qap_domain_size(m_con)
   let omega = Fr::root_of_unity(log_n)
 
   // Sample toxic waste tau, alpha, beta, gamma, delta (ensure tau^n != 1)
@@ -195,6 +231,26 @@ fn setup_with_scalars(
 
   let g1 = G1Affine::generator()
   let g2 = G2Affine::generator()
+  let mul_g1 = if num_wires >= 32 || n >= 64 {
+    fixed_generator_mul(
+      g1.to_projective(),
+      G1Projective::identity(),
+      (a, b) => a.add(b),
+      p => p.double(),
+    )
+  } else {
+    scalar => g1.scalar_mul(scalar)
+  }
+  let mul_g2 = if num_wires >= 32 {
+    fixed_generator_mul(
+      g2.to_projective(),
+      G2Projective::identity(),
+      (a, b) => a.add(b),
+      p => p.double(),
+    )
+  } else {
+    scalar => g2.scalar_mul(scalar)
+  }
 
   let alpha_g1 = g1.scalar_mul(alpha).to_affine()
   let beta_g1 = g1.scalar_mul(beta).to_affine()
@@ -210,14 +266,14 @@ fn setup_with_scalars(
   let l_query : Array[G1Affine] = []
 
   for j = 0; j < num_wires; j = j + 1 {
-    a_query.push(g1.scalar_mul(u_eval[j]).to_affine())
-    b_g1_query.push(g1.scalar_mul(v_eval[j]).to_affine())
-    b_g2_query.push(g2.scalar_mul(v_eval[j]).to_affine())
+    a_query.push(mul_g1(u_eval[j]).to_affine())
+    b_g1_query.push(mul_g1(v_eval[j]).to_affine())
+    b_g2_query.push(mul_g2(v_eval[j]).to_affine())
     let comb = beta.mul(u_eval[j]).add(alpha.mul(v_eval[j])).add(w_eval[j])
     if j <= r1cs.num_public {
-      ic.push(g1.scalar_mul(comb.mul(gamma_inv)).to_affine())
+      ic.push(mul_g1(comb.mul(gamma_inv)).to_affine())
     } else {
-      l_query.push(g1.scalar_mul(comb.mul(delta_inv)).to_affine())
+      l_query.push(mul_g1(comb.mul(delta_inv)).to_affine())
     }
   }
 
@@ -225,7 +281,7 @@ fn setup_with_scalars(
   let h_query : Array[G1Affine] = []
   let mut tau_pow = z_tau.mul(delta_inv)
   for _i = 0; _i < n - 1; _i = _i + 1 {
-    h_query.push(g1.scalar_mul(tau_pow).to_affine())
+    h_query.push(mul_g1(tau_pow).to_affine())
     tau_pow = tau_pow.mul(tau)
   }
 
@@ -281,7 +337,7 @@ fn prove_with_blinding(
   blind_s : Fr,
 ) -> Proof raise ZkError {
   r1cs.check_witness(witness)
-  let (n, _) = next_power_of_two(r1cs.constraints.length())
+  let (n, _) = qap_domain_size(r1cs.constraints.length())
   if pk.vk.ic.length() != r1cs.num_public + 1 ||
     pk.a_query.length() != r1cs.num_wires ||
     pk.b_g1_query.length() != r1cs.num_wires ||
@@ -293,7 +349,7 @@ fn prove_with_blinding(
     )
   }
 
-  let h_coeffs = compute_qap_h(r1cs, witness)
+  let h_coeffs = compute_qap_h_satisfied(r1cs, witness)
 
   // A = alpha_g1 + sum_j w_j * a_query[j] + r * delta_g1
   let a_msm = g1_msm(pk.a_query, witness)

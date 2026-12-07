@@ -149,7 +149,7 @@ fn cyc_pow6(a : Fq12) -> Fq12 {
 pub fn final_exponentiation(f : Fq12) -> Fq12 {
   // Easy part
   let f_inv = match f.inv() {
-    None => return Fq12::one()
+    None => return Fq12::zero()
     Some(v) => v
   }
   let f1 = f.conjugate().mul(f_inv) // f^(p^6 - 1)

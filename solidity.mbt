@@ -76,10 +76,16 @@ pub fn export_solidity_verifier(
     sb.write_string("        uint256[] calldata _pubSignals\n")
   }
   sb.write_string("    ) external view returns (bool ok) {\n")
+  if n_pub == 0 {
+    sb.write_string("        if (_pubSignals.length != 0) return false;\n")
+  }
   sb.write_string("        assembly {\n")
+  sb.write_string(
+    "            function reject() { mstore(0, 0) return(0, 0x20) }\n",
+  )
   for i = 0; i < n_pub; i = i + 1 {
     sb.write_string(
-      "            if iszero(lt(calldataload(add(_pubSignals, \{i * 32})), SNARK_SCALAR_FIELD)) { revert(0, 0) }\n",
+      "            if iszero(lt(calldataload(add(_pubSignals, \{i * 32})), SNARK_SCALAR_FIELD)) { reject() }\n",
     )
   }
   sb.write_string("            let m := mload(0x40)\n")
@@ -92,16 +98,16 @@ pub fn export_solidity_verifier(
       "            mstore(add(m, 0x80), calldataload(add(_pubSignals, \{i * 32})))\n",
     )
     sb.write_string(
-      "            if iszero(staticcall(gas(), 7, add(m, 0x40), 0x60, add(m, 0x40), 0x40)) { revert(0, 0) }\n",
+      "            if iszero(staticcall(gas(), 7, add(m, 0x40), 0x60, add(m, 0x40), 0x40)) { reject() }\n",
     )
     sb.write_string(
-      "            if iszero(staticcall(gas(), 6, m, 0x80, m, 0x40)) { revert(0, 0) }\n",
+      "            if iszero(staticcall(gas(), 6, m, 0x80, m, 0x40)) { reject() }\n",
     )
   }
   sb.write_string("            let p := add(m, 0x100)\n")
   sb.write_string("            let ax := calldataload(_pA)\n")
   sb.write_string("            let ay := calldataload(add(_pA, 0x20))\n")
-  sb.write_string("            if iszero(lt(ay, PRIME_Q)) { revert(0, 0) }\n")
+  sb.write_string("            if iszero(lt(ay, PRIME_Q)) { reject() }\n")
   sb.write_string("            mstore(p, ax)\n")
   sb.write_string(
     "            mstore(add(p, 0x20), mod(sub(PRIME_Q, ay), PRIME_Q))\n",

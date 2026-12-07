@@ -1,4 +1,6 @@
 import {
+  "moonbitlang/core/bench",
+  "moonbitlang/core/cmp",
   "moonbitlang/core/env",
   "moonbitlang/core/json",
   "moonbitlang/core/string",

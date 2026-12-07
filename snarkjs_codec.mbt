@@ -237,8 +237,18 @@ pub fn g2_from_snarkjs_json(
 
 ///|
 fn parse_json_str(raw : String) -> Json raise ZkError {
-  @json.parse(raw) catch {
+  @json.parse(raw, reject_duplicate_keys=true) catch {
     err => raise ZkError::InvalidJson("JSON parse error: \{err}")
+  }
+}
+
+///|
+fn check_snarkjs_metadata(m : Map[String, Json]) -> Unit raise ZkError {
+  if m.get("protocol") is Some(value) && value != jstr("groth16") {
+    raise ZkError::InvalidJson("expected Groth16 protocol")
+  }
+  if m.get("curve") is Some(value) && value != jstr("bn128") {
+    raise ZkError::InvalidJson("expected snarkjs bn128 curve")
   }
 }
 
@@ -251,6 +261,7 @@ pub fn vk_from_snarkjs_str(raw : String) -> VerifyingKey raise ZkError {
 ///|
 fn vk_from_json(json : Json) -> VerifyingKey raise ZkError {
   let m = expect_object(json, "verification_key")
+  check_snarkjs_metadata(m)
   let alpha_g1 = g1_from_snarkjs_json(
     get_field(m, "vk_alpha_1", "verification_key"),
     ctx="vk_alpha_1",
@@ -277,6 +288,20 @@ fn vk_from_json(json : Json) -> VerifyingKey raise ZkError {
   }
   if ic.length() == 0 {
     raise ZkError::InvalidJson("verification_key.IC cannot be empty")
+  }
+  if m.get("nPublic") is Some(value) &&
+    !(value is Number(n, ..) && n == (ic.length() - 1).to_double()) {
+    raise ZkError::InvalidJson(
+      "nPublic must match verification_key.IC length minus one",
+    )
+  }
+  if alpha_g1.is_identity() ||
+    beta_g2.is_identity() ||
+    gamma_g2.is_identity() ||
+    delta_g2.is_identity() {
+    raise ZkError::InvalidJson(
+      "verification key setup points must be non-identity",
+    )
   }
   { alpha_g1, beta_g2, gamma_g2, delta_g2, ic, }
 }
@@ -311,12 +336,7 @@ pub fn proving_key_from_str(raw : String) -> ProvingKey raise ZkError {
     get_field(m, "delta_g1", "proving_key"),
     ctx="delta_g1",
   )
-  if vk.alpha_g1.is_identity() ||
-    vk.beta_g2.is_identity() ||
-    vk.gamma_g2.is_identity() ||
-    vk.delta_g2.is_identity() ||
-    beta_g1.is_identity() ||
-    delta_g1.is_identity() {
+  if beta_g1.is_identity() || delta_g1.is_identity() {
     raise ZkError::InvalidJson("proving key setup points must be non-identity")
   }
   let a_query = pk_g1_query(m, "a_query")
@@ -345,6 +365,7 @@ pub fn proving_key_from_str(raw : String) -> ProvingKey raise ZkError {
 /// Parse a snarkjs `proof.json` string into a validated Proof.
 pub fn proof_from_snarkjs_str(raw : String) -> Proof raise ZkError {
   let m = expect_object(parse_json_str(raw), "proof")
+  check_snarkjs_metadata(m)
   let a = g1_from_snarkjs_json(get_field(m, "pi_a", "proof"), ctx="pi_a")
   let b = g2_from_snarkjs_json(get_field(m, "pi_b", "proof"), ctx="pi_b")
   let c = g1_from_snarkjs_json(get_field(m, "pi_c", "proof"), ctx="pi_c")

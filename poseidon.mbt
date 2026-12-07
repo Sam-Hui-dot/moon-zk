@@ -144,10 +144,12 @@ fn fr_sbox5(x : Fr) -> Fr {
 
 ///|
 /// Native BN254 Poseidon permutation (t = 3, R_F = 8, R_P = 57, S(x) = x^5).
+/// Short states are zero-padded. Use poseidon_hash for messages longer than three elements.
 pub fn poseidon_permute(state_in : Array[Fr]) -> Array[Fr] {
+  guard! state_in.length() <= poseidon_t
   let p = poseidon_t3_params
   let st : FixedArray[Fr] = FixedArray::make(poseidon_t, Fr::zero())
-  for i = 0; i < poseidon_t && i < state_in.length(); i = i + 1 {
+  for i = 0; i < state_in.length(); i = i + 1 {
     st[i] = state_in[i]
   }
   let half_f = poseidon_rf / 2

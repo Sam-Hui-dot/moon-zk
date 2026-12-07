@@ -115,7 +115,7 @@ pub fn Fr::from_int(x : Int32) -> Fr {
   if x >= 0 {
     Fr::from_u64(x.to_uint64())
   } else {
-    Fr::from_u64((-x).to_uint64()).neg()
+    Fr::from_u64((-x.to_int64()).reinterpret_as_uint64()).neg()
   }
 }
 

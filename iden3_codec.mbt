@@ -128,10 +128,19 @@ pub fn encode_iden3_r1cs(r1cs : R1cs) -> Bytes {
   // Build Section 2 (Constraints)
   let sec2 = Buffer()
   fn write_lc(lc : LinearCombination) -> Unit {
-    write_u32_le(sec2, lc.terms.length().reinterpret_as_uint())
-    for term in lc.terms {
-      write_u32_le(sec2, term.0.reinterpret_as_uint())
-      write_u256_le(sec2, term.1.to_u256())
+    let coefficients : Map[Int32, Fr] = Map([])
+    for (wire, coeff) in lc.terms {
+      let sum = coefficients.get(wire).unwrap_or(Fr::zero()).add(coeff)
+      if sum.is_zero() {
+        coefficients.remove(wire)
+      } else {
+        coefficients.set(wire, sum)
+      }
+    }
+    write_u32_le(sec2, coefficients.length().reinterpret_as_uint())
+    for wire, coeff in coefficients {
+      write_u32_le(sec2, wire.reinterpret_as_uint())
+      write_u256_le(sec2, coeff.to_u256())
     }
   }
   for con in r1cs.constraints {
@@ -171,7 +180,19 @@ pub fn decode_iden3_r1cs(
   data : BytesView,
   name~ : String = "iden3_r1cs",
 ) -> R1cs raise ZkError {
-  let sections = read_iden3_sections(data, b"r1cs", 1U, 3U)
+  let sections = read_iden3_sections(data, b"r1cs", 1U, 5U)
+  if (
+      sections.get(4U) is Some(gates) &&
+      (gates.length() != 4 || read_u32_le(gates, 0) != 0U)
+    ) ||
+    (
+      sections.get(5U) is Some(uses) &&
+      (uses.length() != 4 || read_u32_le(uses, 0) != 0U)
+    ) {
+    raise ZkError::InvalidR1cs(
+      "custom gate sections are unsupported in Groth16",
+    )
+  }
   guard sections.get(1U) is Some(header) &&
     sections.get(2U) is Some(body) &&
     sections.get(3U) is Some(wire_map) else {
@@ -195,6 +216,15 @@ pub fn decode_iden3_r1cs(
   }
   let num_wires = wires.to_int()
   let num_public = public_count.to_int()
+  let labels = read_u64_le(header, 52)
+  if read_u64_le(wire_map, 0) != 0UL {
+    raise ZkError::InvalidR1cs("wire 0 must map to label 0")
+  }
+  for wire in 0..<num_wires {
+    if read_u64_le(wire_map, 8 * wire) >= labels {
+      raise ZkError::InvalidR1cs("wire label exceeds .r1cs label count")
+    }
+  }
   let count = read_u32_le(header, 60).to_uint64()
   if count > (body.length() / 12).to_uint64() {
     raise ZkError::InvalidR1cs("constraint count exceeds .r1cs section length")
@@ -210,6 +240,7 @@ pub fn decode_iden3_r1cs(
       )
     }
     let terms : Array[(Int32, Fr)] = []
+    let seen : Set[UInt32] = Set([])
     for _ in 0..<n_terms.reinterpret_as_int() {
       let wid = read_u32_le(body, cur)
       if wid.to_uint64() >= wires {
@@ -217,6 +248,12 @@ pub fn decode_iden3_r1cs(
           "wire id \{wid} out of range 0..<\{num_wires}",
         )
       }
+      if seen.contains(wid) {
+        raise ZkError::InvalidR1cs(
+          "duplicate wire id \{wid} in linear combination",
+        )
+      }
+      seen.insert(wid)
       let coeff = Fr::from_u256(read_u256_le(body, cur + 4))
       cur += 36
       terms.push((wid.reinterpret_as_int(), coeff))
@@ -282,7 +319,9 @@ pub fn decode_iden3_wtns(data : BytesView) -> Array[Fr] raise ZkError {
     raise ZkError::InvalidInput("wtns prime does not match BN254 Fr")
   }
   let count = read_u32_le(header, 36).to_uint64()
-  if body.length() % 32 != 0 || count != (body.length() / 32).to_uint64() {
+  if count == 0UL ||
+    body.length() % 32 != 0 ||
+    count != (body.length() / 32).to_uint64() {
     raise ZkError::InvalidInput(
       "wtns section 2 length does not match witness count",
     )
@@ -290,6 +329,9 @@ pub fn decode_iden3_wtns(data : BytesView) -> Array[Fr] raise ZkError {
   let out : Array[Fr] = []
   for i in 0..<count.to_int() {
     out.push(Fr::from_u256(read_u256_le(body, i * 32)))
+  }
+  if out[0] != Fr::one() {
+    raise ZkError::InvalidInput("wtns wire 0 must equal 1")
   }
   out
 }

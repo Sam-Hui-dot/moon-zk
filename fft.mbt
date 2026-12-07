@@ -1,6 +1,8 @@
 ///|
 /// Return the smallest power of two >= n (minimum 1) along with its log2.
+/// The result must be representable in Int32, so n must be <= 2^30.
 pub fn next_power_of_two(n : Int32) -> (Int32, Int32) {
+  guard! n <= 1 << 30
   let mut p = 1
   let mut log_p = 0
   while p < n {
@@ -11,9 +13,32 @@ pub fn next_power_of_two(n : Int32) -> (Int32, Int32) {
 }
 
 ///|
+fn qap_domain_size(constraints : Int32) -> (Int32, Int32) raise ZkError {
+  if constraints > 1 << 28 {
+    raise ZkError::InvalidR1cs("constraint count exceeds the BN254 FFT domain")
+  }
+  next_power_of_two(constraints)
+}
+
+///|
+fn valid_fft_domain(n : Int32, omega : Fr) -> Bool {
+  if n <= 1 {
+    return true
+  }
+  (n & (n - 1)) == 0 &&
+  omega.pow(U256::from_u64((n / 2).to_uint64())) == Fr::one().neg()
+}
+
+///|
 /// In-place Radix-2 Cooley-Tukey NTT/FFT over F_r.
 /// `a.length()` must be a power of 2 and `omega` a primitive n-th root of unity.
 pub fn fft_in_place(a : Array[Fr], omega : Fr) -> Unit {
+  guard! valid_fft_domain(a.length(), omega)
+  radix2_fft_in_place(a, omega)
+}
+
+///|
+fn radix2_fft_in_place(a : Array[Fr], omega : Fr) -> Unit {
   let n = a.length()
   if n <= 1 {
     return
@@ -51,6 +76,9 @@ pub fn fft_in_place(a : Array[Fr], omega : Fr) -> Unit {
       }
       i = i + len
     }
+    if len == n {
+      break
+    }
     len = len << 1
   }
 }
@@ -59,6 +87,11 @@ pub fn fft_in_place(a : Array[Fr], omega : Fr) -> Unit {
 /// In-place inverse Radix-2 NTT/FFT over F_r.
 pub fn ifft_in_place(a : Array[Fr], omega : Fr) -> Unit raise ZkError {
   let n = a.length()
+  if !valid_fft_domain(n, omega) {
+    raise ZkError::InvalidInput(
+      "FFT requires a power-of-two size and a primitive root",
+    )
+  }
   if n <= 1 {
     return
   }
@@ -70,7 +103,7 @@ pub fn ifft_in_place(a : Array[Fr], omega : Fr) -> Unit raise ZkError {
     None => raise ZkError::InvalidInput("FFT size cannot be zero")
     Some(v) => v
   }
-  fft_in_place(a, omega_inv)
+  radix2_fft_in_place(a, omega_inv)
   for i = 0; i < n; i = i + 1 {
     a[i] = a[i].mul(n_inv)
   }
@@ -78,13 +111,15 @@ pub fn ifft_in_place(a : Array[Fr], omega : Fr) -> Unit raise ZkError {
 
 ///|
 /// Evaluate polynomial coefficients on coset shift * <omega> in-place.
+/// The shift must be nonzero and the FFT domain must be valid.
 pub fn coset_fft_in_place(a : Array[Fr], omega : Fr, shift : Fr) -> Unit {
+  guard! !shift.is_zero() && valid_fft_domain(a.length(), omega)
   let mut p = Fr::one()
   for i = 0; i < a.length(); i = i + 1 {
     a[i] = a[i].mul(p)
     p = p.mul(shift)
   }
-  fft_in_place(a, omega)
+  radix2_fft_in_place(a, omega)
 }
 
 ///|
@@ -94,11 +129,11 @@ pub fn coset_ifft_in_place(
   omega : Fr,
   shift : Fr,
 ) -> Unit raise ZkError {
-  ifft_in_place(a, omega)
   let shift_inv = match shift.inv() {
     None => raise ZkError::InvalidInput("coset shift cannot be zero")
     Some(v) => v
   }
+  ifft_in_place(a, omega)
   let mut p = Fr::one()
   for i = 0; i < a.length(); i = i + 1 {
     a[i] = a[i].mul(p)
@@ -113,8 +148,20 @@ pub fn compute_qap_h(
   r1cs : R1cs,
   witness : Array[Fr],
 ) -> Array[Fr] raise ZkError {
+  r1cs.check_witness(witness)
+  compute_qap_h_satisfied(r1cs, witness)
+}
+
+///|
+fn compute_qap_h_satisfied(
+  r1cs : R1cs,
+  witness : Array[Fr],
+) -> Array[Fr] raise ZkError {
   let m_con = r1cs.constraints.length()
-  let (n, log_n) = next_power_of_two(if m_con < 1 { 1 } else { m_con })
+  let (n, log_n) = qap_domain_size(m_con)
+  if n == 1 {
+    return []
+  }
   let omega = Fr::root_of_unity(log_n)
   let shift = Fr::multiplicative_generator()
 
@@ -151,9 +198,6 @@ pub fn compute_qap_h(
 
   // Interpolate H(X) from coset evaluations
   coset_ifft_in_place(a_poly, omega, shift)
-  if n <= 1 {
-    return []
-  }
   let h : Array[Fr] = Array::make(n - 1, Fr::zero())
   for i = 0; i < n - 1; i = i + 1 {
     h[i] = a_poly[i]

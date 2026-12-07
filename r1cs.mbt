@@ -131,11 +131,32 @@ pub extend R1cs with @debug.Debug::{to_repr}
 pub extend R1cs with Eq::{not_equal, equal}
 
 ///|
+fn R1cs::check_shape(self : R1cs) -> Unit raise ZkError {
+  if self.num_wires <= 0 ||
+    self.num_public < 0 ||
+    self.num_public >= self.num_wires {
+    raise ZkError::InvalidR1cs("invalid circuit wire counts")
+  }
+  for i, con in self.constraints {
+    for lc in [con.a, con.b, con.c] {
+      for (wire, _) in lc.terms {
+        if wire < 0 || wire >= self.num_wires {
+          raise ZkError::InvalidR1cs(
+            "constraint #\{i}: wire \{wire} out of bounds",
+          )
+        }
+      }
+    }
+  }
+}
+
+///|
 /// Check whether a full witness vector satisfies every constraint in the R1CS.
 pub fn R1cs::check_witness(
   self : R1cs,
   witness : Array[Fr],
 ) -> Unit raise ZkError {
+  self.check_shape()
   if witness.length() != self.num_wires {
     raise ZkError::InvalidR1cs(
       "witness length \{witness.length()} != num_wires \{self.num_wires}",

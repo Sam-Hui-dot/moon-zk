@@ -1,0 +1,76 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createRequire } = require('node:module');
+
+const [cache, ...directories] = process.argv.slice(2);
+const load = createRequire(path.join(cache, 'package.json'));
+const solc = load('solc');
+const { VM } = load('@ethereumjs/vm');
+const { Interface, getBytes } = load('ethers');
+const scalarField = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+const baseField = 21888242871839275222246405745257275088696311157297823662689037894645226208583n;
+const negate = y => ((baseField - BigInt(y)) % baseField).toString();
+
+async function verifyContract(directory) {
+    const name = 'Groth16Verifier.sol';
+    const source = fs.readFileSync(path.join(directory, name), 'utf8');
+    const args = JSON.parse(fs.readFileSync(path.join(directory, 'calldata.txt'), 'utf8'));
+    const result = JSON.parse(solc.compile(JSON.stringify({
+        language: 'Solidity',
+        sources: { [name]: { content: source } },
+        settings: {
+            evmVersion: 'shanghai',
+            optimizer: { enabled: true, runs: 200 },
+            outputSelection: { '*': { '*': ['abi', 'evm.bytecode.object'] } },
+        },
+    })));
+    const errors = (result.errors || []).filter(d => d.severity === 'error');
+    assert.equal(errors.length, 0, errors.map(d => d.formattedMessage).join('\n'));
+    const contract = result.contracts[name].Groth16Verifier;
+    const abi = new Interface(contract.abi);
+    const vm = await VM.create();
+    const gasLimit = 10_000_000n;
+    const deployment = await vm.evm.runCall({
+        data: getBytes('0x' + contract.evm.bytecode.object), gasLimit,
+    });
+    assert.equal(deployment.execResult.exceptionError, undefined, 'CREATE failed');
+    const address = deployment.createdAddress;
+    assert.ok(address, 'Missing contract address');
+    const code = await vm.stateManager.getContractCode(address);
+    assert.ok(code.length > 0, 'No deployed runtime bytecode');
+    console.log(`  [PASS] ${path.basename(directory)}: CREATE ${code.length} bytes (${deployment.execResult.executionGasUsed} execution gas)`);
+
+    const cases = [
+        ['valid proof', true, () => {}],
+        ['pi_a', false, a => { a[0][1] = negate(a[0][1]); }],
+        ['pi_b', false, a => { a[1][1] = a[1][1].map(negate); }],
+        ['pi_c', false, a => { a[2][1] = negate(a[2][1]); }],
+        ['noncanonical pi_a.y', false, a => { a[0][1] = baseField.toString(); }],
+    ];
+    if (args[3].length > 0) {
+        cases.push(
+            ['pubSignals', false, a => { a[3][0] = ((BigInt(a[3][0]) + 1n) % scalarField).toString(); }],
+            ['noncanonical pubSignals', false, a => { a[3][0] = scalarField.toString(); }],
+        );
+    } else {
+        cases.push(['unexpected pubSignals', false, a => { a[3].push('0'); }]);
+    }
+    for (const [label, expected, mutate] of cases) {
+        const inputs = structuredClone(args);
+        mutate(inputs);
+        const call = await vm.evm.runCall({
+            to: address, data: getBytes(abi.encodeFunctionData('verifyProof', inputs)),
+            gasLimit, isStatic: true,
+        });
+        assert.equal(call.execResult.exceptionError, undefined, `${label} reverted`);
+        const [ok] = abi.decodeFunctionResult('verifyProof', call.execResult.returnValue);
+        assert.equal(ok, expected, label);
+        console.log(`  [PASS] ${label} → ${ok} (${call.execResult.executionGasUsed} execution gas)`);
+    }
+}
+
+(async () => {
+    console.log(`=== Local EVM: solc ${solc.version()}, EthereumJS VM 8.1.1 ===`);
+    for (const directory of directories) await verifyContract(directory);
+})().catch(error => { console.error(error); process.exitCode = 1; });

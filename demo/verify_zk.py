@@ -1,6 +1,7 @@
 import json
 import platform
 import shutil
+import struct
 import subprocess
 import tempfile
 import time
@@ -11,6 +12,10 @@ DEMO_OUT = ROOT / "demo" / "out"
 EXTERNAL_OUT = DEMO_OUT / "snarkjs_external"
 SNARKJS_CACHE = ROOT / "demo" / ".snarkjs-cache"
 SNARKJS_VERSION = "0.7.4"
+ORACLE_PACKAGES = {
+    "snarkjs": SNARKJS_VERSION, "solc": "0.8.30", "@ethereumjs/vm": "8.1.1", "ethers": "6.15.0",
+}
+FR_MODULUS = 21888242871839275222246405745257275088548364400416034343698204186575808495617
 # The demo registry pins this depth-4 Poseidon root before the prover runs.
 # Its sample path is leaf 1234567, siblings [11, 22, 33, 44], and directions [1, 0, 1, 0].
 APPROVED_ROOT = "5158528250984222547200392901730576393069962824377276537068022388424392857890"
@@ -48,22 +53,26 @@ def ensure_native_cli() -> Path:
     return bin_path
 
 
-def ensure_snarkjs() -> Path:
-    pkg = SNARKJS_CACHE / "node_modules" / "snarkjs" / "package.json"
-    if not pkg.exists() or json.loads(pkg.read_text(encoding="utf-8"))["version"] != SNARKJS_VERSION:
+def ensure_oracles() -> Path:
+    def installed(name: str, version: str) -> bool:
+        pkg = SNARKJS_CACHE / "node_modules" / name / "package.json"
+        return pkg.exists() and json.loads(pkg.read_text(encoding="utf-8"))["version"] == version
+
+    if not all(installed(name, version) for name, version in ORACLE_PACKAGES.items()):
         SNARKJS_CACHE.mkdir(parents=True, exist_ok=True)
         npm_cmd = "npm.cmd" if platform.system() == "Windows" else "npm"
         subprocess.run(
-            [npm_cmd, "install", "--no-save", "--no-audit", "--no-fund", f"snarkjs@{SNARKJS_VERSION}"],
+            [npm_cmd, "install", "--no-save", "--no-audit", "--no-fund",
+             *(f"{name}@{version}" for name, version in ORACLE_PACKAGES.items())],
             cwd=SNARKJS_CACHE,
             check=True,
         )
-    assert json.loads(pkg.read_text(encoding="utf-8"))["version"] == SNARKJS_VERSION
+    assert all(installed(name, version) for name, version in ORACLE_PACKAGES.items())
     return SNARKJS_CACHE
 
 
 def verify_eip197_vectors(cli: Path) -> list[dict]:
-    print("=== [1/3] Ethereum EIP-197 Pairing Oracle ===")
+    print("=== Ethereum EIP-197 Pairing Vectors ===")
     # Official BN254 G1 = (1, 2), -G1 = (1, p-2), G2 generator
     g1_hex = (
         "0000000000000000000000000000000000000000000000000000000000000001"
@@ -124,7 +133,7 @@ def verify_eip197_vectors(cli: Path) -> list[dict]:
 
 
 def verify_snarkjs_direction_a(cli: Path, cache: Path, scratch: Path) -> list[dict]:
-    print("=== [2A/3] Direction A: moon-zk prove -> official snarkjs.groth16.verify ===")
+    print("=== Built-in circuits: moon-zk prove -> snarkjs.groth16.verify ===")
     node_script = r"""
 const fs = require('fs');
 const snarkjs = require('snarkjs');
@@ -155,8 +164,10 @@ const snarkjs = require('snarkjs');
     console.error('snarkjs accepted tampered pi_a in ' + dir);
     process.exit(1);
   }
-  if (process.argv[2] && !await snarkjs.wtns.check(dir + '/circuit.r1cs', process.argv[2])) {
-    throw new Error('snarkjs rejected the explicit .wtns export');
+  if (process.argv[2]) {
+    if (!await snarkjs.wtns.check(dir + '/circuit.r1cs', process.argv[2], console)) {
+      throw new Error('snarkjs rejected the explicit .wtns export');
+    }
   }
   console.log('SNARKJS_VERIFY_OK');
   process.exit(0);
@@ -203,11 +214,137 @@ const snarkjs = require('snarkjs');
     return results
 
 
-def run_cli(cli: Path, *args: str, expected: int = 0) -> str:
-    proc = subprocess.run([str(cli), *args], capture_output=True, text=True)
+def run_cli(cli: Path, *args: str, expected: int = 0, timeout: int = 300) -> str:
+    proc = subprocess.run([str(cli), *args], capture_output=True, text=True,
+                          encoding="utf-8", timeout=timeout)
     if proc.returncode != expected:
         raise AssertionError(f"CLI {args[0]} returned {proc.returncode}, expected {expected}: {proc.stdout}{proc.stderr}")
     return proc.stdout.strip()
+
+
+def write_mul_fixture(directory: Path, n_public: int, rhs: int = 91) -> tuple[Path, Path]:
+    """Write independent BN254 iden3 binaries for a single multiplication."""
+    directory.mkdir()
+    public = (rhs, 7)[:n_public]
+    private = (7, 13) if n_public < 2 else (13,)
+    witness = (1, *public, *private)
+    num_wires = len(witness)
+    prime = FR_MODULUS.to_bytes(32, "little")
+    field_header = struct.pack("<I", len(prime)) + prime
+
+    def binary(magic: bytes, version: int, *sections: bytes) -> bytes:
+        return magic + struct.pack("<II", version, len(sections)) + b"".join(
+            struct.pack("<IQ", kind, len(data)) + data for kind, data in enumerate(sections, 1)
+        )
+
+    def term(wire: int, coefficient: int = 1) -> bytes:
+        return struct.pack("<II", 1, wire) + coefficient.to_bytes(32, "little")
+
+    header = field_header + struct.pack(
+        "<IIIIQI", num_wires, min(1, n_public), max(0, n_public - 1), len(private), num_wires, 1
+    )
+    lhs_wire = 1 + min(n_public, 1)
+    constraint = term(lhs_wire) + term(num_wires - 1)
+    constraint += term(1) if n_public else term(0, rhs)
+    r1cs_file = directory / "mul.r1cs"
+    r1cs_file.write_bytes(binary(b"r1cs", 1, header, constraint,
+                                b"".join(struct.pack("<Q", i) for i in range(num_wires))))
+    wtns_file = directory / "mul.wtns"
+    wtns_file.write_bytes(binary(b"wtns", 2, field_header + struct.pack("<I", num_wires),
+                                b"".join(value.to_bytes(32, "little") for value in witness)))
+    return r1cs_file, wtns_file
+
+
+def verify_external_r1cs(cli: Path, cache: Path, scratch: Path) -> list[Path]:
+    print("=== External iden3 circuits: snarkjs r1cs.info/wtns.check -> moon-zk setup/prove -> independent verification ===")
+    check_fixture = r"""
+const assert = require('node:assert/strict');
+const snarkjs = require('snarkjs');
+(async () => {
+  const [r1cs, wtns, count] = process.argv.slice(1);
+  const info = await snarkjs.r1cs.info(r1cs);
+  assert.equal(info.nConstraints, 1);
+  assert.equal(info.nOutputs + info.nPubInputs, Number(count));
+  assert.equal(await snarkjs.wtns.check(r1cs, wtns, console), true);
+  console.log('  [PASS] snarkjs.r1cs.info + snarkjs.wtns.check, nPublic=' + count);
+  process.exit(0);
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+    check_proof = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const snarkjs = require('snarkjs');
+const ff = require('ffjavascript');
+const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
+(async () => {
+  const [key, out, repeat, nPublic] = process.argv.slice(1);
+  const vk = read(key);
+  const pub = read(path.join(out, 'public.json'));
+  const proof = read(path.join(out, 'proof.json'));
+  assert.deepEqual(pub, Number(nPublic) ? ['91', '7'] : []);
+  let verify = candidate => snarkjs.groth16.verify(vk, pub, candidate);
+  if (!pub.length) {
+    // snarkjs@0.7.4 calls multiExpAffine with an empty scalar buffer.
+    await assert.rejects(() => verify(proof), /Scalar size does not match/);
+    const curve = await ff.getCurveFromName('bn128', true);
+    const g1 = value => curve.G1.fromObject(ff.utils.unstringifyBigInts(value));
+    const g2 = value => curve.G2.fromObject(ff.utils.unstringifyBigInts(value));
+    verify = candidate => curve.pairingEq(
+      curve.G1.neg(g1(candidate.pi_a)), g2(candidate.pi_b),
+      g1(vk.IC[0]), g2(vk.vk_gamma_2),
+      g1(candidate.pi_c), g2(vk.vk_delta_2),
+      g1(vk.vk_alpha_1), g2(vk.vk_beta_2),
+    );
+    console.log('  [PASS] reproduced snarkjs zero-public empty-MSM error; using independent ffjavascript pairing');
+  }
+  assert.equal(await verify(proof), true);
+  const repeatedProof = read(path.join(repeat, 'proof.json'));
+  assert.notDeepEqual(repeatedProof, proof);
+  assert.deepEqual(read(path.join(repeat, 'public.json')), pub);
+  assert.equal(await verify(repeatedProof), true);
+  if (pub.length) {
+    assert.equal(await snarkjs.groth16.verify(vk, ['92', pub[1]], proof), false);
+  }
+  const prime = 21888242871839275222246405745257275088696311157297823662689037894645226208583n;
+  proof.pi_a[1] = ((prime - BigInt(proof.pi_a[1])) % prime).toString();
+  assert.equal(await verify(proof), false);
+  console.log('  [PASS] external proof and independently reblinded proof verified, tampering rejected');
+  process.exit(0);
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+    evm_inputs = []
+    for n_public in (2, 0):
+        r1cs, wtns = write_mul_fixture(scratch / f"iden3-{n_public}", n_public)
+        subprocess.run(["node", "-e", check_fixture, str(r1cs), str(wtns), str(n_public)],
+                       cwd=cache, check=True, timeout=120)
+        keys, out, repeat = (r1cs.parent / name for name in ("keys", f"public-{n_public}", "repeat"))
+        run_cli(cli, "setup-r1cs", str(r1cs), "--out-dir", str(keys))
+        assert {p.name for p in keys.iterdir()} == {"proving_key.json", "verification_key.json"}
+        pk = keys / "proving_key.json"
+        for target in (out, repeat):
+            run_cli(cli, "prove-r1cs", str(r1cs), "--proving-key", str(pk),
+                    "--witness", str(wtns), "--out-dir", str(target))
+            assert {p.name for p in target.iterdir()} == {
+                "proof.json", "public.json", "Groth16Verifier.sol", "calldata.txt",
+            }
+        subprocess.run(["node", "-e", check_proof, str(keys / "verification_key.json"),
+                        str(out), str(repeat), str(n_public)], cwd=cache, check=True, timeout=120)
+        evm_inputs.append(out)
+
+    alternative, _ = write_mul_fixture(scratch / "alternative", 0, rhs=92)
+    error_out = scratch / "rejected"
+    msg = run_cli(cli, "prove-r1cs", str(alternative), "--proving-key", str(pk),
+                  "--witness", str(wtns), "--out-dir", str(error_out), expected=2)
+    assert "for this exact .r1cs file" in msg and not error_out.exists(), msg
+    invalid = scratch / "unsatisfied.wtns"
+    invalid.write_bytes(wtns.read_bytes()[:-32] + (14).to_bytes(32, "little"))
+    msg = run_cli(cli, "prove-r1cs", str(r1cs), "--proving-key", str(pk),
+                  "--witness", str(invalid), "--out-dir", str(error_out), expected=2)
+    assert msg == "UnsatisfiedConstraint: private witness does not satisfy the circuit", msg
+    assert not error_out.exists()
+    print("  [PASS] same-shape different circuit and unsatisfied witness rejected before public output")
+    return evm_inputs
 
 
 def verify_independent_membership(cli: Path, cache: Path, scratch: Path) -> None:
@@ -294,10 +431,10 @@ const check = async (key, [signals, proof]) => {
     subprocess.run(["node", "-e", node_script, str(verifier)], cwd=cache, check=True)
 
 
-def verify_snarkjs_direction_b(cli: Path, cache: Path) -> dict:
-    print("=== [2B/3] Direction B: official snarkjs full Groth16 -> moon-zk verify ===")
+def verify_snarkjs_direction_b(cli: Path, cache: Path, scratch: Path) -> dict:
+    print("=== Official snarkjs full Groth16 -> moon-zk verify ===")
     EXTERNAL_OUT.mkdir(parents=True, exist_ok=True)
-    # Build a real iden3 binary .r1cs + .wtns for x * y = out (x=7, y=13, out=91)
+    r1cs, wtns = write_mul_fixture(scratch / "snarkjs-setup", 1)
     # and run the full official snarkjs pipeline: powersOfTau -> phase2 -> zKey -> prove -> exportVK
     gen_script = r"""
 const fs = require('fs');
@@ -305,90 +442,12 @@ const path = require('path');
 const snarkjs = require('snarkjs');
 const ffjavascript = require('ffjavascript');
 
-function writeU32LE(bufs, v) { const b = Buffer.alloc(4); b.writeUInt32LE(v, 0); bufs.push(b); }
-function writeU64LE(bufs, v) { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(v), 0); bufs.push(b); }
-function writeFieldLE(bufs, val) {
-  let x = BigInt(val);
-  const b = Buffer.alloc(32);
-  for (let i = 0; i < 32; i++) { b[i] = Number(x & 0xffn); x >>= 8n; }
-  bufs.push(b);
-}
-function section(typeId, body) {
-  const h = [];
-  writeU32LE(h, typeId);
-  writeU64LE(h, body.length);
-  return Buffer.concat([...h, body]);
-}
-
-function buildR1csBuffer() {
-  const r = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
-  // Section 1: Header (n8=32, prime=r, nWires=4, nPubOut=1, nPubIn=0, nPrvIn=2, nLabels=4, mConstraints=1)
-  const h1 = [];
-  writeU32LE(h1, 32);
-  writeFieldLE(h1, r);
-  writeU32LE(h1, 4); // wires: 0=1, 1=out (pub), 2=a (priv), 3=b (priv)
-  writeU32LE(h1, 1); // nPubOut
-  writeU32LE(h1, 0); // nPubIn
-  writeU32LE(h1, 2); // nPrvIn
-  writeU64LE(h1, 4); // nLabels
-  writeU32LE(h1, 1); // mConstraints
-  const sec1 = section(1, Buffer.concat(h1));
-
-  // Section 2: Constraints: wire[2] * wire[3] = wire[1]
-  const c2 = [];
-  // A: 1 term (wire 2, coeff 1)
-  writeU32LE(c2, 1); writeU32LE(c2, 2); writeFieldLE(c2, 1n);
-  // B: 1 term (wire 3, coeff 1)
-  writeU32LE(c2, 1); writeU32LE(c2, 3); writeFieldLE(c2, 1n);
-  // C: 1 term (wire 1, coeff 1)
-  writeU32LE(c2, 1); writeU32LE(c2, 1); writeFieldLE(c2, 1n);
-  const sec2 = section(2, Buffer.concat(c2));
-
-  // Section 3: Wire2LabelId map
-  const m3 = [];
-  for (let i = 0; i < 4; i++) writeU64LE(m3, i);
-  const sec3 = section(3, Buffer.concat(m3));
-
-  const hdr = [Buffer.from('r1cs')];
-  writeU32LE(hdr, 1); // version
-  writeU32LE(hdr, 3); // nSections
-  return Buffer.concat([...hdr, sec1, sec2, sec3]);
-}
-
-function buildWtnsBuffer(a, b) {
-  const r = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
-  const out = (BigInt(a) * BigInt(b)) % r;
-  const h1 = [];
-  writeU32LE(h1, 32);
-  writeFieldLE(h1, r);
-  writeU32LE(h1, 4);
-  const sec1 = section(1, Buffer.concat(h1));
-
-  const w2 = [];
-  writeFieldLE(w2, 1n);
-  writeFieldLE(w2, out);
-  writeFieldLE(w2, BigInt(a));
-  writeFieldLE(w2, BigInt(b));
-  const sec2 = section(2, Buffer.concat(w2));
-
-  const hdr = [Buffer.from('wtns')];
-  writeU32LE(hdr, 2); // version
-  writeU32LE(hdr, 2); // nSections
-  return Buffer.concat([...hdr, sec1, sec2]);
-}
-
 (async () => {
-  const outDir = process.argv[1];
-  const tmpDir = path.join(outDir, '_tmp');
-  fs.mkdirSync(tmpDir, { recursive: true });
-  const r1csFile = path.join(tmpDir, 'mul.r1cs');
-  const wtnsFile = path.join(tmpDir, 'mul.wtns');
+  const [outDir, r1csFile, wtnsFile] = process.argv.slice(1);
+  const tmpDir = path.dirname(r1csFile);
   const ptau0 = path.join(tmpDir, 'pot4_0.ptau');
   const ptau1 = path.join(tmpDir, 'pot4_final.ptau');
   const zkeyFile = path.join(tmpDir, 'mul.zkey');
-
-  fs.writeFileSync(r1csFile, buildR1csBuffer());
-  fs.writeFileSync(wtnsFile, buildWtnsBuffer(7, 13));
 
   const curve = await ffjavascript.getCurveFromName('bn128');
   await snarkjs.powersOfTau.newAccumulator(curve, 4, ptau0);
@@ -402,13 +461,12 @@ function buildWtnsBuffer(a, b) {
   fs.writeFileSync(path.join(outDir, 'verification_key.json'), JSON.stringify(vk, null, 2));
   fs.writeFileSync(path.join(outDir, 'proof.json'), JSON.stringify(proof, null, 2));
   fs.writeFileSync(path.join(outDir, 'public.json'), JSON.stringify(publicSignals, null, 2));
-  fs.rmSync(tmpDir, { recursive: true, force: true });
   console.log('SNARKJS_GENERATED_OK', JSON.stringify(publicSignals));
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
 """
     proc = subprocess.run(
-        ["node", "-e", gen_script, str(EXTERNAL_OUT)],
+        ["node", "-e", gen_script, str(EXTERNAL_OUT), str(r1cs), str(wtns)],
         cwd=cache,
         check=True,
         capture_output=True,
@@ -446,57 +504,23 @@ function buildWtnsBuffer(a, b) {
     return {"valid_verified": True, "tamper_rejected": True, "verify_ms": round(verify_ms, 1)}
 
 
-def run_perf_benchmark(cli: Path) -> dict:
-    print("=== [3/3] Multi-Backend Performance Benchmark ===")
-    # Native bench
-    t0 = time.perf_counter()
-    subprocess.run([str(cli), "bench", "--iters", "3"], check=True, capture_output=True, text=True)
-    native_total_ms = (time.perf_counter() - t0) * 1000.0
-
-    # JS bundle bench (if docs/moon-zk.js exists)
-    js_bundle = ROOT / "docs" / "moon-zk.js"
-    js_ms = None
-    if js_bundle.exists():
-        js_bench = (
-            "globalThis.window = { crypto: require('node:crypto').webcrypto };\n"
-            "require('./docs/moon-zk.js');\n"
-            "const t0 = performance.now();\n"
-            "const r = globalThis.MoonZk.proveCircuit('cubic', { x: '3' });\n"
-            "const dt = performance.now() - t0;\n"
-            "if (!r.ok || !r.verified) throw new Error('JS bench verify failed');\n"
-            "console.log(dt.toFixed(1));\n"
-        )
-        p = subprocess.run(["node", "-e", js_bench], cwd=ROOT, check=True, capture_output=True, text=True)
-        js_ms = float(p.stdout.strip().splitlines()[-1])
-
-    # Wasm CLI verify timing via node/wasm? Measure moon test --target wasm
-    t0 = time.perf_counter()
-    subprocess.run(["moon", "test", "--target", "wasm", "--deny-warn"], cwd=ROOT, check=True, capture_output=True, text=True)
-    wasm_suite_ms = (time.perf_counter() - t0) * 1000.0
-
-    print(f"  Native CLI bench (3x pairing+prove+verify): {native_total_ms:.1f} ms")
-    if js_ms is not None:
-        print(f"  JS Browser Studio cubic (setup+prove+verify): {js_ms:.1f} ms")
-    print(f"  Wasm test suite: {wasm_suite_ms:.1f} ms")
-    return {
-        "native_bench_3x_ms": round(native_total_ms, 1),
-        "js_cubic_ms": js_ms,
-        "wasm_full_suite_ms": round(wasm_suite_ms, 1),
-    }
-
-
 def main() -> None:
     DEMO_OUT.mkdir(parents=True, exist_ok=True)
     cli = ensure_native_cli()
-    cache = ensure_snarkjs()
+    cache = ensure_oracles()
 
     eip_res = verify_eip197_vectors(cli)
     with tempfile.TemporaryDirectory(prefix="verify-", dir=DEMO_OUT) as temp:
         scratch = Path(temp)
         dir_a = verify_snarkjs_direction_a(cli, cache, scratch)
         verify_independent_membership(cli, cache, scratch)
-    dir_b = verify_snarkjs_direction_b(cli, cache)
-    perf = run_perf_benchmark(cli)
+        evm_inputs = verify_external_r1cs(cli, cache, scratch)
+        dir_b = verify_snarkjs_direction_b(cli, cache, scratch)
+        subprocess.run(
+            ["node", str(ROOT / "demo" / "verify_evm.cjs"), str(cache),
+             *(str(directory) for directory in evm_inputs), str(scratch / "poseidon_commit")],
+            cwd=ROOT, check=True, timeout=120,
+        )
 
     lines = [
         "# `moon-zk` External Oracle Verification Summary",
@@ -507,7 +531,7 @@ def main() -> None:
         "## 2. Bidirectional Official `snarkjs@0.7.4` Groth16 Cross-Verification",
         "",
         "### Direction A: `moon-zk` Prover -> Official `snarkjs.groth16.verify`",
-        "| Circuit | Constraints | Wires | Native Prove+Verify (ms) | `snarkjs` Valid | Tamper Rejected |",
+        "| Circuit | Constraints | Wires | Native CLI local setup + proof/export (ms) | `snarkjs` Valid | Tamper Rejected |",
         "| --- | ---: | ---: | ---: | :---: | :---: |",
     ]
     for row in dir_a:
@@ -523,12 +547,10 @@ def main() -> None:
         "- Pinned VK and registry root before proving. Approved member and reblinded proof passed in moon-zk and snarkjs@0.7.4.",
         "- A valid proof for an unapproved root and a proof checked against a different setup's VK were both rejected.",
         "",
-        "## 4. Multi-Backend Benchmark",
-        f"- Native CLI (`3x` pairing + Groth16 prove + verify): **{perf['native_bench_3x_ms']} ms**",
-        f"- Wasm test suite: **{perf['wasm_full_suite_ms']} ms**",
+        "## 4. External iden3 and local EVM",
+        "- snarkjs checked both one-constraint iden3 fixtures. It verified the two-public proofs and rejected changes to a public signal or proof coordinate. The zero-public case used an independent ffjavascript pairing check after reproducing the snarkjs@0.7.4 empty-MSM error.",
+        "- solc compiled the verifiers for both fixtures and the built-in Poseidon commitment. EthereumJS deployed them and accepted exported valid calldata. It returned false for tampered A/B/C and public signals, including unexpected signals for the zero-public circuit.",
     ]
-    if perf["js_cubic_ms"] is not None:
-        lines.append(f"- Browser JS bundle (`cubic` setup + prove + verify): **{perf['js_cubic_ms']} ms**")
 
     summary_path = DEMO_OUT / "zk-oracle-summary.md"
     summary_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
