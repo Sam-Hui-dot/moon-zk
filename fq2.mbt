@@ -1,6 +1,7 @@
 ///|
 /// Quadratic extension field F_{p^2} = F_p[u] / (u^2 + 1).
 /// Elements are represented as c0 + c1 * u.
+#valtype
 #derive(Debug, Eq, Hash)
 pub struct Fq2 {
   c0 : Fp

@@ -34,11 +34,11 @@ fn valid_fft_domain(n : Int32, omega : Fr) -> Bool {
 /// `a.length()` must be a power of 2 and `omega` a primitive n-th root of unity.
 pub fn fft_in_place(a : Array[Fr], omega : Fr) -> Unit {
   guard! valid_fft_domain(a.length(), omega)
-  radix2_fft_in_place(a, omega)
+  radix2_fft_in_place(a, fr_powers(omega, a.length() / 2))
 }
 
 ///|
-fn radix2_fft_in_place(a : Array[Fr], omega : Fr) -> Unit {
+fn radix2_fft_in_place(a : Array[Fr], powers : Array[Fr]) -> Unit {
   let n = a.length()
   if n <= 1 {
     return
@@ -62,19 +62,21 @@ fn radix2_fft_in_place(a : Array[Fr], omega : Fr) -> Unit {
   let mut len = 2
   while len <= n {
     let step = n / len
-    let wlen = omega.pow(U256::from_u64(step.to_uint64()))
     let half = len >> 1
-    let mut i = 0
-    while i < n {
-      let mut w = Fr::one()
-      for k = 0; k < half; k = k + 1 {
-        let u = a[i + k]
-        let v = a[i + k + half].mul(w)
-        a[i + k] = u.add(v)
-        a[i + k + half] = u.sub(v)
-        w = w.mul(wlen)
+    for i = 0; i < n; i = i + len {
+      // The k=0 twiddle is one at every stage.
+      let u = a[i]
+      let v = a[i + half]
+      a[i] = u.add(v)
+      a[i + half] = u.sub(v)
+      for k in 1..<half {
+        let lo = i + k
+        let hi = lo + half
+        let u = a[lo]
+        let v = a[hi].mul(powers[k * step])
+        a[lo] = u.add(v)
+        a[hi] = u.sub(v)
       }
-      i = i + len
     }
     if len == n {
       break
@@ -103,7 +105,7 @@ pub fn ifft_in_place(a : Array[Fr], omega : Fr) -> Unit raise ZkError {
     None => raise ZkError::InvalidInput("FFT size cannot be zero")
     Some(v) => v
   }
-  radix2_fft_in_place(a, omega_inv)
+  radix2_fft_in_place(a, fr_powers(omega_inv, n / 2))
   for i = 0; i < n; i = i + 1 {
     a[i] = a[i].mul(n_inv)
   }
@@ -119,7 +121,7 @@ pub fn coset_fft_in_place(a : Array[Fr], omega : Fr, shift : Fr) -> Unit {
     a[i] = a[i].mul(p)
     p = p.mul(shift)
   }
-  radix2_fft_in_place(a, omega)
+  radix2_fft_in_place(a, fr_powers(omega, a.length() / 2))
 }
 
 ///|
@@ -148,59 +150,86 @@ pub fn compute_qap_h(
   r1cs : R1cs,
   witness : Array[Fr],
 ) -> Array[Fr] raise ZkError {
-  r1cs.check_witness(witness)
-  compute_qap_h_satisfied(r1cs, witness)
+  let (a, b, c, log_n) = qap_evaluations(r1cs, witness)
+  qap_quotient(a, b, c, log_n)
 }
 
 ///|
-fn compute_qap_h_satisfied(
+fn fr_powers(base : Fr, length : Int32, start~ : Fr = Fr::one()) -> Array[Fr] {
+  let mut power = start
+  Array::makei(length, _ => {
+    let result = power
+    power = power.mul(base)
+    result
+  })
+}
+
+///|
+fn qap_evaluations(
   r1cs : R1cs,
   witness : Array[Fr],
+) -> (Array[Fr], Array[Fr], Array[Fr], Int32) raise ZkError {
+  r1cs.check_witness_header(witness)
+  let (n, log_n) = qap_domain_size(r1cs.constraints.length())
+  let a = Array::make(n, Fr::zero())
+  let b = Array::make(n, Fr::zero())
+  let c = Array::make(n, Fr::zero())
+  for i, con in r1cs.constraints {
+    let av = con.a.eval(witness)
+    let bv = con.b.eval(witness)
+    let cv = con.c.eval(witness)
+    con.check_evaluation(i, av.mul(bv), cv)
+    a[i] = av
+    b[i] = bv
+    c[i] = cv
+  }
+  (a, b, c, log_n)
+}
+
+///|
+fn qap_quotient(
+  a : Array[Fr],
+  b : Array[Fr],
+  c : Array[Fr],
+  log_n : Int32,
 ) -> Array[Fr] raise ZkError {
-  let m_con = r1cs.constraints.length()
-  let (n, log_n) = qap_domain_size(m_con)
+  let n = a.length()
   if n == 1 {
     return []
   }
   let omega = Fr::root_of_unity(log_n)
   let shift = Fr::multiplicative_generator()
+  let n_inv = Fr::from_u64(n.to_uint64()).inv().unwrap()
+  let forward = fr_powers(omega, n / 2)
+  let inverse = fr_powers(omega.inv().unwrap(), n / 2)
+  let to_coset = fr_powers(shift, n, start=n_inv)
 
-  let a_poly : Array[Fr] = Array::make(n, Fr::zero())
-  let b_poly : Array[Fr] = Array::make(n, Fr::zero())
-  let c_poly : Array[Fr] = Array::make(n, Fr::zero())
-
-  for i = 0; i < m_con; i = i + 1 {
-    let con = r1cs.constraints[i]
-    a_poly[i] = con.a.eval(witness)
-    b_poly[i] = con.b.eval(witness)
-    c_poly[i] = con.c.eval(witness)
+  // Interpolate on the original domain and evaluate on the coset. Fuse
+  // the inverse FFT's factor 1/n with the coset's shift^i for all three.
+  for poly in [a, b, c] {
+    radix2_fft_in_place(poly, inverse)
+    for i in 0..<n {
+      poly[i] = poly[i].mul(to_coset[i])
+    }
+    radix2_fft_in_place(poly, forward)
   }
 
-  // Interpolate A(X), B(X), C(X) from domain <omega>
-  ifft_in_place(a_poly, omega)
-  ifft_in_place(b_poly, omega)
-  ifft_in_place(c_poly, omega)
-
-  // Evaluate on coset shift * <omega>
-  coset_fft_in_place(a_poly, omega, shift)
-  coset_fft_in_place(b_poly, omega, shift)
-  coset_fft_in_place(c_poly, omega, shift)
-
-  // Z(shift * omega^i) = shift^n - 1 is constant across the entire coset
+  // The vanishing polynomial has the same value at every coset point.
   let z_coset = shift.pow(U256::from_u64(n.to_uint64())).sub(Fr::one())
   let z_inv = match z_coset.inv() {
     None => raise ZkError::InvalidR1cs("coset vanishing polynomial is zero")
     Some(v) => v
   }
-  for i = 0; i < n; i = i + 1 {
-    a_poly[i] = a_poly[i].mul(b_poly[i]).sub(c_poly[i]).mul(z_inv)
+  for i in 0..<n {
+    a[i] = a[i].mul(b[i]).sub(c[i])
   }
-
-  // Interpolate H(X) from coset evaluations
-  coset_ifft_in_place(a_poly, omega, shift)
-  let h : Array[Fr] = Array::make(n - 1, Fr::zero())
-  for i = 0; i < n - 1; i = i + 1 {
-    h[i] = a_poly[i]
+  radix2_fft_in_place(a, inverse)
+  let shift_inv = shift.inv().unwrap()
+  let mut scale = n_inv.mul(z_inv)
+  for i in 0..<(n - 1) {
+    a[i] = a[i].mul(scale)
+    scale = scale.mul(shift_inv)
   }
-  h
+  let _ = a.pop()
+  a
 }

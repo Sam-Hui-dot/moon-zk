@@ -1,5 +1,6 @@
 ///|
 /// Fixed-width 256-bit unsigned integer stored as 4 little-endian 64-bit limbs.
+#valtype
 #derive(Debug, Eq, Hash)
 pub struct U256 {
   l0 : UInt64
@@ -61,198 +62,237 @@ pub fn U256::cmp(self : U256, other : U256) -> Int32 {
 }
 
 ///|
-/// Add with carry: returns (sum, carry_out in {0, 1}).
-fn adc(a : UInt64, b : UInt64, carry : UInt64) -> (UInt64, UInt64) {
+/// Add with carry. The high word is either zero or one.
+#inline
+fn adc(a : UInt64, b : UInt64, carry : UInt64) -> WideWord {
   let s1 = a + b
   let c1 : UInt64 = if s1 < a { 1UL } else { 0UL }
   let s2 = s1 + carry
   let c2 : UInt64 = if s2 < s1 { 1UL } else { 0UL }
-  (s2, c1 + c2)
+  { lo: s2, hi: c1 + c2, }
 }
 
 ///|
-/// Subtract with borrow: returns (diff, borrow_out in {0, 1}).
-fn sbb(a : UInt64, b : UInt64, borrow : UInt64) -> (UInt64, UInt64) {
+/// Subtract with borrow. The high word is either zero or one.
+#inline
+fn sbb(a : UInt64, b : UInt64, borrow : UInt64) -> WideWord {
   let d1 = a - b
   let b1 : UInt64 = if a < b { 1UL } else { 0UL }
   let d2 = d1 - borrow
   let b2 : UInt64 = if d1 < borrow { 1UL } else { 0UL }
-  (d2, b1 + b2)
+  { lo: d2, hi: b1 + b2, }
 }
 
 ///|
-/// 64x64 -> 128-bit unsigned multiplication returning (lo, hi).
-fn mul_u64_wide(a : UInt64, b : UInt64) -> (UInt64, UInt64) {
-  let mask : UInt64 = 0xffffffffUL
+#valtype
+priv struct WideWord {
+  lo : UInt64
+  hi : UInt64
+}
+
+///|
+/// Full 64-bit product, with the portable fallback used by backends that lack it.
+#intrinsic("%u64.mul_wide")
+fn mul_u64_wide(a : UInt64, b : UInt64) -> WideWord {
+  let mask = 0xffffffffUL
   let a_lo = a & mask
   let a_hi = a >> 32
   let b_lo = b & mask
   let b_hi = b >> 32
-
-  let p0 = a_lo * b_lo
-  let p1 = a_lo * b_hi
-  let p2 = a_hi * b_lo
-  let p3 = a_hi * b_hi
-
-  let mid1 = (p0 >> 32) + (p1 & mask) + (p2 & mask)
-  let lo = (p0 & mask) | (mid1 << 32)
-  let hi = p3 + (p1 >> 32) + (p2 >> 32) + (mid1 >> 32)
-  (lo, hi)
+  let cross0 = a_lo * b_hi
+  let cross1 = a_hi * b_lo
+  let mid = ((a_lo * b_lo) >> 32) + (cross0 & mask) + (cross1 & mask)
+  {
+    lo: a * b,
+    hi: a_hi * b_hi + (cross0 >> 32) + (cross1 >> 32) + (mid >> 32),
+  }
 }
 
 ///|
-/// Multiply-accumulate: a + b * c + carry -> (lo, hi).
-fn mac(a : UInt64, b : UInt64, c : UInt64, carry : UInt64) -> (UInt64, UInt64) {
-  let (p_lo, p_hi) = mul_u64_wide(b, c)
+/// Multiply-accumulate: a + b * c + carry.
+#inline
+fn mac(a : UInt64, b : UInt64, c : UInt64, carry : UInt64) -> WideWord {
+  let product = mul_u64_wide(b, c)
+  let p_lo = product.lo
   let s1 = p_lo + a
   let c1 : UInt64 = if s1 < p_lo { 1UL } else { 0UL }
   let s2 = s1 + carry
   let c2 : UInt64 = if s2 < s1 { 1UL } else { 0UL }
-  (s2, p_hi + c1 + c2)
+  { lo: s2, hi: product.hi + c1 + c2, }
 }
 
 ///|
 /// 256-bit addition with carry out.
+#inline
 pub fn U256::add_carry(self : U256, other : U256) -> (U256, UInt64) {
-  let (l0, c0) = adc(self.l0, other.l0, 0UL)
-  let (l1, c1) = adc(self.l1, other.l1, c0)
-  let (l2, c2) = adc(self.l2, other.l2, c1)
-  let (l3, c3) = adc(self.l3, other.l3, c2)
+  let { lo: l0, hi: c0, } = adc(self.l0, other.l0, 0UL)
+  let { lo: l1, hi: c1, } = adc(self.l1, other.l1, c0)
+  let { lo: l2, hi: c2, } = adc(self.l2, other.l2, c1)
+  let { lo: l3, hi: c3, } = adc(self.l3, other.l3, c2)
   ({ l0, l1, l2, l3, }, c3)
 }
 
 ///|
 /// 256-bit subtraction with borrow out.
+#inline
 pub fn U256::sub_borrow(self : U256, other : U256) -> (UInt64, U256) {
-  let (l0, b0) = sbb(self.l0, other.l0, 0UL)
-  let (l1, b1) = sbb(self.l1, other.l1, b0)
-  let (l2, b2) = sbb(self.l2, other.l2, b1)
-  let (l3, b3) = sbb(self.l3, other.l3, b2)
+  let { lo: l0, hi: b0, } = sbb(self.l0, other.l0, 0UL)
+  let { lo: l1, hi: b1, } = sbb(self.l1, other.l1, b0)
+  let { lo: l2, hi: b2, } = sbb(self.l2, other.l2, b1)
+  let { lo: l3, hi: b3, } = sbb(self.l3, other.l3, b2)
   (b3, { l0, l1, l2, l3, })
+}
+
+///|
+#valtype
+priv struct WideProduct {
+  l0 : UInt64
+  l1 : UInt64
+  l2 : UInt64
+  l3 : UInt64
+  l4 : UInt64
+  l5 : UInt64
+  l6 : UInt64
+  l7 : UInt64
 }
 
 ///|
 /// 512-bit unsigned product (8 little-endian 64-bit limbs).
 pub fn U256::mul_wide(self : U256, other : U256) -> FixedArray[UInt64] {
-  let r : FixedArray[UInt64] = FixedArray::make(8, 0UL)
-  let (r0, c) = mac(0UL, self.l0, other.l0, 0UL)
-  let (r1, c) = mac(0UL, self.l0, other.l1, c)
-  let (r2, c) = mac(0UL, self.l0, other.l2, c)
-  let (r3, c) = mac(0UL, self.l0, other.l3, c)
-  r[0] = r0
-  r[1] = r1
-  r[2] = r2
-  r[3] = r3
-  r[4] = c
-
-  let (r1, c) = mac(r[1], self.l1, other.l0, 0UL)
-  let (r2, c) = mac(r[2], self.l1, other.l1, c)
-  let (r3, c) = mac(r[3], self.l1, other.l2, c)
-  let (r4, c) = mac(r[4], self.l1, other.l3, c)
-  r[1] = r1
-  r[2] = r2
-  r[3] = r3
-  r[4] = r4
-  r[5] = c
-
-  let (r2, c) = mac(r[2], self.l2, other.l0, 0UL)
-  let (r3, c) = mac(r[3], self.l2, other.l1, c)
-  let (r4, c) = mac(r[4], self.l2, other.l2, c)
-  let (r5, c) = mac(r[5], self.l2, other.l3, c)
-  r[2] = r2
-  r[3] = r3
-  r[4] = r4
-  r[5] = r5
-  r[6] = c
-
-  let (r3, c) = mac(r[3], self.l3, other.l0, 0UL)
-  let (r4, c) = mac(r[4], self.l3, other.l1, c)
-  let (r5, c) = mac(r[5], self.l3, other.l2, c)
-  let (r6, c) = mac(r[6], self.l3, other.l3, c)
-  r[3] = r3
-  r[4] = r4
-  r[5] = r5
-  r[6] = r6
-  r[7] = c
-  r
+  let t = wide_product(self, other)
+  [t.l0, t.l1, t.l2, t.l3, t.l4, t.l5, t.l6, t.l7]
 }
 
 ///|
-/// Montgomery multiplication (CIOS algorithm): returns a * b * R^-1 mod m,
-/// where inv = -m^-1 mod 2^64 and m.l3 < 2^63 (true for both BN254 p and r).
+fn wide_product(a : U256, b : U256) -> WideProduct {
+  let { lo: l0, hi: c, } = mac(0UL, a.l0, b.l0, 0UL)
+  let { lo: l1, hi: c, } = mac(0UL, a.l0, b.l1, c)
+  let { lo: l2, hi: c, } = mac(0UL, a.l0, b.l2, c)
+  let { lo: l3, hi: l4, } = mac(0UL, a.l0, b.l3, c)
+
+  let { lo: l1, hi: c, } = mac(l1, a.l1, b.l0, 0UL)
+  let { lo: l2, hi: c, } = mac(l2, a.l1, b.l1, c)
+  let { lo: l3, hi: c, } = mac(l3, a.l1, b.l2, c)
+  let { lo: l4, hi: l5, } = mac(l4, a.l1, b.l3, c)
+
+  let { lo: l2, hi: c, } = mac(l2, a.l2, b.l0, 0UL)
+  let { lo: l3, hi: c, } = mac(l3, a.l2, b.l1, c)
+  let { lo: l4, hi: c, } = mac(l4, a.l2, b.l2, c)
+  let { lo: l5, hi: l6, } = mac(l5, a.l2, b.l3, c)
+
+  let { lo: l3, hi: c, } = mac(l3, a.l3, b.l0, 0UL)
+  let { lo: l4, hi: c, } = mac(l4, a.l3, b.l1, c)
+  let { lo: l5, hi: c, } = mac(l5, a.l3, b.l2, c)
+  let { lo: l6, hi: l7, } = mac(l6, a.l3, b.l3, c)
+  { l0, l1, l2, l3, l4, l5, l6, l7, }
+}
+
+///|
+/// Montgomery multiplication, a * b * R^-1 mod m, using R = 2^256.
+/// inv = -m^-1 mod 2^64 and m.l3 < 2^63 (true for both BN254 p and r).
 pub fn mont_mul(a : U256, b : U256, m : U256, inv : UInt64) -> U256 {
-  let t = a.mul_wide(b)
-  mont_reduce(t, m, inv)
+  reduce_product(wide_product(a, b), m, inv)
 }
 
 ///|
-/// Montgomery reduction of a 512-bit value t (8 limbs): returns t * R^-1 mod m.
+fn mont_square(a : U256, m : U256, inv : UInt64) -> U256 {
+  // Accumulate one triangle of off-diagonal products.
+  let { lo: t1, hi: c, } = mac(0UL, a.l0, a.l1, 0UL)
+  let { lo: t2, hi: c, } = mac(0UL, a.l0, a.l2, c)
+  let { lo: t3, hi: t4, } = mac(0UL, a.l0, a.l3, c)
+  let { lo: t3, hi: c, } = mac(t3, a.l1, a.l2, 0UL)
+  let { lo: t4, hi: t5, } = mac(t4, a.l1, a.l3, c)
+  let { lo: t5, hi: t6, } = mac(t5, a.l2, a.l3, 0UL)
+
+  // Double it, then add the four diagonal products.
+  let d0 = mul_u64_wide(a.l0, a.l0)
+  let { lo: l1, hi: c, } = adc(t1 << 1, d0.hi, 0UL)
+  let d1 = mul_u64_wide(a.l1, a.l1)
+  let { lo: l2, hi: c, } = adc((t2 << 1) | (t1 >> 63), d1.lo, c)
+  let { lo: l3, hi: c, } = adc((t3 << 1) | (t2 >> 63), d1.hi, c)
+  let d2 = mul_u64_wide(a.l2, a.l2)
+  let { lo: l4, hi: c, } = adc((t4 << 1) | (t3 >> 63), d2.lo, c)
+  let { lo: l5, hi: c, } = adc((t5 << 1) | (t4 >> 63), d2.hi, c)
+  let d3 = mul_u64_wide(a.l3, a.l3)
+  let { lo: l6, hi: c, } = adc((t6 << 1) | (t5 >> 63), d3.lo, c)
+  let l7 = (t6 >> 63) + d3.hi + c
+  reduce_product({ l0: d0.lo, l1, l2, l3, l4, l5, l6, l7, }, m, inv)
+}
+
+///|
+/// Montgomery reduction of a 512-bit value t (8 limbs).
 pub fn mont_reduce(t : FixedArray[UInt64], m : U256, inv : UInt64) -> U256 {
-  let mut t0 = t[0]
-  let mut t1 = t[1]
-  let mut t2 = t[2]
-  let mut t3 = t[3]
-  let mut t4 = t[4]
-  let mut t5 = t[5]
-  let mut t6 = t[6]
-  let mut t7 = t[7]
+  reduce_product(
+    {
+      l0: t[0],
+      l1: t[1],
+      l2: t[2],
+      l3: t[3],
+      l4: t[4],
+      l5: t[5],
+      l6: t[6],
+      l7: t[7],
+    },
+    m,
+    inv,
+  )
+}
 
-  // Iteration 0
-  let k0 = t0 * inv
-  let (_, c) = mac(t0, k0, m.l0, 0UL)
-  let (nt1, c) = mac(t1, k0, m.l1, c)
-  let (nt2, c) = mac(t2, k0, m.l2, c)
-  let (nt3, c) = mac(t3, k0, m.l3, c)
-  let (nt4, c4) = adc(t4, c, 0UL)
-  t1 = nt1
-  t2 = nt2
-  t3 = nt3
-  t4 = nt4
+///|
+fn reduce_product(t : WideProduct, m : U256, inv : UInt64) -> U256 {
+  let k = t.l0 * inv
+  let { lo: _, hi: c, } = mac(t.l0, k, m.l0, 0UL)
+  let { lo: l1, hi: c, } = mac(t.l1, k, m.l1, c)
+  let { lo: l2, hi: c, } = mac(t.l2, k, m.l2, c)
+  let { lo: l3, hi: c, } = mac(t.l3, k, m.l3, c)
+  let { lo: l4, hi: high, } = adc(t.l4, c, 0UL)
 
-  // Iteration 1
-  let k1 = t1 * inv
-  let (_, c) = mac(t1, k1, m.l0, 0UL)
-  let (nt2, c) = mac(t2, k1, m.l1, c)
-  let (nt3, c) = mac(t3, k1, m.l2, c)
-  let (nt4, c) = mac(t4, k1, m.l3, c)
-  let (nt5, c5) = adc(t5, c, c4)
-  t2 = nt2
-  t3 = nt3
-  t4 = nt4
-  t5 = nt5
+  let k = l1 * inv
+  let { lo: _, hi: c, } = mac(l1, k, m.l0, 0UL)
+  let { lo: l2, hi: c, } = mac(l2, k, m.l1, c)
+  let { lo: l3, hi: c, } = mac(l3, k, m.l2, c)
+  let { lo: l4, hi: c, } = mac(l4, k, m.l3, c)
+  let { lo: l5, hi: high, } = adc(t.l5, c, high)
 
-  // Iteration 2
-  let k2 = t2 * inv
-  let (_, c) = mac(t2, k2, m.l0, 0UL)
-  let (nt3, c) = mac(t3, k2, m.l1, c)
-  let (nt4, c) = mac(t4, k2, m.l2, c)
-  let (nt5, c) = mac(t5, k2, m.l3, c)
-  let (nt6, c6) = adc(t6, c, c5)
-  t3 = nt3
-  t4 = nt4
-  t5 = nt5
-  t6 = nt6
+  let k = l2 * inv
+  let { lo: _, hi: c, } = mac(l2, k, m.l0, 0UL)
+  let { lo: l3, hi: c, } = mac(l3, k, m.l1, c)
+  let { lo: l4, hi: c, } = mac(l4, k, m.l2, c)
+  let { lo: l5, hi: c, } = mac(l5, k, m.l3, c)
+  let { lo: l6, hi: high, } = adc(t.l6, c, high)
 
-  // Iteration 3
-  let k3 = t3 * inv
-  let (_, c) = mac(t3, k3, m.l0, 0UL)
-  let (nt4, c) = mac(t4, k3, m.l1, c)
-  let (nt5, c) = mac(t5, k3, m.l2, c)
-  let (nt6, c) = mac(t6, k3, m.l3, c)
-  let (nt7, _) = adc(t7, c, c6)
-  t4 = nt4
-  t5 = nt5
-  t6 = nt6
-  t7 = nt7
+  let k = l3 * inv
+  let { lo: _, hi: c, } = mac(l3, k, m.l0, 0UL)
+  let { lo: l4, hi: c, } = mac(l4, k, m.l1, c)
+  let { lo: l5, hi: c, } = mac(l5, k, m.l2, c)
+  let { lo: l6, hi: c, } = mac(l6, k, m.l3, c)
+  let { lo: l7, hi: _, } = adc(t.l7, c, high)
 
-  t0 = t4
-  let res : U256 = { l0: t0, l1: t5, l2: t6, l3: t7, }
+  let res : U256 = { l0: l4, l1: l5, l2: l6, l3: l7, }
   let (borrow, sub) = res.sub_borrow(m)
   if borrow == 0UL {
     sub
   } else {
     res
   }
+}
+
+///|
+fn mont_to_canonical(a : U256, m : U256, inv : UInt64) -> U256 {
+  reduce_product(
+    {
+      l0: a.l0,
+      l1: a.l1,
+      l2: a.l2,
+      l3: a.l3,
+      l4: 0UL,
+      l5: 0UL,
+      l6: 0UL,
+      l7: 0UL,
+    },
+    m,
+    inv,
+  )
 }
 
 ///|
@@ -276,12 +316,44 @@ pub fn U256::bit(self : U256, i : Int32) -> Bool {
 ///|
 /// Number of significant bits (0 for zero).
 pub fn U256::bit_length(self : U256) -> Int32 {
-  for i = 255; i >= 0; i = i - 1 {
-    if self.bit(i) {
-      return i + 1
-    }
+  if self.l3 != 0UL {
+    256 - self.l3.clz()
+  } else if self.l2 != 0UL {
+    192 - self.l2.clz()
+  } else if self.l1 != 0UL {
+    128 - self.l1.clz()
+  } else {
+    64 - self.l0.clz()
   }
-  0
+}
+
+///|
+/// Read a short window at a nonnegative offset below 256.
+fn U256::window(self : U256, offset : Int32, width : Int32) -> Int32 {
+  let (low, high) = match offset >> 6 {
+    0 => (self.l0, self.l1)
+    1 => (self.l1, self.l2)
+    2 => (self.l2, self.l3)
+    _ => (self.l3, 0UL)
+  }
+  let shift = offset & 63
+  let low = low >> shift
+  let bits = if shift + width > 64 { low | (high << (64 - shift)) } else { low }
+  bits.to_int() & ((1 << width) - 1)
+}
+
+///|
+/// A centered radix-2^width digit. The previous window's top bit is
+/// the carry in, and this window's top bit is the carry out.
+fn U256::signed_window(self : U256, offset : Int32, width : Int32) -> Int32 {
+  let (chunk, carry) = if offset == 0 {
+    (self.window(0, width), 0)
+  } else {
+    let bits = self.window(offset - 1, width + 1)
+    (bits >> 1, bits & 1)
+  }
+  let carry_out = chunk >> (width - 1)
+  chunk + carry - (carry_out << width)
 }
 
 ///|
@@ -302,10 +374,10 @@ fn U256::mul_small_add(
   factor : UInt64,
   addend : UInt64,
 ) -> (U256, UInt64) {
-  let (l0, c0) = mac(addend, self.l0, factor, 0UL)
-  let (l1, c1) = mac(0UL, self.l1, factor, c0)
-  let (l2, c2) = mac(0UL, self.l2, factor, c1)
-  let (l3, c3) = mac(0UL, self.l3, factor, c2)
+  let { lo: l0, hi: c0, } = mac(addend, self.l0, factor, 0UL)
+  let { lo: l1, hi: c1, } = mac(0UL, self.l1, factor, c0)
+  let { lo: l2, hi: c2, } = mac(0UL, self.l2, factor, c1)
+  let { lo: l3, hi: c3, } = mac(0UL, self.l3, factor, c2)
   ({ l0, l1, l2, l3, }, c3)
 }
 

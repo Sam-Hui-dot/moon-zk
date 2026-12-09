@@ -49,10 +49,12 @@ async function verifyContract(directory) {
         ['noncanonical pi_a.y', false, a => { a[0][1] = baseField.toString(); }],
     ];
     if (args[3].length > 0) {
-        cases.push(
-            ['pubSignals', false, a => { a[3][0] = ((BigInt(a[3][0]) + 1n) % scalarField).toString(); }],
-            ['noncanonical pubSignals', false, a => { a[3][0] = scalarField.toString(); }],
-        );
+        for (let i = 0; i < args[3].length; i++) {
+            cases.push([`pubSignals[${i}]`, false, a => {
+                a[3][i] = ((BigInt(a[3][i]) + 1n) % scalarField).toString();
+            }]);
+        }
+        cases.push(['noncanonical pubSignals', false, a => { a[3][0] = scalarField.toString(); }]);
     } else {
         cases.push(['unexpected pubSignals', false, a => { a[3].push('0'); }]);
     }

@@ -134,3 +134,26 @@ test "fq2, fq6, fq12 tower arithmetic, frobenius, sparse mul, and cyclotomic squ
   assert_eq(cyc.cyclotomic_square(), cyc.square())
   assert_eq(cyc * cyc.conjugate(), @moon-zk.Fq12::one())
 }
+
+///|
+test "wide products and Montgomery squares retain carries at limb boundaries" {
+  let all = 0xffffffffffffffffUL
+  let full = @moon-zk.U256::new(all, all, all, all)
+  assert_eq(full.mul_wide(full), [1UL, 0UL, 0UL, 0UL, all - 1UL, all, all, all])
+  let fp = @moon-zk.Fp::from_u256(
+    @moon-zk.U256::new(all, all, all, 0x2fffffffffffffffUL),
+  )
+  let fr = @moon-zk.Fr::from_u256(
+    @moon-zk.U256::new(all, all, all, 0x2fffffffffffffffUL),
+  )
+  assert_eq(
+    fp.square().to_decimal(),
+    "19017023575450508639333622417539260764887938181579652308872348016459345809423",
+  )
+  assert_eq(fp.square(), fp.mul(fp))
+  assert_eq(
+    fr.square().to_decimal(),
+    "3209204017579660591723990424295326090942800671839099827535755283811770772702",
+  )
+  assert_eq(fr.square(), fr.mul(fr))
+}

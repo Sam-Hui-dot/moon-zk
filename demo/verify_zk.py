@@ -5,6 +5,7 @@ import struct
 import subprocess
 import tempfile
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -15,6 +16,7 @@ SNARKJS_VERSION = "0.7.4"
 ORACLE_PACKAGES = {
     "snarkjs": SNARKJS_VERSION, "solc": "0.8.30", "@ethereumjs/vm": "8.1.1", "ethers": "6.15.0",
 }
+FP_MODULUS = 21888242871839275222246405745257275088696311157297823662689037894645226208583
 FR_MODULUS = 21888242871839275222246405745257275088548364400416034343698204186575808495617
 # The demo registry pins this depth-4 Poseidon root before the prover runs.
 # Its sample path is leaf 1234567, siblings [11, 22, 33, 44], and directions [1, 0, 1, 0].
@@ -222,51 +224,123 @@ def run_cli(cli: Path, *args: str, expected: int = 0, timeout: int = 300) -> str
     return proc.stdout.strip()
 
 
-def write_mul_fixture(directory: Path, n_public: int, rhs: int = 91) -> tuple[Path, Path]:
-    """Write independent BN254 iden3 binaries for a single multiplication."""
-    directory.mkdir()
-    public = (rhs, 7)[:n_public]
-    private = (7, 13) if n_public < 2 else (13,)
-    witness = (1, *public, *private)
-    num_wires = len(witness)
-    prime = FR_MODULUS.to_bytes(32, "little")
-    field_header = struct.pack("<I", len(prime)) + prime
+LinearCombination = list[tuple[int, int]]
+Constraint = tuple[LinearCombination, LinearCombination, LinearCombination]
 
-    def binary(magic: bytes, version: int, *sections: bytes) -> bytes:
-        return magic + struct.pack("<II", version, len(sections)) + b"".join(
-            struct.pack("<IQ", kind, len(data)) + data for kind, data in enumerate(sections, 1)
+
+@dataclass(frozen=True)
+class Iden3Fixture:
+    name: str
+    public_outputs: int
+    public_inputs: int
+    private_inputs: int
+    witness: list[int]
+    constraints: list[Constraint]
+
+    @property
+    def public(self) -> list[str]:
+        count = self.public_outputs + self.public_inputs
+        return [str(value) for value in self.witness[1:1 + count]]
+
+    def write(self, directory: Path) -> tuple[Path, Path]:
+        """Encode external iden3 binaries without invoking moon-zk."""
+        directory.mkdir()
+        num_wires = len(self.witness)
+        field_header = struct.pack("<I", 32) + FR_MODULUS.to_bytes(32, "little")
+
+        def binary(magic: bytes, version: int, *sections: bytes) -> bytes:
+            return magic + struct.pack("<II", version, len(sections)) + b"".join(
+                struct.pack("<IQ", kind, len(data)) + data for kind, data in enumerate(sections, 1)
+            )
+
+        def encode_lc(terms: LinearCombination) -> bytes:
+            return struct.pack("<I", len(terms)) + b"".join(
+                struct.pack("<I", wire) + (coefficient % FR_MODULUS).to_bytes(32, "little")
+                for wire, coefficient in terms
+            )
+
+        header = field_header + struct.pack(
+            "<IIIIQI", num_wires, self.public_outputs, self.public_inputs,
+            self.private_inputs, num_wires, len(self.constraints),
         )
-
-    def term(wire: int, coefficient: int = 1) -> bytes:
-        return struct.pack("<II", 1, wire) + coefficient.to_bytes(32, "little")
-
-    header = field_header + struct.pack(
-        "<IIIIQI", num_wires, min(1, n_public), max(0, n_public - 1), len(private), num_wires, 1
-    )
-    lhs_wire = 1 + min(n_public, 1)
-    constraint = term(lhs_wire) + term(num_wires - 1)
-    constraint += term(1) if n_public else term(0, rhs)
-    r1cs_file = directory / "mul.r1cs"
-    r1cs_file.write_bytes(binary(b"r1cs", 1, header, constraint,
-                                b"".join(struct.pack("<Q", i) for i in range(num_wires))))
-    wtns_file = directory / "mul.wtns"
-    wtns_file.write_bytes(binary(b"wtns", 2, field_header + struct.pack("<I", num_wires),
-                                b"".join(value.to_bytes(32, "little") for value in witness)))
-    return r1cs_file, wtns_file
+        r1cs_file = directory / f"{self.name}.r1cs"
+        r1cs_file.write_bytes(binary(
+            b"r1cs", 1, header,
+            b"".join(encode_lc(lc) for row in self.constraints for lc in row),
+            b"".join(struct.pack("<Q", i) for i in range(num_wires)),
+        ))
+        wtns_file = directory / f"{self.name}.wtns"
+        wtns_file.write_bytes(binary(
+            b"wtns", 2, field_header + struct.pack("<I", num_wires),
+            b"".join(value.to_bytes(32, "little") for value in self.witness),
+        ))
+        return r1cs_file, wtns_file
 
 
-def verify_external_r1cs(cli: Path, cache: Path, scratch: Path) -> list[Path]:
+def mul_fixture(n_public: int, rhs: int = 91) -> Iden3Fixture:
+    public = [rhs, 7][:n_public]
+    private = [7, 13] if n_public < 2 else [13]
+    witness = [1, *public, *private]
+    constraint = ([(1 + min(n_public, 1), 1)], [(len(witness) - 1, 1)],
+                  [(1, 1)] if n_public else [(0, rhs)])
+    return Iden3Fixture(f"mul-public-{n_public}", min(1, n_public), max(0, n_public - 1),
+                        len(private), witness, [constraint])
+
+
+def multiplication_chain_fixture() -> Iden3Fixture:
+    # Public result, multiplier and offset, followed by a private seed.
+    witness = [1, 0, 13, 17, 7]
+    constraints = []
+    current = 4
+    rounds = 96
+    for step in range(1, rounds + 1):
+        value = witness[current] * (witness[current] + witness[2] + step * witness[3])
+        output = 1 if step == rounds else len(witness)
+        constraints.append(([(current, 1)], [(current, 1), (2, 1), (3, step)], [(output, 1)]))
+        if output == 1:
+            witness[1] = value % FR_MODULUS
+        else:
+            witness.append(value % FR_MODULUS)
+        current = output
+    return Iden3Fixture("mul-chain-96", 1, 2, 1, witness, constraints)
+
+
+def range_fixture() -> Iden3Fixture:
+    # The public product and sum bind two private 64-bit integers to the public salt.
+    left = 0xC0123456789ABCDE
+    right = 0xFEDCBA9876543210
+    salt = 301
+    witness = [1, (left + salt) * right, salt, left + right, left, right]
+    constraints = []
+    for wire, value in ((4, left), (5, right)):
+        terms = []
+        for bit in range(64):
+            index = len(witness)
+            witness.append((value >> bit) & 1)
+            constraints.append(([(index, 1)], [(index, 1), (0, -1)], []))
+            terms.append((index, 1 << bit))
+        constraints.append((terms, [(0, 1)], [(wire, 1)]))
+    constraints.extend([
+        ([(4, 1), (5, 1)], [(0, 1)], [(3, 1)]),
+        ([(4, 1), (2, 1)], [(5, 1)], [(1, 1)]),
+    ])
+    return Iden3Fixture("range-2x64", 1, 2, 2, witness, constraints)
+
+
+def verify_external_r1cs(cli: Path, cache: Path, scratch: Path) -> list[tuple[Iden3Fixture, Path]]:
     print("=== External iden3 circuits: snarkjs r1cs.info/wtns.check -> moon-zk setup/prove -> independent verification ===")
     check_fixture = r"""
 const assert = require('node:assert/strict');
 const snarkjs = require('snarkjs');
 (async () => {
-  const [r1cs, wtns, count] = process.argv.slice(1);
+  const [r1cs, wtns, dimensions] = process.argv.slice(1);
   const info = await snarkjs.r1cs.info(r1cs);
-  assert.equal(info.nConstraints, 1);
-  assert.equal(info.nOutputs + info.nPubInputs, Number(count));
+  assert.deepEqual(
+    [info.nConstraints, info.nVars, info.nOutputs, info.nPubInputs, info.nPrvInputs],
+    JSON.parse(dimensions),
+  );
   assert.equal(await snarkjs.wtns.check(r1cs, wtns, console), true);
-  console.log('  [PASS] snarkjs.r1cs.info + snarkjs.wtns.check, nPublic=' + count);
+  console.log('  [PASS] snarkjs.r1cs.info + snarkjs.wtns.check');
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
 """
@@ -278,11 +352,11 @@ const snarkjs = require('snarkjs');
 const ff = require('ffjavascript');
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 (async () => {
-  const [key, out, repeat, nPublic] = process.argv.slice(1);
+  const [key, out, repeat, expectedPub, badProof, ...badPublic] = process.argv.slice(1);
   const vk = read(key);
   const pub = read(path.join(out, 'public.json'));
   const proof = read(path.join(out, 'proof.json'));
-  assert.deepEqual(pub, Number(nPublic) ? ['91', '7'] : []);
+  assert.deepEqual(pub, JSON.parse(expectedPub));
   let verify = candidate => snarkjs.groth16.verify(vk, pub, candidate);
   if (!pub.length) {
     // snarkjs@0.7.4 calls multiExpAffine with an empty scalar buffer.
@@ -303,47 +377,70 @@ const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.notDeepEqual(repeatedProof, proof);
   assert.deepEqual(read(path.join(repeat, 'public.json')), pub);
   assert.equal(await verify(repeatedProof), true);
-  if (pub.length) {
-    assert.equal(await snarkjs.groth16.verify(vk, ['92', pub[1]], proof), false);
+  for (const file of badPublic) {
+    assert.equal(await snarkjs.groth16.verify(vk, read(file), proof), false);
   }
-  const prime = 21888242871839275222246405745257275088696311157297823662689037894645226208583n;
-  proof.pi_a[1] = ((prime - BigInt(proof.pi_a[1])) % prime).toString();
-  assert.equal(await verify(proof), false);
+  assert.equal(await verify(read(badProof)), false);
   console.log('  [PASS] external proof and independently reblinded proof verified, tampering rejected');
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
 """
     evm_inputs = []
-    for n_public in (2, 0):
-        r1cs, wtns = write_mul_fixture(scratch / f"iden3-{n_public}", n_public)
-        subprocess.run(["node", "-e", check_fixture, str(r1cs), str(wtns), str(n_public)],
+    for fixture in (mul_fixture(2), mul_fixture(0), multiplication_chain_fixture(), range_fixture()):
+        dimensions = [len(fixture.constraints), len(fixture.witness), fixture.public_outputs,
+                      fixture.public_inputs, fixture.private_inputs]
+        print(f"  {fixture.name}: {dimensions[0]} constraints, {dimensions[1]} wires, "
+              f"{len(fixture.public)} public signals")
+        r1cs, wtns = fixture.write(scratch / fixture.name)
+        subprocess.run(["node", "-e", check_fixture, str(r1cs), str(wtns), json.dumps(dimensions)],
                        cwd=cache, check=True, timeout=120)
-        keys, out, repeat = (r1cs.parent / name for name in ("keys", f"public-{n_public}", "repeat"))
+        keys, out, repeat = (r1cs.parent / name for name in ("keys", fixture.name, "repeat"))
         run_cli(cli, "setup-r1cs", str(r1cs), "--out-dir", str(keys))
         assert {p.name for p in keys.iterdir()} == {"proving_key.json", "verification_key.json"}
-        pk = keys / "proving_key.json"
+        pk, vk = keys / "proving_key.json", keys / "verification_key.json"
         for target in (out, repeat):
             run_cli(cli, "prove-r1cs", str(r1cs), "--proving-key", str(pk),
                     "--witness", str(wtns), "--out-dir", str(target))
             assert {p.name for p in target.iterdir()} == {
                 "proof.json", "public.json", "Groth16Verifier.sol", "calldata.txt",
             }
-        subprocess.run(["node", "-e", check_proof, str(keys / "verification_key.json"),
-                        str(out), str(repeat), str(n_public)], cwd=cache, check=True, timeout=120)
-        evm_inputs.append(out)
+            assert run_cli(cli, "verify", str(vk), str(target / "public.json"),
+                           str(target / "proof.json")) == "VERIFIED"
 
-    alternative, _ = write_mul_fixture(scratch / "alternative", 0, rhs=92)
-    error_out = scratch / "rejected"
-    msg = run_cli(cli, "prove-r1cs", str(alternative), "--proving-key", str(pk),
-                  "--witness", str(wtns), "--out-dir", str(error_out), expected=2)
-    assert "for this exact .r1cs file" in msg and not error_out.exists(), msg
-    invalid = scratch / "unsatisfied.wtns"
-    invalid.write_bytes(wtns.read_bytes()[:-32] + (14).to_bytes(32, "little"))
-    msg = run_cli(cli, "prove-r1cs", str(r1cs), "--proving-key", str(pk),
-                  "--witness", str(invalid), "--out-dir", str(error_out), expected=2)
-    assert msg == "UnsatisfiedConstraint: private witness does not satisfy the circuit", msg
-    assert not error_out.exists()
-    print("  [PASS] same-shape different circuit and unsatisfied witness rejected before public output")
+        bad_public = []
+        for i, signal in enumerate(fixture.public):
+            changed = fixture.public
+            changed[i] = str((int(signal) + 1) % FR_MODULUS)
+            path = r1cs.parent / f"bad-public-{i}.json"
+            path.write_text(json.dumps(changed), encoding="utf-8")
+            assert run_cli(cli, "verify", str(vk), str(path), str(out / "proof.json"),
+                           expected=1) == "REJECTED"
+            bad_public.append(str(path))
+        bad_proof = r1cs.parent / "bad-proof.json"
+        proof = json.loads((out / "proof.json").read_text(encoding="utf-8"))
+        proof["pi_a"][1] = str(-int(proof["pi_a"][1]) % FP_MODULUS)
+        bad_proof.write_text(json.dumps(proof), encoding="utf-8")
+        assert run_cli(cli, "verify", str(vk), str(out / "public.json"), str(bad_proof),
+                       expected=1) == "REJECTED"
+        print("  [PASS] native verification accepted both proofs and rejected tampering")
+        subprocess.run(["node", "-e", check_proof, str(vk), str(out), str(repeat),
+                        json.dumps(fixture.public), str(bad_proof), *bad_public],
+                       cwd=cache, check=True, timeout=120)
+        evm_inputs.append((fixture, out))
+
+        if fixture.name == "mul-public-0":
+            alternative, _ = mul_fixture(0, rhs=92).write(scratch / "alternative")
+            error_out = scratch / "rejected"
+            msg = run_cli(cli, "prove-r1cs", str(alternative), "--proving-key", str(pk),
+                          "--witness", str(wtns), "--out-dir", str(error_out), expected=2)
+            assert "for this exact .r1cs file" in msg and not error_out.exists(), msg
+            invalid = scratch / "unsatisfied.wtns"
+            invalid.write_bytes(wtns.read_bytes()[:-32] + (14).to_bytes(32, "little"))
+            msg = run_cli(cli, "prove-r1cs", str(r1cs), "--proving-key", str(pk),
+                          "--witness", str(invalid), "--out-dir", str(error_out), expected=2)
+            assert msg == "UnsatisfiedConstraint: private witness does not satisfy the circuit", msg
+            assert not error_out.exists()
+            print("  [PASS] same-shape different circuit and unsatisfied witness rejected before public output")
     return evm_inputs
 
 
@@ -434,7 +531,7 @@ const check = async (key, [signals, proof]) => {
 def verify_snarkjs_direction_b(cli: Path, cache: Path, scratch: Path) -> dict:
     print("=== Official snarkjs full Groth16 -> moon-zk verify ===")
     EXTERNAL_OUT.mkdir(parents=True, exist_ok=True)
-    r1cs, wtns = write_mul_fixture(scratch / "snarkjs-setup", 1)
+    r1cs, wtns = mul_fixture(1).write(scratch / "snarkjs-setup")
     # and run the full official snarkjs pipeline: powersOfTau -> phase2 -> zKey -> prove -> exportVK
     gen_script = r"""
 const fs = require('fs');
@@ -518,7 +615,7 @@ def main() -> None:
         dir_b = verify_snarkjs_direction_b(cli, cache, scratch)
         subprocess.run(
             ["node", str(ROOT / "demo" / "verify_evm.cjs"), str(cache),
-             *(str(directory) for directory in evm_inputs), str(scratch / "poseidon_commit")],
+             *(str(directory) for _, directory in evm_inputs), str(scratch / "poseidon_commit")],
             cwd=ROOT, check=True, timeout=120,
         )
 
@@ -548,8 +645,24 @@ def main() -> None:
         "- A valid proof for an unapproved root and a proof checked against a different setup's VK were both rejected.",
         "",
         "## 4. External iden3 and local EVM",
-        "- snarkjs checked both one-constraint iden3 fixtures. It verified the two-public proofs and rejected changes to a public signal or proof coordinate. The zero-public case used an independent ffjavascript pairing check after reproducing the snarkjs@0.7.4 empty-MSM error.",
-        "- solc compiled the verifiers for both fixtures and the built-in Poseidon commitment. EthereumJS deployed them and accepted exported valid calldata. It returned false for tampered A/B/C and public signals, including unexpected signals for the zero-public circuit.",
+        "| Fixture | Constraints | Wires | Public signals | Native | snarkjs | Local EVM |",
+        "| --- | ---: | ---: | ---: | :---: | :---: | :---: |",
+    ]
+    for fixture, _ in evm_inputs:
+        oracle = "PASS" if fixture.public else "ffjavascript PASS"
+        lines.append(
+            f"| `{fixture.name}` | {len(fixture.constraints)} | {len(fixture.witness)} | "
+            f"{len(fixture.public)} | PASS | {oracle} | PASS |"
+        )
+    lines += [
+        "",
+        "- snarkjs checked the dimensions and witness of every fixture. Native and snarkjs "
+        "verification accepted valid and reblinded proofs and rejected changes to each public signal "
+        "and to the G1 proof coordinate. The zero-public fixture used ffjavascript after "
+        "reproducing the snarkjs@0.7.4 empty-MSM error.",
+        "- solc compiled all four fixture verifiers and the built-in Poseidon commitment. EthereumJS "
+        "deployed them and accepted valid calldata, rejecting altered A/B/C coordinates, tampered "
+        "or out-of-field public signals, and unexpected signals for the zero-public circuit.",
     ]
 
     summary_path = DEMO_OUT / "zk-oracle-summary.md"

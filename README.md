@@ -81,7 +81,7 @@ The `factor` preset constrains `a * b = n mod r` in the BN254 scalar field and e
 
 ## Prove with external iden3 files
 
-The CLI accepts BN254 `.r1cs` v1 and `.wtns` v2 files. The wire order is constant one, public outputs, public inputs, then private and intermediate wires. The Groth16 path supports rank-1 constraints. Files with nonempty custom-gate sections are rejected. [iden3 binary format](https://github.com/iden3/r1csfile/blob/master/doc/r1cs_bin_format.md)
+The CLI accepts BN254 `.r1cs` v1 and `.wtns` v2 files. The wire order is constant one, public outputs, public inputs, then private and intermediate wires. The Groth16 path supports rank-1 constraints. Custom-gate sections may be absent or contain exactly one little-endian zero count. Malformed sections and nonzero counts are rejected. [iden3 binary format](https://github.com/iden3/r1csfile/blob/master/doc/r1cs_bin_format.md)
 
 ```bash
 "$CLI" setup-r1cs circuit.r1cs --out-dir setup-keys
@@ -94,9 +94,20 @@ Use fresh output directories. External setup writes the moon-zk proving key and 
 
 ## Verification and external oracles
 
-The suite checks all seven built-in circuits with `snarkjs@0.7.4`, verifies a proof produced by snarkjs in moon-zk, and exercises seven EIP-197 vectors. It also builds two independent one-constraint iden3 fixtures, checks them with `r1cs.info` and `wtns.check`, and runs separate native setup and prove processes. snarkjs accepts valid proofs for the fixture with two public signals and rejects altered signals or proof coordinates. For the zero-public fixture, `snarkjs@0.7.4` throws `Scalar size does not match` on the empty MSM. The suite verifies that fixture with ffjavascript's pairing equation and on the local EVM.
+The suite checks all seven built-in circuits with `snarkjs@0.7.4`, verifies a proof produced by snarkjs in moon-zk, and exercises seven EIP-197 vectors. The Python fixture writer independently encodes these four BN254 iden3 circuits and witnesses.
 
-The EVM check compiles the Solidity exported for both fixtures and the built-in Poseidon commitment with `solc@0.8.30` targeting Shanghai. It deploys each contract in `@ethereumjs/vm@8.1.1` and uses `ethers@6.15.0` to ABI-encode the exported arguments. The tests check valid calldata, independent changes to A, B, C and public signals, out-of-field inputs, and unexpected signals for the zero-public contract. The Python script installs its pinned oracle packages into the ignored `demo/.snarkjs-cache/` when needed.
+| External fixture | Constraints | Wires | Public outputs + inputs |
+| --- | ---: | ---: | ---: |
+| `mul-public-2` | 1 | 4 | 1 + 1 |
+| `mul-public-0` | 1 | 3 | 0 + 0 |
+| `mul-chain-96` | 96 | 100 | 1 + 2 |
+| `range-2x64` | 132 | 134 | 1 + 2 |
+
+`snarkjs.r1cs.info` checks the shape and `snarkjs.wtns.check` checks the witness. Separate native processes run `setup-r1cs`, `prove-r1cs`, and `verify`. Native and snarkjs verification accept two independently blinded proofs per fixture and reject changes to each public signal or to a proof coordinate. With zero public signals, `snarkjs@0.7.4` throws `Scalar size does not match` on its empty MSM. The suite checks that case with ffjavascript's pairing equation and the local EVM.
+
+The EVM check compiles all four fixture contracts and the built-in Poseidon commitment verifier with `solc@0.8.30` targeting Shanghai. It deploys each contract in `@ethereumjs/vm@8.1.1` and uses `ethers@6.15.0` to ABI-encode the exported arguments. It checks valid calldata, independent changes to A, B and C, each public signal, values outside the field, and unexpected signals on the zero-public contract. Oracle dependencies are cached in the ignored `demo/.snarkjs-cache/`. The script removes its temporary fixture and key directories after the run.
+
+The snarkjs JSON codecs require unsigned decimal strings for coordinates and public signals. Zero is encoded as `"0"`. Leading zeros, whitespace, signs, hexadecimal, and JSON number literals raise a structured error with the offending field. Binary decoders reject truncated files, inconsistent counts or section lengths, incorrect BN254 scalar moduli, and out-of-range wire IDs.
 
 | Circuit | Constraints | Wires | `snarkjs@0.7.4` Verify | Tampered Input/Proof |
 | --- | ---: | ---: | --- | --- |
@@ -130,49 +141,75 @@ python3 demo/build_web.py
 
 ## Native performance
 
-Run `python3 -u demo/benchmark.py` from the repository root. The script builds the native release CLI, measures each operation using the MoonBit monotonic clock, and saves individual samples in `demo/out/benchmark.json`. Use `--iters N` to change the sample count.
+Run `python3 -u demo/benchmark.py` from the repository root. The script builds the native release CLI, measures each operation with the MoonBit monotonic clock, and saves the raw samples in `demo/out/benchmark.json`. Use `--iters N` to change the sample count. Save the baseline JSON before rerunning and pass it with `--baseline PATH` for a comparison with the same environment and circuit dimensions.
 
-The setup timing includes query generation. Setup reuses fixed-generator multiplication tables for larger circuits. The prove and verify timings reuse one key pair. Before sampling, each circuit runs a warm-up setup, proof and verification. Timed operations exclude process startup, circuit construction, random byte acquisition, JSON, and file I/O. For each circuit the batch tests use 16 independently blinded proofs of the same sample witness under one key. The two verification methods use the same proofs and alternate their run order. Speedup is the ratio of sequential and batch medians.
+Setup includes query generation. Prove and Verify reuse one key pair. Each circuit warms up Setup, Prove and Verify. Timed operations exclude process startup, circuit construction, random byte acquisition, JSON and file I/O. The batch tests use independently blinded proofs of the same witness under one key. Sequential and batch verification use the same proofs and alternate run order.
 
-Measured on 2026-12-07 on Windows 11 x64 (build 26200), Intel Core Ultra 9 275HX, MoonBit `0.1.20261126` (`ccd306a`), and Python 3.13.12. Native release, three samples per measurement.
+Both runs were measured on 2026-12-09 on Windows 11 x64 (build 26200), Intel Core Ultra 9 275HX, MoonBit `0.1.20261126` (`ccd306a`), and Python 3.13.12. Values are native release medians of three samples in milliseconds. Each cell shows `2df7ba7` → optimized, with the baseline divided by the optimized time in parentheses.
 
 | Circuit | Constraints | Wires | Setup ms | Prove ms | Verify ms |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| cubic | 3 | 5 | 222.857 | 81.764 | 122.434 |
-| factor | 3 | 6 | 237.562 | 137.261 | 119.297 |
-| mimc7 | 42 | 45 | 837.131 | 1072.391 | 150.108 |
-| merkle_mimc | 89 | 93 | 1583.675 | 1236.712 | 132.599 |
-| range8 | 51 | 53 | 987.192 | 1062.088 | 149.875 |
-| poseidon_merkle | 989 | 995 | 15715.608 | 7182.950 | 138.365 |
-| poseidon_commit | 507 | 510 | 8619.110 | 5054.122 | 160.811 |
-| poseidon_merkle_d10 | 2471 | 2483 | 43962.267 | 18014.533 | 140.878 |
+| cubic | 3 | 5 | 233.896 → 17.973 (13.01x) | 88.036 → 5.758 (15.29x) | 128.351 → 14.079 (9.12x) |
+| factor | 3 | 6 | 244.958 → 21.048 (11.64x) | 157.411 → 11.595 (13.58x) | 130.811 → 14.614 (8.95x) |
+| mimc7 | 42 | 45 | 878.206 → 64.522 (13.61x) | 996.370 → 37.072 (26.88x) | 140.358 → 14.582 (9.63x) |
+| merkle_mimc | 89 | 93 | 1790.010 → 68.138 (26.27x) | 1439.155 → 71.871 (20.02x) | 149.508 → 15.118 (9.89x) |
+| range8 | 51 | 53 | 947.037 → 76.105 (12.44x) | 937.321 → 35.772 (26.20x) | 132.905 → 14.488 (9.17x) |
+| poseidon_merkle | 989 | 995 | 17728.153 → 433.156 (40.93x) | 8245.190 → 425.842 (19.36x) | 164.309 → 14.509 (11.32x) |
+| poseidon_commit | 507 | 510 | 9903.025 → 302.220 (32.77x) | 5096.025 → 273.428 (18.64x) | 181.239 → 17.178 (10.55x) |
+| poseidon_merkle_d10 | 2471 | 2483 | 49326.495 → 1003.625 (49.15x) | 18273.588 → 927.634 (19.70x) | 143.860 → 13.436 (10.71x) |
 
-| Circuit | Proofs | Sequential ms | Batch ms | Speedup |
-| --- | ---: | ---: | ---: | ---: |
-| cubic | 4 | 606.826 | 478.131 | 1.27x |
-| cubic | 8 | 1202.349 | 811.683 | 1.48x |
-| cubic | 16 | 2259.607 | 1357.955 | 1.66x |
-| factor | 4 | 557.113 | 440.364 | 1.27x |
-| factor | 8 | 1122.918 | 747.209 | 1.50x |
-| factor | 16 | 2230.633 | 1305.687 | 1.71x |
-| mimc7 | 4 | 609.975 | 476.530 | 1.28x |
-| mimc7 | 8 | 1151.556 | 760.513 | 1.51x |
-| mimc7 | 16 | 2331.737 | 1510.118 | 1.54x |
-| merkle_mimc | 4 | 512.864 | 426.944 | 1.20x |
-| merkle_mimc | 8 | 1049.072 | 692.708 | 1.51x |
-| merkle_mimc | 16 | 2160.751 | 1291.142 | 1.67x |
-| range8 | 4 | 572.238 | 466.505 | 1.23x |
-| range8 | 8 | 1135.027 | 773.007 | 1.47x |
-| range8 | 16 | 2386.775 | 1468.078 | 1.63x |
-| poseidon_merkle | 4 | 595.585 | 465.920 | 1.28x |
-| poseidon_merkle | 8 | 1215.961 | 787.800 | 1.54x |
-| poseidon_merkle | 16 | 2206.165 | 1265.429 | 1.74x |
-| poseidon_commit | 4 | 622.382 | 500.551 | 1.24x |
-| poseidon_commit | 8 | 1053.098 | 772.359 | 1.36x |
-| poseidon_commit | 16 | 2277.030 | 1378.017 | 1.65x |
-| poseidon_merkle_d10 | 4 | 548.199 | 410.462 | 1.34x |
-| poseidon_merkle_d10 | 8 | 1083.663 | 718.616 | 1.51x |
-| poseidon_merkle_d10 | 16 | 2425.636 | 1476.772 | 1.64x |
+### Sequential and batch verification
+
+| Circuit | Proofs | Sequential Verify ms | Batch Verify ms |
+| --- | ---: | ---: | ---: |
+| cubic | 4 | 597.279 → 58.419 (10.22x) | 470.046 → 38.133 (12.33x) |
+| cubic | 8 | 1208.137 → 122.049 (9.90x) | 798.711 → 73.906 (10.81x) |
+| cubic | 16 | 2379.054 → 237.740 (10.01x) | 1403.860 → 115.173 (12.19x) |
+| factor | 4 | 549.242 → 57.050 (9.63x) | 427.408 → 35.945 (11.89x) |
+| factor | 8 | 1096.402 → 119.364 (9.19x) | 702.166 → 63.301 (11.09x) |
+| factor | 16 | 2151.883 → 226.823 (9.49x) | 1281.353 → 109.440 (11.71x) |
+| mimc7 | 4 | 600.411 → 70.230 (8.55x) | 422.869 → 40.729 (10.38x) |
+| mimc7 | 8 | 1262.517 → 139.948 (9.02x) | 828.851 → 78.896 (10.51x) |
+| mimc7 | 16 | 2601.951 → 296.100 (8.79x) | 1612.844 → 147.146 (10.96x) |
+| merkle_mimc | 4 | 618.243 → 56.053 (11.03x) | 484.685 → 37.542 (12.91x) |
+| merkle_mimc | 8 | 1226.138 → 118.427 (10.35x) | 836.810 → 67.290 (12.44x) |
+| merkle_mimc | 16 | 2314.560 → 239.333 (9.67x) | 1541.477 → 123.021 (12.53x) |
+| range8 | 4 | 622.310 → 58.094 (10.71x) | 489.543 → 38.561 (12.70x) |
+| range8 | 8 | 1175.639 → 112.353 (10.46x) | 820.285 → 64.070 (12.80x) |
+| range8 | 16 | 2631.059 → 237.189 (11.09x) | 1541.075 → 115.356 (13.36x) |
+| poseidon_merkle | 4 | 542.726 → 69.931 (7.76x) | 431.451 → 46.492 (9.28x) |
+| poseidon_merkle | 8 | 1360.655 → 140.653 (9.67x) | 933.028 → 82.121 (11.36x) |
+| poseidon_merkle | 16 | 2610.252 → 359.641 (7.26x) | 1751.217 → 143.760 (12.18x) |
+| poseidon_commit | 4 | 584.337 → 74.542 (7.84x) | 477.869 → 52.365 (9.13x) |
+| poseidon_commit | 8 | 1308.172 → 149.307 (8.76x) | 905.447 → 87.320 (10.37x) |
+| poseidon_commit | 16 | 2665.838 → 297.550 (8.96x) | 1704.240 → 162.312 (10.50x) |
+| poseidon_merkle_d10 | 4 | 648.810 → 63.482 (10.22x) | 527.362 → 40.966 (12.87x) |
+| poseidon_merkle_d10 | 8 | 1276.496 → 179.989 (7.09x) | 865.045 → 70.031 (12.35x) |
+| poseidon_merkle_d10 | 16 | 2545.332 → 241.241 (10.55x) | 1585.952 → 118.952 (13.33x) |
+
+### Arithmetic and proving hotspots
+
+The generated native C for the baseline allocated carry/borrow pairs and a temporary eight-word array for each wide Montgomery product. The arithmetic path now uses value types for the limbs, products and carry pairs. Squaring computes each off-diagonal product once. Fq2 uses inline field values, and Fq6 and Fq12 keep their tower formulas while benefiting from the cheaper base field. In an instrumented native release build, 8,192 updates of `x = (x * y)^2` took the following median time over three samples.
+
+| Field | Baseline → optimized (ms) |
+| --- | ---: |
+| Fp | 30.428 → 1.189 (25.59x) |
+| Fr | 30.698 → 1.212 (25.33x) |
+| Fq2 | 94.756 → 5.891 (16.08x) |
+| Fq6 | 798.654 → 76.426 (10.45x) |
+| Fq12 | 2840.475 → 259.431 (10.95x) |
+
+Setup batch-inverts the Lagrange denominators and affine query coordinates. Its fixed-base tables are affine, so query generation uses mixed Jacobian-affine addition. Prove reuses converted witness scalars, reduces signed MSM buckets sized to the active pairs, and shares FFT twiddles and coset powers across all three QAP polynomials. A single instrumented depth-10 run measured these phase times.
+
+| Phase | Baseline → optimized (ms) |
+| --- | ---: |
+| Setup Lagrange basis | 2960.895 → 2.118 (1398.17x) |
+| Setup query points and tables | 44652.506 → 821.832 (54.33x) |
+| Prove witness validation, QAP and scalar preparation | 1335.942 → 42.366 (31.53x) |
+| Prove group operations | 17620.820 → 735.864 (23.95x) |
+| Verify pairing and public-input multiplication | 133.447 → 10.397 (12.84x) |
+
+A fixed-seed comparison across all eight benchmark circuits gave identical canonical JSON for every proving key, verification key and proof. The depth-10 proof also passed direct snarkjs and local EVM verification, including public-signal and proof-coordinate tamper rejection.
 
 ## License & Third-Party Notices
 

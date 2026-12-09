@@ -156,6 +156,18 @@ pub fn R1cs::check_witness(
   self : R1cs,
   witness : Array[Fr],
 ) -> Unit raise ZkError {
+  self.check_witness_header(witness)
+  for i, con in self.constraints {
+    let lhs = con.a.eval(witness).mul(con.b.eval(witness))
+    con.check_evaluation(i, lhs, con.c.eval(witness))
+  }
+}
+
+///|
+fn R1cs::check_witness_header(
+  self : R1cs,
+  witness : Array[Fr],
+) -> Unit raise ZkError {
   self.check_shape()
   if witness.length() != self.num_wires {
     raise ZkError::InvalidR1cs(
@@ -165,15 +177,19 @@ pub fn R1cs::check_witness(
   if witness[0] != Fr::one() {
     raise ZkError::UnsatisfiedConstraint("wire 0 must equal 1")
   }
-  for i = 0; i < self.constraints.length(); i = i + 1 {
-    let con = self.constraints[i]
-    let lhs = con.a.eval(witness).mul(con.b.eval(witness))
-    let rhs = con.c.eval(witness)
-    if lhs != rhs {
-      raise ZkError::UnsatisfiedConstraint(
-        "constraint #\{i} (\{con.label}) failed: \{lhs} != \{rhs}",
-      )
-    }
+}
+
+///|
+fn Constraint::check_evaluation(
+  self : Constraint,
+  index : Int32,
+  lhs : Fr,
+  rhs : Fr,
+) -> Unit raise ZkError {
+  if lhs != rhs {
+    raise ZkError::UnsatisfiedConstraint(
+      "constraint #\{index} (\{self.label}) failed: \{lhs} != \{rhs}",
+    )
   }
 }
 

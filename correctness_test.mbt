@@ -404,3 +404,224 @@ test "setup fixed generator queries match direct multiplication" {
     assert_eq(pk.b_g2_query[wire], g2.scalar_mul(coeff).to_affine())
   }
 }
+
+///|
+fn[T] expect_codec_error(
+  decode : () -> T raise @moon-zk.ZkError,
+  expected : @moon-zk.ZkError,
+) -> Unit raise {
+  match (Ok(decode()) catch { err => Err(err) }) {
+    Ok(_) =>
+      fail(
+        "decoder accepted input expected to raise \{@moon-zk.error_message(expected)}",
+      )
+    Err(actual) => assert_eq(actual, expected)
+  }
+}
+
+///|
+test "iden3 reports truncated headers and sections, wrong versions, primes and wires" {
+  let (r1cs, witness) = @moon-zk.circuit_cubic(@moon-zk.Fr::from_u64(3UL))
+  let r = @moon-zk.encode_iden3_r1cs(r1cs)
+  let w = @moon-zk.encode_iden3_wtns(witness)
+  for (raw, version) in [(r, 1), (w, 2)] {
+    let decode : (BytesView) -> Unit raise @moon-zk.ZkError = bytes => {
+      if version == 1 {
+        let _ = @moon-zk.decode_iden3_r1cs(bytes)
+      } else {
+        let _ = @moon-zk.decode_iden3_wtns(bytes)
+      }
+    }
+    // Every strict prefix ends before the last declared section ends.
+    for end in 0..<raw.length() {
+      assert_true(
+        (Ok(decode(raw[:end])) catch { err => Err(err) })
+        is Err(@moon-zk.ZkError::InvalidInput(_)),
+      )
+    }
+    let magic = replace_binary_bytes(raw, 0, b"zk")
+    expect_codec_error(
+      () => decode(magic[:]),
+      @moon-zk.ZkError::InvalidInput("invalid iden3 magic header"),
+    )
+    let wrong_version = replace_binary_bytes(raw, 4, b"\x00")
+    expect_codec_error(
+      () => decode(wrong_version[:]),
+      @moon-zk.ZkError::InvalidInput(
+        "unsupported iden3 version 0 (expected \{version})",
+      ),
+    )
+    let huge_segment = replace_binary_bytes(
+      raw, 16, b"\xff\xff\xff\xff\xff\xff\xff\xff",
+    )
+    expect_codec_error(
+      () => decode(huge_segment[:]),
+      @moon-zk.ZkError::InvalidInput(
+        "iden3 section 1 exceeds file length at offset 24",
+      ),
+    )
+  }
+
+  // The modulus starts after the section directory entry and the field-size word.
+  let r_prime = replace_binary_bytes(r, 28, b"\x00")
+  let w_prime = replace_binary_bytes(w, 28, b"\x00")
+  expect_codec_error(
+    () => @moon-zk.decode_iden3_r1cs(r_prime[:]),
+    @moon-zk.ZkError::InvalidR1cs("prime modulus does not match BN254 Fr"),
+  )
+  expect_codec_error(
+    () => @moon-zk.decode_iden3_wtns(w_prime[:]),
+    @moon-zk.ZkError::InvalidInput("wtns prime does not match BN254 Fr"),
+  )
+
+  // The first LC starts at byte 100 and its first wire ID follows the count.
+  let out_of_range = replace_binary_bytes(r, 104, b"\xff\xff\xff\xff")
+  expect_codec_error(
+    () => @moon-zk.decode_iden3_r1cs(out_of_range[:]),
+    @moon-zk.ZkError::InvalidR1cs(
+      "wire id 4294967295 out of range 0..<\{r1cs.num_wires}",
+    ),
+  )
+  let wrong_length = replace_binary_bytes(w, 60, b"\x01")
+  expect_codec_error(
+    () => @moon-zk.decode_iden3_wtns(wrong_length[:]),
+    @moon-zk.ZkError::InvalidInput(
+      "wtns section 2 length does not match witness count",
+    ),
+  )
+  let duplicate = replace_binary_bytes(w, 64, b"\x01")
+  expect_codec_error(
+    () => @moon-zk.decode_iden3_wtns(duplicate[:]),
+    @moon-zk.ZkError::InvalidInput("duplicate iden3 section 1"),
+  )
+}
+
+///|
+test "iden3 custom gate types 4 and 5 require an exactly encoded zero count" {
+  let (r1cs, witness) = @moon-zk.circuit_cubic(@moon-zk.Fr::from_u64(3UL))
+  let raw = replace_binary_bytes(@moon-zk.encode_iden3_r1cs(r1cs), 8, b"\x04")
+  fn with_gate(kind : Byte, body : Bytes) -> Bytes {
+    let buffer = Buffer()
+    buffer.write_bytesview(raw[:])
+    buffer.write_byte(kind)
+    buffer.write_bytesview(b"\x00\x00\x00"[:])
+    buffer.write_byte(body.length().to_byte())
+    buffer.write_bytesview(b"\x00\x00\x00\x00\x00\x00\x00"[:])
+    buffer.write_bytesview(body[:])
+    buffer.to_bytes()
+  }
+  for kind in [b'\x04', b'\x05'] {
+    let id = kind.to_int()
+    let empty = with_gate(kind, b"\x00\x00\x00\x00")
+    @moon-zk.decode_iden3_r1cs(empty[:]).check_witness(witness)
+    for
+      (body, message) in [
+        (b"", "custom gate section \{id} lacks a 4-byte count"),
+        (
+          b"\x01\x00\x00\x00",
+          "nonempty custom gate section \{id} is unsupported in Groth16",
+        ),
+        (
+          b"\x00\x00\x00\x00\xff",
+          "unexpected data after empty custom gate section \{id}",
+        ),
+      ] {
+      let malformed = with_gate(kind, body)
+      expect_codec_error(
+        () => @moon-zk.decode_iden3_r1cs(malformed[:]),
+        @moon-zk.ZkError::InvalidR1cs(message),
+      )
+    }
+  }
+}
+
+///|
+test "snarkjs proof JSON requires canonical decimal coordinate strings" {
+  expect_codec_error(
+    () => @moon-zk.proof_from_snarkjs_str("{}"),
+    @moon-zk.ZkError::InvalidJson("missing field 'pi_a' in proof"),
+  )
+  assert_true(
+    (Ok(@moon-zk.proof_from_snarkjs_str("{\"pi_a\":[\"1\",\"2\"]")) catch {
+      err => Err(err)
+    })
+    is Err(@moon-zk.ZkError::InvalidJson(_)),
+  )
+  for text in ["", "01", "-1", "+1", " 1", "1 ", "0x1", "1e0", "١"] {
+    let a = Json::array([Json::string(text), Json::string("2")])
+    let raw = Json::object({ "pi_a": a }).stringify()
+    expect_codec_error(
+      () => @moon-zk.proof_from_snarkjs_str(raw),
+      @moon-zk.ZkError::InvalidJson(
+        "expected canonical unsigned decimal for pi_a[0]",
+      ),
+    )
+  }
+  expect_codec_error(
+    () => @moon-zk.proof_from_snarkjs_str("{\"pi_a\":[1,\"2\"]}"),
+    @moon-zk.ZkError::InvalidJson("expected string for pi_a[0]"),
+  )
+  expect_codec_error(
+    () => @moon-zk.proof_from_snarkjs_str("{\"pi_a\":[\"1\"]}"),
+    @moon-zk.ZkError::InvalidJson("expected 2 or 3 coordinates for pi_a, got 1"),
+  )
+  let raw = "{\"pi_a\":[\"\{@moon-zk.fp_modulus.to_decimal()}\",\"2\"]}"
+  expect_codec_error(
+    () => @moon-zk.proof_from_snarkjs_str(raw),
+    @moon-zk.ZkError::InvalidFieldElement("pi_a[0] is outside BN254 Fp"),
+  )
+  expect_codec_error(
+    () => {
+      @moon-zk.public_inputs_from_snarkjs_str(
+        "[\"115792089237316195423570985008687907853269984665640564039457584007913129639936\"]",
+      )
+    },
+    @moon-zk.ZkError::InvalidFieldElement("public[0] exceeds 256 bits"),
+  )
+}
+
+///|
+test "snarkjs key parsers report missing fields, malformed Fq2 and inconsistent queries" {
+  let (r1cs, _) = @moon-zk.circuit_cubic(@moon-zk.Fr::from_u64(3UL))
+  let (pk, vk) = @moon-zk.groth16_setup_deterministic_for_test(r1cs, seed=19UL)
+  guard! @moon-zk.vk_to_snarkjs_json(vk) is Object(vk_fields)
+  let _ = vk_fields.remove("vk_alpha_1")
+  expect_codec_error(
+    () => @moon-zk.vk_from_snarkjs_str(Json::object(vk_fields).stringify()),
+    @moon-zk.ZkError::InvalidJson(
+      "missing field 'vk_alpha_1' in verification_key",
+    ),
+  )
+  vk_fields.set("vk_alpha_1", @moon-zk.g1_to_snarkjs_json(vk.alpha_g1))
+  vk_fields.set(
+    "vk_beta_2",
+    Json::array([Json::array([Json::string("1")]), Json::array([])]),
+  )
+  expect_codec_error(
+    () => @moon-zk.vk_from_snarkjs_str(Json::object(vk_fields).stringify()),
+    @moon-zk.ZkError::InvalidJson("expected 2 elements for Fq2 in vk_beta_2[0]"),
+  )
+
+  guard! @moon-zk.proving_key_to_json(pk) is Object(pk_fields)
+  let _ = pk_fields.remove("format")
+  expect_codec_error(
+    () => @moon-zk.proving_key_from_str(Json::object(pk_fields).stringify()),
+    @moon-zk.ZkError::InvalidJson("missing field 'format' in proving_key"),
+  )
+  pk_fields.set("format", Json::string("moon-zk-groth16-bn254-pk-v1"))
+  pk_fields.set(
+    "a_query",
+    Json::array([Json::array([Json::string("01"), Json::string("2")])]),
+  )
+  expect_codec_error(
+    () => @moon-zk.proving_key_from_str(Json::object(pk_fields).stringify()),
+    @moon-zk.ZkError::InvalidJson(
+      "expected canonical unsigned decimal for a_query[0][0]",
+    ),
+  )
+  pk_fields.set("a_query", Json::array([]))
+  expect_codec_error(
+    () => @moon-zk.proving_key_from_str(Json::object(pk_fields).stringify()),
+    @moon-zk.ZkError::InvalidJson("inconsistent proving key query lengths"),
+  )
+}

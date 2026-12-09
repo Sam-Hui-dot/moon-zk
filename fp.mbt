@@ -50,6 +50,7 @@ let fp_plus_1_div_4 : U256 = {
 
 ///|
 /// Element of the BN254 base prime field F_p, stored in Montgomery representation.
+#valtype
 #derive(Debug, Eq, Hash)
 pub struct Fp {
   v : U256
@@ -113,7 +114,7 @@ pub fn Fp::from_int(x : Int32) -> Fp {
 ///|
 /// Convert back from Montgomery form to canonical U256 in [0, p-1].
 pub fn Fp::to_u256(self : Fp) -> U256 {
-  mont_mul(self.v, U256::one(), fp_modulus, fp_inv)
+  mont_to_canonical(self.v, fp_modulus, fp_inv)
 }
 
 ///|
@@ -203,7 +204,7 @@ pub fn Fp::mul(self : Fp, other : Fp) -> Fp {
 
 ///|
 pub fn Fp::square(self : Fp) -> Fp {
-  self.mul(self)
+  { v: mont_square(self.v, fp_modulus, fp_inv), }
 }
 
 ///|

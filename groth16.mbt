@@ -139,37 +139,46 @@ pub fn groth16_setup_deterministic_for_test(
 }
 
 ///|
-// A Groth16 setup multiplies the same two generators by many scalars. Share
-// tables of [digit * 16^window]G across all of the queries in that setup.
-fn[P] fixed_generator_mul(
+// A setup reuses [digit * 2^(window * width)]G for all of its queries.
+fn[P, A] fixed_generator_mul(
   generator : P,
   identity : P,
-  add : (P, P) -> P,
   double : (P) -> P,
-) -> (Fr) -> P {
+  add_mixed : (P, A) -> P,
+  normalize : (Array[P]) -> Array[A],
+  width : Int32,
+) -> (U256) -> P {
+  let window_count = (254 + width - 1) / width
+  let row_size = (1 << width) - 1
   let mut base = generator
-  let windows = Array::makei(64, _ => {
-    let digits = FixedArray::make(16, identity)
-    digits[1] = base
-    for digit in 2..<16 {
-      digits[digit] = add(digits[digit - 1], base)
+  let windows = Array::makei(window_count, _ => {
+    let point = base
+    for _ in 0..<width {
+      base = double(base)
     }
-    base = double(double(double(double(base))))
-    digits
+    point
   })
+  let affine_windows = normalize(windows)
+  let table = Array(capacity=window_count * row_size)
+  for i, point in windows {
+    let mut multiple = point
+    table.push(point)
+    for _ in 1..<row_size {
+      multiple = add_mixed(multiple, affine_windows[i])
+      table.push(multiple)
+    }
+  }
+  let digits = normalize(table)
   scalar => {
-    let raw = scalar.to_u256()
-    let limbs = [raw.l0, raw.l1, raw.l2, raw.l3]
-    let mut result = identity
-    for i, limb in limbs {
-      for window in 0..<16 {
-        let digit = ((limb >> (window * 4)) & 0xfUL).to_int()
-        if digit != 0 {
-          result = add(result, windows[i * 16 + window][digit])
-        }
+    let mut sum = identity
+    let count = (scalar.bit_length() + width - 1) / width
+    for w in 0..<count {
+      let digit = scalar.window(w * width, width)
+      if digit != 0 {
+        sum = add_mixed(sum, digits[w * row_size + digit - 1])
       }
     }
-    result
+    sum
   }
 }
 
@@ -191,7 +200,7 @@ fn setup_with_scalars(
     z_tau = tau.pow(U256::from_u64(n.to_uint64())).sub(Fr::one())
   }
   let alpha = sample()
-  let beta = sample()
+  let beta_fr = sample()
   let gamma = sample()
   let delta = sample()
 
@@ -200,13 +209,14 @@ fn setup_with_scalars(
   let n_inv = Fr::from_u64(n.to_uint64()).inv().unwrap()
 
   // Evaluate Lagrange basis L_k(tau) = omega^k * (tau^n - 1) / (n * (tau - omega^k))
-  let lagrange : Array[Fr] = Array::make(n, Fr::zero())
-  let mut wk = Fr::one()
+  let powers = fr_powers(omega, m_con)
+  let lagrange = powers.map(w => tau.sub(w))
+  batch_invert(lagrange, Fr::one(), w => w.is_zero(), (a, b) => a.mul(b), w => {
+    w.inv()
+  })
   let z_over_n = z_tau.mul(n_inv)
-  for k = 0; k < n; k = k + 1 {
-    let denom = tau.sub(wk).inv().unwrap()
-    lagrange[k] = wk.mul(z_over_n).mul(denom)
-    wk = wk.mul(omega)
+  for k in 0..<m_con {
+    lagrange[k] = powers[k].mul(z_over_n).mul(lagrange[k])
   }
 
   // Evaluate wire polynomials u_j(tau), v_j(tau), w_j(tau)
@@ -231,59 +241,81 @@ fn setup_with_scalars(
 
   let g1 = G1Affine::generator()
   let g2 = G2Affine::generator()
-  let mul_g1 = if num_wires >= 32 || n >= 64 {
+  let v_scalars = v_eval.map(v => v.to_u256())
+  let nonzero_b = v_scalars.iter().filter(v => !v.is_zero()).count()
+  let g1_work = 2 * num_wires + nonzero_b + n
+  let mul_g1 : (U256) -> G1Projective = if g1_work >= 96 {
+    let width = if g1_work >= 4096 {
+      8
+    } else if g1_work >= 1024 {
+      6
+    } else {
+      4
+    }
     fixed_generator_mul(
       g1.to_projective(),
       G1Projective::identity(),
-      (a, b) => a.add(b),
       p => p.double(),
+      (a, b) => a.add_mixed(b),
+      g1_batch_to_affine,
+      width,
     )
   } else {
-    scalar => g1.scalar_mul(scalar)
+    scalar => g1.to_projective().scalar_mul_u256(scalar)
   }
-  let mul_g2 = if num_wires >= 32 {
+  let mul_g2 : (U256) -> G2Projective = if nonzero_b >= 32 {
+    let width = if nonzero_b >= 2048 {
+      7
+    } else if nonzero_b >= 512 {
+      6
+    } else {
+      4
+    }
     fixed_generator_mul(
       g2.to_projective(),
       G2Projective::identity(),
-      (a, b) => a.add(b),
       p => p.double(),
+      (a, b) => a.add_mixed(b),
+      g2_batch_to_affine,
+      width,
     )
   } else {
-    scalar => g2.scalar_mul(scalar)
+    scalar => g2.to_projective().scalar_mul_u256(scalar)
   }
 
-  let alpha_g1 = g1.scalar_mul(alpha).to_affine()
-  let beta_g1 = g1.scalar_mul(beta).to_affine()
-  let beta_g2 = g2.scalar_mul(beta).to_affine()
-  let gamma_g2 = g2.scalar_mul(gamma).to_affine()
-  let delta_g1 = g1.scalar_mul(delta).to_affine()
-  let delta_g2 = g2.scalar_mul(delta).to_affine()
+  let alpha_g1 = mul_g1(alpha.to_u256()).to_affine()
+  let beta = beta_fr.to_u256()
+  let beta_g1 = mul_g1(beta).to_affine()
+  let beta_g2 = mul_g2(beta).to_affine()
+  let gamma_g2 = mul_g2(gamma.to_u256()).to_affine()
+  let delta = delta.to_u256()
+  let delta_g1 = mul_g1(delta).to_affine()
+  let delta_g2 = mul_g2(delta).to_affine()
 
-  let a_query : Array[G1Affine] = []
-  let b_g1_query : Array[G1Affine] = []
-  let b_g2_query : Array[G2Affine] = []
-  let ic : Array[G1Affine] = []
-  let l_query : Array[G1Affine] = []
-
-  for j = 0; j < num_wires; j = j + 1 {
-    a_query.push(mul_g1(u_eval[j]).to_affine())
-    b_g1_query.push(mul_g1(v_eval[j]).to_affine())
-    b_g2_query.push(mul_g2(v_eval[j]).to_affine())
-    let comb = beta.mul(u_eval[j]).add(alpha.mul(v_eval[j])).add(w_eval[j])
+  let a_query = g1_batch_to_affine(u_eval.map(u => mul_g1(u.to_u256())))
+  let b_g1_query = g1_batch_to_affine(v_scalars.map(mul_g1))
+  let b_g2_query = g2_batch_to_affine(v_scalars.map(mul_g2))
+  let ic_points : Array[G1Projective] = []
+  let l_points : Array[G1Projective] = []
+  for j in 0..<num_wires {
+    let comb = beta_fr.mul(u_eval[j]).add(alpha.mul(v_eval[j])).add(w_eval[j])
     if j <= r1cs.num_public {
-      ic.push(mul_g1(comb.mul(gamma_inv)).to_affine())
+      ic_points.push(mul_g1(comb.mul(gamma_inv).to_u256()))
     } else {
-      l_query.push(mul_g1(comb.mul(delta_inv)).to_affine())
+      l_points.push(mul_g1(comb.mul(delta_inv).to_u256()))
     }
   }
+  let ic = g1_batch_to_affine(ic_points)
+  let l_query = g1_batch_to_affine(l_points)
 
   // H query: [tau^i * Z(tau) / delta] G1 for i = 0 .. n-2
-  let h_query : Array[G1Affine] = []
   let mut tau_pow = z_tau.mul(delta_inv)
-  for _i = 0; _i < n - 1; _i = _i + 1 {
-    h_query.push(mul_g1(tau_pow).to_affine())
+  let h_points = Array::makei(n - 1, _ => {
+    let point = mul_g1(tau_pow.to_u256())
     tau_pow = tau_pow.mul(tau)
-  }
+    point
+  })
+  let h_query = g1_batch_to_affine(h_points)
 
   let vk : VerifyingKey = { alpha_g1, beta_g2, gamma_g2, delta_g2, ic, }
   let pk : ProvingKey = {
@@ -336,8 +368,8 @@ fn prove_with_blinding(
   blind_r : Fr,
   blind_s : Fr,
 ) -> Proof raise ZkError {
-  r1cs.check_witness(witness)
-  let (n, _) = qap_domain_size(r1cs.constraints.length())
+  let (a_poly, b_poly, c_poly, log_n) = qap_evaluations(r1cs, witness)
+  let n = a_poly.length()
   if pk.vk.ic.length() != r1cs.num_public + 1 ||
     pk.a_query.length() != r1cs.num_wires ||
     pk.b_g1_query.length() != r1cs.num_wires ||
@@ -349,46 +381,35 @@ fn prove_with_blinding(
     )
   }
 
-  let h_coeffs = compute_qap_h_satisfied(r1cs, witness)
+  let h_coeffs = qap_quotient(a_poly, b_poly, c_poly, log_n)
+  let raw_h = h_coeffs.map(h => h.to_u256())
+  let raw_witness = witness.map(w => w.to_u256())
+  let raw_r = blind_r.to_u256()
+  let raw_s = blind_s.to_u256()
 
   // A = alpha_g1 + sum_j w_j * a_query[j] + r * delta_g1
-  let a_msm = g1_msm(pk.a_query, witness)
-  let a_proj = pk.vk.alpha_g1
-    .to_projective()
-    .add(a_msm)
-    .add(pk.delta_g1.scalar_mul(blind_r))
+  let a_proj = g1_msm_raw(pk.a_query, raw_witness[:])
+    .add_mixed(pk.vk.alpha_g1)
+    .add(pk.delta_g1.to_projective().scalar_mul_u256(raw_r))
   let a_aff = a_proj.to_affine()
 
   // B_g2 = beta_g2 + sum_j w_j * b_g2_query[j] + s * delta_g2
-  let b2_msm = g2_msm(pk.b_g2_query, witness)
-  let b2_proj = pk.vk.beta_g2
-    .to_projective()
-    .add(b2_msm)
-    .add(pk.vk.delta_g2.scalar_mul(blind_s))
-  let b_aff = b2_proj.to_affine()
+  let b_aff = g2_msm_raw(pk.b_g2_query, raw_witness[:])
+    .add_mixed(pk.vk.beta_g2)
+    .add(pk.vk.delta_g2.to_projective().scalar_mul_u256(raw_s))
+    .to_affine()
 
-  // B_g1 = beta_g1 + sum_j w_j * b_g1_query[j] + s * delta_g1
-  let b1_msm = g1_msm(pk.b_g1_query, witness)
-  let b1_proj = pk.beta_g1
-    .to_projective()
-    .add(b1_msm)
-    .add(pk.delta_g1.scalar_mul(blind_s))
-
-  // Private witness slice for L query
-  let priv_witness : Array[Fr] = []
-  for j = r1cs.num_public + 1; j < witness.length(); j = j + 1 {
-    priv_witness.push(witness[j])
-  }
-  let l_msm = g1_msm(pk.l_query, priv_witness)
-  let h_msm = g1_msm(pk.h_query, h_coeffs)
-
-  // C = L + H + s*A + r*B_g1 - (r*s)*delta_g1
-  let c_proj = l_msm
+  // Using B_g1 before blinding cancels r*s*delta from the expression for C.
+  let b1_unblinded = g1_msm_raw(pk.b_g1_query, raw_witness[:]).add_mixed(
+    pk.beta_g1,
+  )
+  let l_msm = g1_msm_raw(pk.l_query, raw_witness[r1cs.num_public + 1:])
+  let h_msm = g1_msm_raw(pk.h_query, raw_h[:])
+  let c_aff = l_msm
     .add(h_msm)
-    .add(a_proj.scalar_mul(blind_s))
-    .add(b1_proj.scalar_mul(blind_r))
-    .sub(pk.delta_g1.scalar_mul(blind_r.mul(blind_s)))
-  let c_aff = c_proj.to_affine()
+    .add(a_proj.scalar_mul_u256(raw_s))
+    .add(b1_unblinded.scalar_mul_u256(raw_r))
+    .to_affine()
 
   { a: a_aff, b: b_aff, c: c_aff, }
 }

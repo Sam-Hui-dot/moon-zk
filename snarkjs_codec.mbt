@@ -163,13 +163,39 @@ fn get_field(
 }
 
 ///|
+fn snarkjs_decimal(j : Json, ctx : String) -> U256 raise ZkError {
+  let text = expect_string(j, ctx)
+  if text.length() == 0 || (text.length() > 1 && text[0] == '0') {
+    raise ZkError::InvalidJson("expected canonical unsigned decimal for \{ctx}")
+  }
+  for digit in text {
+    if digit < '0' || digit > '9' {
+      raise ZkError::InvalidJson(
+        "expected canonical unsigned decimal for \{ctx}",
+      )
+    }
+  }
+  U256::from_decimal(text) catch {
+    _ => raise ZkError::InvalidFieldElement("\{ctx} exceeds 256 bits")
+  }
+}
+
+///|
+fn snarkjs_fp(j : Json, ctx : String) -> Fp raise ZkError {
+  let value = snarkjs_decimal(j, ctx)
+  Fp::from_u256(value) catch {
+    _ => raise ZkError::InvalidFieldElement("\{ctx} is outside BN254 Fp")
+  }
+}
+
+///|
 fn parse_fq2_json(j : Json, ctx : String) -> Fq2 raise ZkError {
   let a = expect_array(j, ctx)
   if a.length() != 2 {
     raise ZkError::InvalidJson("expected 2 elements for Fq2 in \{ctx}")
   }
-  let c0 = Fp::from_str(expect_string(a[0], "\{ctx}[0]"))
-  let c1 = Fp::from_str(expect_string(a[1], "\{ctx}[1]"))
+  let c0 = snarkjs_fp(a[0], "\{ctx}[0]")
+  let c1 = snarkjs_fp(a[1], "\{ctx}[1]")
   Fq2::new(c0, c1)
 }
 
@@ -186,10 +212,10 @@ pub fn g1_from_snarkjs_json(
       "expected 2 or 3 coordinates for \{ctx}, got \{a.length()}",
     )
   }
-  let x = Fp::from_str(expect_string(a[0], "\{ctx}[0]"))
-  let y = Fp::from_str(expect_string(a[1], "\{ctx}[1]"))
+  let x = snarkjs_fp(a[0], "\{ctx}[0]")
+  let y = snarkjs_fp(a[1], "\{ctx}[1]")
   if a.length() == 3 {
-    let z = Fp::from_str(expect_string(a[2], "\{ctx}[2]"))
+    let z = snarkjs_fp(a[2], "\{ctx}[2]")
     if z.is_zero() {
       return G1Affine::identity()
     }
@@ -378,7 +404,12 @@ pub fn public_inputs_from_snarkjs_str(raw : String) -> Array[Fr] raise ZkError {
   let arr = expect_array(parse_json_str(raw), "public")
   let out : Array[Fr] = []
   for i = 0; i < arr.length(); i = i + 1 {
-    out.push(Fr::from_str(expect_string(arr[i], "public[\{i}]")))
+    let ctx = "public[\{i}]"
+    let value = snarkjs_decimal(arr[i], ctx)
+    let scalar = Fr::from_u256(value) catch {
+      _ => raise ZkError::InvalidFieldElement("\{ctx} is outside BN254 Fr")
+    }
+    out.push(scalar)
   }
   out
 }

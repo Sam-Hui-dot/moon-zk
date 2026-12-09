@@ -66,12 +66,18 @@ fn read_iden3_sections(
   version : UInt32,
   max_known_type : UInt32,
 ) -> Map[UInt32, BytesView] raise ZkError {
-  if data.length() < 12 || data[:4] != magic[:] {
+  if data.length() < 12 {
+    raise ZkError::InvalidInput(
+      "truncated iden3 file header: expected 12 bytes",
+    )
+  }
+  if data[:4] != magic[:] {
     raise ZkError::InvalidInput("invalid iden3 magic header")
   }
-  if read_u32_le(data, 4) != version {
+  let actual_version = read_u32_le(data, 4)
+  if actual_version != version {
     raise ZkError::InvalidInput(
-      "unsupported iden3 version (expected \{version})",
+      "unsupported iden3 version \{actual_version} (expected \{version})",
     )
   }
   let count = read_u32_le(data, 8)
@@ -80,15 +86,17 @@ fn read_iden3_sections(
   }
   let sections : Map[UInt32, BytesView] = Map([])
   let mut off = 12
-  for _ in 0..<count.reinterpret_as_int() {
+  for i in 0..<count.reinterpret_as_int() {
     if data.length() - off < 12 {
-      raise ZkError::InvalidInput("truncated iden3 section header")
+      raise ZkError::InvalidInput("truncated iden3 section header #\{i + 1}")
     }
     let kind = read_u32_le(data, off)
     let size = read_u64_le(data, off + 4)
     off += 12
     if size > (data.length() - off).to_uint64() {
-      raise ZkError::InvalidInput("iden3 section \{kind} exceeds file length")
+      raise ZkError::InvalidInput(
+        "iden3 section \{kind} exceeds file length at offset \{off}",
+      )
     }
     let end = off + size.to_int()
     if kind >= 1U && kind <= max_known_type {
@@ -181,17 +189,24 @@ pub fn decode_iden3_r1cs(
   name~ : String = "iden3_r1cs",
 ) -> R1cs raise ZkError {
   let sections = read_iden3_sections(data, b"r1cs", 1U, 5U)
-  if (
-      sections.get(4U) is Some(gates) &&
-      (gates.length() != 4 || read_u32_le(gates, 0) != 0U)
-    ) ||
-    (
-      sections.get(5U) is Some(uses) &&
-      (uses.length() != 4 || read_u32_le(uses, 0) != 0U)
-    ) {
-    raise ZkError::InvalidR1cs(
-      "custom gate sections are unsupported in Groth16",
-    )
+  for kind in [4U, 5U] {
+    if sections.get(kind) is Some(section) {
+      if section.length() < 4 {
+        raise ZkError::InvalidR1cs(
+          "custom gate section \{kind} lacks a 4-byte count",
+        )
+      }
+      if read_u32_le(section, 0) != 0U {
+        raise ZkError::InvalidR1cs(
+          "nonempty custom gate section \{kind} is unsupported in Groth16",
+        )
+      }
+      if section.length() != 4 {
+        raise ZkError::InvalidR1cs(
+          "unexpected data after empty custom gate section \{kind}",
+        )
+      }
+    }
   }
   guard sections.get(1U) is Some(header) &&
     sections.get(2U) is Some(body) &&

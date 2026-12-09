@@ -56,6 +56,7 @@ pub fn Fr::multiplicative_generator() -> Fr {
 
 ///|
 /// Element of the BN254 scalar prime field F_r, stored in Montgomery representation.
+#valtype
 #derive(Debug, Eq, Hash)
 pub struct Fr {
   v : U256
@@ -121,7 +122,7 @@ pub fn Fr::from_int(x : Int32) -> Fr {
 
 ///|
 pub fn Fr::to_u256(self : Fr) -> U256 {
-  mont_mul(self.v, U256::one(), fr_modulus, fr_inv)
+  mont_to_canonical(self.v, fr_modulus, fr_inv)
 }
 
 ///|
@@ -211,7 +212,7 @@ pub fn Fr::mul(self : Fr, other : Fr) -> Fr {
 
 ///|
 pub fn Fr::square(self : Fr) -> Fr {
-  self.mul(self)
+  { v: mont_square(self.v, fr_modulus, fr_inv), }
 }
 
 ///|
@@ -270,4 +271,32 @@ pub impl Mul for Fr with fn mul(self, other) {
 ///|
 pub impl Neg for Fr with fn neg(self) {
   self.neg()
+}
+
+///|
+/// Replace nonzero entries with their inverses using one inversion. Zero
+/// entries (including the Z coordinates of points at infinity) stay zero.
+fn[T] batch_invert(
+  values : Array[T],
+  one : T,
+  is_zero : (T) -> Bool,
+  mul : (T, T) -> T,
+  inv : (T) -> T?,
+) -> Unit {
+  let prefix = Array::make(values.length(), one)
+  let mut product = one
+  for i, value in values {
+    if !is_zero(value) {
+      prefix[i] = product
+      product = mul(product, value)
+    }
+  }
+  let mut inverse = inv(product).unwrap()
+  for i = values.length() - 1; i >= 0; i = i - 1 {
+    let value = values[i]
+    if !is_zero(value) {
+      values[i] = mul(inverse, prefix[i])
+      inverse = mul(inverse, value)
+    }
+  }
 }

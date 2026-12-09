@@ -192,3 +192,52 @@ test "ethereum eip-197 ecpairing official positive and negative vectors" {
   }
   assert_true(bad_len_rejected)
 }
+
+///|
+test "signed MSM agrees with generator multiplication across scalar limbs" {
+  let g1 = @moon-zk.G1Affine::generator()
+  let g2 = @moon-zk.G2Affine::generator()
+  let top = @moon-zk.Fr::one().neg()
+  let cross = @moon-zk.Fr::from_u256(
+    @moon-zk.U256::new(0xffffffffffffffffUL, 0xf80000000000001fUL, 0x3fUL, 0UL),
+  )
+  let scalars = Array::makei(108, i => {
+    match i % 4 {
+      0 => top
+      1 => cross
+      2 => @moon-zk.Fr::from_int(i)
+      _ => cross.neg()
+    }
+  })
+  scalars[2] = @moon-zk.Fr::zero()
+  let g1_bases = Array::makei(108, i => {
+    match i % 3 {
+      0 => @moon-zk.G1Affine::identity()
+      1 => g1
+      _ => g1.neg()
+    }
+  })
+  let g2_bases = Array::makei(108, i => {
+    match i % 3 {
+      0 => @moon-zk.G2Affine::identity()
+      1 => g2
+      _ => g2.neg()
+    }
+  })
+  let mut sum = @moon-zk.Fr::zero()
+  for i, scalar in scalars {
+    if i % 3 == 1 {
+      sum = sum.add(scalar)
+    } else if i % 3 == 2 {
+      sum = sum.sub(scalar)
+    }
+  }
+  assert_eq(
+    @moon-zk.g1_msm(g1_bases, scalars).to_affine(),
+    g1.scalar_mul(sum).to_affine(),
+  )
+  assert_eq(
+    @moon-zk.g2_msm(g2_bases, scalars).to_affine(),
+    g2.scalar_mul(sum).to_affine(),
+  )
+}

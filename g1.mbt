@@ -172,6 +172,24 @@ pub fn G1Projective::to_affine(self : G1Projective) -> G1Affine {
 }
 
 ///|
+fn g1_batch_to_affine(points : Array[G1Projective]) -> Array[G1Affine] {
+  let inverses = points.map(p => p.z)
+  batch_invert(inverses, Fp::one(), z => z.is_zero(), (a, b) => a.mul(b), z => {
+    z.inv()
+  })
+  Array::makei(points.length(), i => {
+    let inv = inverses[i]
+    if inv.is_zero() {
+      G1Affine::identity()
+    } else {
+      let z2 = inv.square()
+      let z3 = z2.mul(inv)
+      { x: points[i].x.mul(z2), y: points[i].y.mul(z3), infinity: false, }
+    }
+  })
+}
+
+///|
 /// Jacobian doubling for a = 0 curve (dbl-2009-l).
 pub fn G1Projective::double(self : G1Projective) -> G1Projective {
   if self.is_identity() || self.y.is_zero() {
@@ -191,7 +209,7 @@ pub fn G1Projective::double(self : G1Projective) -> G1Projective {
 }
 
 ///|
-/// Mixed addition: Jacobian + Affine (madd-2007-bl).
+/// Mixed Jacobian-affine addition (madd-2004-hmv).
 pub fn G1Projective::add_mixed(
   self : G1Projective,
   other : G1Affine,
@@ -214,13 +232,12 @@ pub fn G1Projective::add_mixed(
   }
   let h = u2.sub(self.x)
   let hh = h.square()
-  let i = hh.double().double()
-  let j = h.mul(i)
-  let r = s2.sub(self.y).double()
-  let v = self.x.mul(i)
-  let x3 = r.square().sub(j).sub(v.double())
-  let y3 = r.mul(v.sub(x3)).sub(self.y.mul(j).double())
-  let z3 = self.z.add(h).square().sub(z1z1).sub(hh)
+  let hhh = h.mul(hh)
+  let r = s2.sub(self.y)
+  let v = self.x.mul(hh)
+  let x3 = r.square().sub(hhh).sub(v.double())
+  let y3 = r.mul(v.sub(x3)).sub(self.y.mul(hhh))
+  let z3 = self.z.mul(h)
   { x: x3, y: y3, z: z3, }
 }
 
@@ -286,19 +303,14 @@ pub fn G1Projective::scalar_mul_u256(
     table[i] = table[i - 1].add(self)
   }
   let mut acc = G1Projective::identity()
-  let limbs : FixedArray[UInt64] = [s.l3, s.l2, s.l1, s.l0]
-  let mut started = false
-  for li = 0; li < 4; li = li + 1 {
-    let v = limbs[li]
-    for sh = 60; sh >= 0; sh = sh - 4 {
-      if started {
-        acc = acc.double().double().double().double()
-      }
-      let w = ((v >> sh) & 0xfUL).to_int()
-      if w != 0 {
-        acc = if started { acc.add(table[w]) } else { table[w] }
-        started = true
-      }
+  let top = (s.bit_length() - 1) & -4
+  for offset = top; offset >= 0; offset = offset - 4 {
+    if offset != top {
+      acc = acc.double().double().double().double()
+    }
+    let digit = s.window(offset, 4)
+    if digit != 0 {
+      acc = acc.add(table[digit])
     }
   }
   acc
@@ -325,88 +337,65 @@ pub fn g1_msm(
       "g1_msm length mismatch: \{bases.length()} bases vs \{scalars.length()} scalars",
     )
   }
-  let n = bases.length()
-  if n == 0 {
-    return G1Projective::identity()
+  let raw = scalars.map(s => s.to_u256())
+  g1_msm_raw(bases, raw[:])
+}
+
+///|
+fn g1_msm_raw(
+  bases : Array[G1Affine],
+  scalars : ArrayView[U256],
+) -> G1Projective {
+  let active : Array[(G1Affine, U256)] = []
+  let mut bits = 0
+  for i, base in bases {
+    let s = scalars[i]
+    if !base.infinity && !s.is_zero() {
+      active.push((base, s))
+      bits = bits.max(s.bit_length())
+    }
   }
-  if n < 8 {
-    let mut acc = G1Projective::identity()
-    for i = 0; i < n; i = i + 1 {
-      if !bases[i].infinity && !scalars[i].is_zero() {
-        acc = acc.add(bases[i].scalar_mul(scalars[i]))
-      }
+  let identity = G1Projective::identity()
+  if active.length() < 8 {
+    let mut acc = identity
+    for (base, s) in active {
+      acc = acc.add(base.to_projective().scalar_mul_u256(s))
     }
     return acc
   }
-  // Choose bucket window width c based on n
-  let c = if n < 32 {
-    4
-  } else if n < 256 {
-    6
-  } else if n < 2048 {
-    8
-  } else {
-    10
-  }
-  let num_buckets = (1 << c) - 1
-  let mask : UInt64 = ((1 << c) - 1).to_uint64()
-  let num_windows = (254 + c - 1) / c
 
-  let raw_scalars : Array[U256] = Array::make(n, U256::zero())
-  for i = 0; i < n; i = i + 1 {
-    raw_scalars[i] = scalars[i].to_u256()
-  }
-
-  let mut total = G1Projective::identity()
-  for w = num_windows - 1; w >= 0; w = w - 1 {
-    for _k = 0; _k < c; _k = _k + 1 {
+  let width = msm_window_width(active.length())
+  let bucket_count = 1 << (width - 1)
+  let buckets = FixedArray::make(bucket_count, identity)
+  let negatives = active.map(pair => pair.0.neg())
+  // The extra bit allows the highest signed digit to carry.
+  let top = bits / width * width
+  let mut total = identity
+  for offset = top; offset >= 0; offset = offset - width {
+    for _ in 0..<width {
       total = total.double()
     }
-    let buckets : FixedArray[G1Projective] = FixedArray::make(
-      num_buckets,
-      G1Projective::identity(),
-    )
-    let bit_offset = w * c
-    for i = 0; i < n; i = i + 1 {
-      if bases[i].infinity {
-        continue
-      }
-      let sc = raw_scalars[i]
-      if sc.is_zero() {
-        continue
-      }
-      // Extract c bits starting at bit_offset
-      let limb_idx = bit_offset / 64
-      let intra = bit_offset % 64
-      let lo_limb = match limb_idx {
-        0 => sc.l0
-        1 => sc.l1
-        2 => sc.l2
-        _ => sc.l3
-      }
-      let mut bits = lo_limb >> intra
-      if intra + c > 64 && limb_idx < 3 {
-        let hi_limb = match limb_idx + 1 {
-          1 => sc.l1
-          2 => sc.l2
-          _ => sc.l3
-        }
-        bits = bits | (hi_limb << (64 - intra))
-      }
-      let bucket_idx = (bits & mask).to_int()
-      if bucket_idx != 0 {
-        buckets[bucket_idx - 1] = buckets[bucket_idx - 1].add_mixed(bases[i])
+    let mut highest = 0
+    for i, pair in active {
+      let (base, scalar) = pair
+      let digit = scalar.signed_window(offset, width)
+      if digit > 0 {
+        buckets[digit - 1] = buckets[digit - 1].add_mixed(base)
+        highest = highest.max(digit)
+      } else if digit < 0 {
+        buckets[-digit - 1] = buckets[-digit - 1].add_mixed(negatives[i])
+        highest = highest.max(-digit)
       }
     }
-    let mut running = G1Projective::identity()
-    let mut window_sum = G1Projective::identity()
-    for b = num_buckets - 1; b >= 0; b = b - 1 {
-      if !buckets[b].is_identity() {
-        running = running.add(buckets[b])
+    let mut running = identity
+    let mut window_sum = identity
+    for b = highest - 1; b >= 0; b = b - 1 {
+      let bucket = buckets[b]
+      if !bucket.is_identity() {
+        running = running.add(bucket)
+        buckets[b] = identity
       }
-      if !running.is_identity() {
-        window_sum = window_sum.add(running)
-      }
+      window_sum = window_sum.add(running)
     }
     total = total.add(window_sum)
   }
@@ -426,4 +415,27 @@ pub impl Sub for G1Projective with fn sub(self, other) {
 ///|
 pub impl Neg for G1Projective with fn neg(self) {
   self.neg()
+}
+
+///|
+/// Signed Pippenger uses half as many buckets as unsigned windows. Size the
+/// window from active pairs so sparse queries do not pay for empty buckets.
+fn msm_window_width(n : Int32) -> Int32 {
+  if n < 24 {
+    3
+  } else if n < 64 {
+    4
+  } else if n < 160 {
+    5
+  } else if n < 384 {
+    6
+  } else if n < 896 {
+    7
+  } else if n < 2048 {
+    8
+  } else if n < 4608 {
+    9
+  } else {
+    10
+  }
 }
