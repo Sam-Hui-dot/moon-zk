@@ -114,7 +114,7 @@ fn ScalarEntropy::next_nonzero_fr(self : ScalarEntropy) -> Fr raise ZkError {
       return Fr::from_u256(u)
     }
   }
-  raise ZkError::InvalidInput("insufficient CSPRNG entropy for Groth16 scalars")
+  raise ZkError::InvalidInput("insufficient CSPRNG entropy for scalars")
 }
 
 ///|

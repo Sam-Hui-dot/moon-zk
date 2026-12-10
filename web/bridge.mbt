@@ -62,13 +62,18 @@ fn get_int_param(
 }
 
 ///|
-/// Run Groth16 setup, proving and verification for a built-in circuit in the browser.
+let browser_plonk_srs : Ref[@moon-zk.KzgSrs?] = Ref(None)
+
+///|
+/// Run local setup, proving and verification for a built-in circuit.
 pub fn prove_circuit_json(
   circuit : String,
   params_json : String,
   tamper_pi_a : Int32,
   setup_entropy : Bytes,
   proof_entropy : Bytes,
+  protocol : String,
+  srs_bytes : Bytes,
 ) -> String {
   try {
     let params = parse_params_map(params_json)
@@ -113,6 +118,20 @@ pub fn prove_circuit_json(
             get_int_param(params, "dir3", 0) != 0,
           ],
         )
+      "eddsa_poseidon" =>
+        if params.is_empty() {
+          @moon-zk.circuit_eddsa_poseidon_demo()
+        } else {
+          fn input(k : String) -> @moon-zk.Fr raise @moon-zk.ZkError {
+            get_fr_param(params, k, "")
+          }
+          let key = @moon-zk.BabyJubPoint::from_xy(input("ax"), input("ay"))
+          let r = @moon-zk.BabyJubPoint::from_xy(input("rx"), input("ry"))
+          @moon-zk.circuit_eddsa_poseidon(key, input("message"), {
+            r,
+            s: input("s"),
+          })
+        }
       "poseidon_commit" =>
         @moon-zk.circuit_poseidon_commit(
           get_fr_param(params, "preimage", "987654321"),
@@ -121,6 +140,16 @@ pub fn prove_circuit_json(
           max_bits=16,
         )
       _ => raise @moon-zk.ZkError::InvalidInput("unknown circuit: \{circuit}")
+    }
+    if protocol == "plonk" {
+      return prove_plonk_json(
+        r1cs,
+        witness,
+        tamper_pi_a != 0,
+        setup_entropy,
+        proof_entropy,
+        srs_bytes,
+      )
     }
     let (pk, vk) = @moon-zk.groth16_setup(r1cs, setup_entropy[:])
     let raw_proof = @moon-zk.groth16_prove(pk, r1cs, witness, proof_entropy[:])
@@ -132,7 +161,11 @@ pub fn prove_circuit_json(
     let pub_in = r1cs.public_inputs(witness)
     let verified = @moon-zk.groth16_verify(vk, pub_in, proof)
     let summary = @moon-zk.build_run_summary(r1cs, witness, verified)
-    let r1cs_svg = @moon-zk.render_r1cs_svg(r1cs, witness=Some(witness))
+    let r1cs_svg = if circuit == "eddsa_poseidon" {
+      @moon-zk.render_r1cs_svg(r1cs)
+    } else {
+      @moon-zk.render_r1cs_svg(r1cs, witness=Some(witness))
+    }
     let pairing_svg = @moon-zk.render_pairing_svg(
       r1cs.name,
       r1cs.constraints.length(),
@@ -163,6 +196,56 @@ pub fn prove_circuit_json(
 }
 
 ///|
+fn prove_plonk_json(
+  r1cs : @moon-zk.R1cs,
+  witness : Array[@moon-zk.Fr],
+  tamper : Bool,
+  setup_entropy : Bytes,
+  proof_entropy : Bytes,
+  srs_bytes : Bytes,
+) -> String raise @moon-zk.ZkError {
+  let circuit = @moon-zk.plonk_compile(r1cs)
+  let degree = circuit.domain_size() + 5
+  let srs = if srs_bytes.length() > 0 {
+    if srs_bytes.length() >= 4 && srs_bytes[:4] == b"ptau"[:] {
+      @moon-zk.kzg_srs_from_ptau(srs_bytes[:], degree)
+    } else {
+      @moon-zk.kzg_srs_from_bytes(srs_bytes[:])
+    }
+  } else if browser_plonk_srs.val is Some(current) &&
+    current.max_degree() >= degree {
+    current
+  } else {
+    let fresh = @moon-zk.kzg_local_setup(degree, setup_entropy[:])
+    browser_plonk_srs.val = Some(fresh)
+    fresh
+  }
+  let pk = @moon-zk.plonk_setup(srs, circuit)
+  let raw = @moon-zk.plonk_prove(srs, pk, witness, proof_entropy[:])
+  let proof = if tamper { { ..raw, wxi: raw.wxi.neg(), } } else { raw }
+  let public = r1cs.public_inputs(witness)
+  let verified = @moon-zk.plonk_verify(pk.vk, public, proof)
+  let summary = @moon-zk.build_run_summary(r1cs, witness, verified)
+  Json::object({
+    "ok": Json::boolean(true),
+    "verified": Json::boolean(verified),
+    "tampered": Json::boolean(tamper),
+    "vk": @moon-zk.plonk_vk_to_snarkjs_json(pk.vk),
+    "proof": @moon-zk.plonk_proof_to_snarkjs_json(proof),
+    "public": @moon-zk.public_inputs_to_snarkjs_json(public),
+    "summary": @moon-zk.render_report_json(summary),
+    "r1cs_svg": Json::string(@moon-zk.render_r1cs_svg(r1cs)),
+    "pairing_svg": Json::string(""),
+    "solidity": Json::string(@moon-zk.export_plonk_solidity_verifier(pk.vk)),
+    "calldata": Json::string(
+      @moon-zk.export_plonk_solidity_calldata(proof, public),
+    ),
+    "text": Json::string(@moon-zk.render_report_text(summary)),
+    "markdown": Json::string(@moon-zk.render_report_markdown(summary)),
+  }).stringify()
+}
+
+///|
 /// Verify an external snarkjs JSON bundle (verification_key.json, public.json, proof.json).
 pub fn verify_snarkjs_bundle_json(
   vk_json : String,
@@ -170,6 +253,19 @@ pub fn verify_snarkjs_bundle_json(
   proof_json : String,
 ) -> String {
   try {
+    if @json.parse(vk_json, reject_duplicate_keys=true) is Object(key) &&
+      key.get("protocol") is Some(String("plonk")) {
+      let vk = @moon-zk.plonk_vk_from_snarkjs_str(vk_json)
+      let public = @moon-zk.public_inputs_from_snarkjs_str(public_json)
+      let proof = @moon-zk.plonk_proof_from_snarkjs_str(proof_json)
+      return Json::object({
+        "ok": Json::boolean(true),
+        "verified": Json::boolean(@moon-zk.plonk_verify(vk, public, proof)),
+        "num_public": Json::number(public.length().to_double()),
+        "protocol": Json::string("PLONK"),
+        "pairing_svg": Json::string(""),
+      }).stringify()
+    }
     let vk = @moon-zk.vk_from_snarkjs_str(vk_json)
     let pub_in = @moon-zk.public_inputs_from_snarkjs_str(public_json)
     let proof = @moon-zk.proof_from_snarkjs_str(proof_json)
@@ -196,7 +292,7 @@ pub fn verify_snarkjs_bundle_json(
 
 ///|
 extern "js" fn register_browser_api(
-  prove_fn : (String, String, Int32, Bytes, Bytes) -> String,
+  prove_fn : (String, String, Int32, Bytes, Bytes, String, Bytes) -> String,
   verify_fn : (String, String, String) -> String,
 ) -> Unit =
   #|(proveFn, verifyFn) => {
@@ -211,7 +307,7 @@ extern "js" fn register_browser_api(
   #|      try {
   #|        crypto.getRandomValues(setupEntropy);
   #|        crypto.getRandomValues(proofEntropy);
-  #|        return JSON.parse(proveFn(circuit, JSON.stringify(params || {}), opts.tamper ? 1 : 0, setupEntropy, proofEntropy));
+  #|        return JSON.parse(proveFn(circuit, JSON.stringify(params || {}), opts.tamper ? 1 : 0, setupEntropy, proofEntropy, opts.protocol || 'groth16', opts.srs || new Uint8Array(0)));
   #|      } catch (err) {
   #|        return { ok: false, error: String(err) };
   #|      } finally {

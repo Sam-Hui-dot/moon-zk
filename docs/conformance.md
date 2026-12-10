@@ -10,6 +10,39 @@
 | **BN254 Poseidon Sponge & Merkle Gadgets** | Grain-LFSR `t=3, R_F=8, R_P=57, alpha=5`, Cauchy MDS, `CircuitBuilder::poseidon2`, arbitrary-depth `circuit_merkle_poseidon` | `v020_test.mbt` + CLI `prove poseidon_merkle` |
 | **EVM Solidity Verifier Export** | `export_solidity_verifier` (`Solidity ^0.8.20` using `0x06`/`0x07`/`0x08`) & `export_solidity_calldata` (EIP-197 `G2 [c1, c0]` order) | `v020_test.mbt` and `demo/verify_zk.py` (8 local deployments) |
 
+## Sprint Z4 universal PLONK, KZG and Baby Jubjub
+
+- **SRS.** The snarkjs 0.7.4 `.ptau` reader consumes monomial G1 section 2 and G2 section 3 in little-endian Montgomery form. Prepared Lagrange sections and Phase-2 contributions are unnecessary for MoonBit PLONK. The reusable MZKS v1 file starts with `MZKS`, little-endian u32 version and G1 count, followed by one 128-byte EIP-197 G2 point and 64 bytes per EIP-196 G1 point. Structural decoding, monomial recurrence and ceremony transcript verification are separate checks.
+- **Protocol.** The five rounds use the locally installed snarkjs 0.7.4 transcript and proof shape. The Keccak-256 inputs are uncompressed big-endian G1 coordinates and big-endian Fr words. The permutation and boundary terms share a quotient that is split at `n` and `2n`. The prover uses blinded wire, grand-product and quotient polynomials, a same-point batched opening at `xi` and a second opening at `omega * xi`. The verifier folds both openings into one pairing product.
+- **Interoperation.** Circuit preprocessing can produce different gate orderings and permutation cosets from snarkjs for the same R1CS. Each proof is portable with its matching VK. The proof and VK JSON codecs, standard `.ptau` import, and Solidity verifier export are supported. Binary PLONK `.zkey` proving and export are outside the supported formats. Native tests also exercise a zero-public-input circuit.
+- **Signature semantics.** Baby Jubjub uses ERC-2494 Base8 and complete twisted Edwards addition over Fr. The EdDSA circuit proves canonical Schnorr-style signatures with the library's domain-separated Poseidon transcript. It uses a cofactor preimage to constrain the public key to the prime subgroup. See the README for the challenge transcript and input positions. [ERC-2494](https://eips.ethereum.org/EIPS/eip-2494)
+- **Measurement scope.** Gas is EVM execution gas, excluding transaction and calldata fees, in EthereumJS VM 8.1.1 with solc 0.8.30, Shanghai and optimizer runs 200. Proof bytes count ABI point and scalar words, excluding public signals and JSON. Timed PLONK setup includes R1CS-to-gate compilation and commitments. Timings exclude the universal ceremony, import, input construction, entropy acquisition and file I/O.
+
+The suite used a power-15 BN254 accumulator with two locally generated contributions. snarkjs verified the accumulator, then moon-zk imported its monomial prefix through degree 32,773 and checked the recurrence. All eight preset VKs have the same G2 tau point. A second cubic proof used fresh masks under the same VK.
+
+| Circuit | R1CS constraints | PLONK gates | Domain | Native / snarkjs / EVM | CREATE gas | Verify gas |
+| --- | ---: | ---: | ---: | :---: | ---: | ---: |
+| `cubic` | 3 | 4 | 8 | PASS / PASS / PASS | 1,233,679 | 284,849 |
+| `factor` | 3 | 4 | 8 | PASS / PASS / PASS | 1,233,479 | 284,849 |
+| `mimc7` | 42 | 53 | 64 | PASS / PASS / PASS | 1,233,679 | 285,179 |
+| `merkle_mimc` | 89 | 116 | 128 | PASS / PASS / PASS | 1,233,679 | 285,289 |
+| `range8` | 51 | 68 | 128 | PASS / PASS / PASS | 1,233,679 | 285,289 |
+| `poseidon_merkle` | 989 | 8,702 | 16,384 | PASS / PASS / PASS | 1,233,679 | 286,059 |
+| `poseidon_commit` | 507 | 4,371 | 8,192 | PASS / PASS / PASS | 1,233,279 | 288,746 |
+| `eddsa_poseidon` | 7,602 | 20,593 | 32,768 | PASS / PASS / PASS | 1,233,679 | 291,763 |
+
+Native verification rejected changed public signals and opening commitments. The local EVM also rejected mutations of each proof point and scalar, noncanonical coordinates and scalars, and changes to every public signal. An external 132-constraint range circuit passed from its original `.r1cs` and `.wtns`, with 291,101 execution gas.
+
+In the opposite direction, moon-zk verified official snarkjs PLONK proofs from the 96-step multiplication chain and the 132-constraint range circuit with zero right-hand sides in its constant-factor rows. The unmodified range fixture reproduced `Polynomial is not divisible` in snarkjs 0.7.4. Its PLONK compiler's constant-factor branch combines the output linear combination with a positive sign. Rewriting each affected `A × 1 = C` row as `(A − C) × 1 = 0` preserved the witness and let the official prover complete.
+
+For `eddsa_poseidon`, both proofs bound the same three public signals. Groth16 used 337,572 CREATE gas and 209,303 verify gas. The EdDSA constraint tests rejected a changed message, a changed or noncanonical scalar, and a torsion-shifted key.
+
+Raw interoperability results are written to `demo/out/plonk-oracle.json` and `demo/out/zk-oracle-summary.md`.
+
+On 2026-12-10, `moon check --deny-warn` and `moon test --deny-warn` passed on Wasm, Wasm GC, JS and native, with 53 tests on each backend. The Python arithmetic oracle matched 112,992 results. The JS production build and Node smoke test passed.
+
+Headless Edge 158.0.4370.61 exercised eight Groth16 presets, browser-local PLONK for cubic and factor with the same imported SRS, and verification of a native EdDSA PLONK bundle. The run checked 38 downloads and recorded zero console errors, warnings, page errors and external requests. The browser-local EdDSA Groth16 proof took 108.5 seconds in that run. Browser-local PLONK proving for that large preset remains outside the patrol.
+
 ## Sprint Z3 multi-party zkey interoperability
 
 `demo/verify_zk.py` uses snarkjs 0.7.4 to create a power-10 accumulator, make two contributions, prepare and verify Phase 2, and make and verify two circuit-specific contributions for each of three circuits. The prover uses the `.zkey` and `.wtns` directly. The VK comparison includes all source-group coordinates, IC points and the Fp¹² alpha/beta precomputation. The native CLI, snarkjs and the Solidity verifier accept two independently blinded proofs per key and reject changes to each public signal and each proof point.

@@ -84,6 +84,20 @@ CIRCUIT_PRESETS = [
             {"key": "value", "label": "Secret amount (0..65535)", "default": "2500"},
         ],
     },
+    {
+        "id": "eddsa_poseidon",
+        "title": "Private Baby Jubjub EdDSA Signature",
+        "tag": "Signature",
+        "description": "Prove knowledge of a valid signature under a public key and message. Leave every field blank to use the fixed sample signature.",
+        "fields": [
+            {"key": key, "label": label, "default": ""}
+            for key, label in (
+                ("ax", "Public key Ax"), ("ay", "Public key Ay"),
+                ("message", "Public message"), ("rx", "Private signature Rx"),
+                ("ry", "Private signature Ry"), ("s", "Private signature S"),
+            )
+        ],
+    },
 ]
 
 
@@ -146,7 +160,7 @@ require('./docs/presets.js');
 const Z = globalThis.MoonZk;
 for (const c of globalThis.MOON_ZK_PRESETS.circuits) {
   const params = {};
-  for (const f of c.fields) params[f.key] = f.default;
+  for (const f of c.fields) if (f.default !== '') params[f.key] = f.default;
   const requestCount = requests.length;
   const okRes = Z.proveCircuit(c.id, params, { tamper: false });
   if (!okRes.ok || !okRes.verified) throw new Error('web proveCircuit failed for ' + c.id + ': ' + okRes.error);
@@ -164,6 +178,20 @@ for (const c of globalThis.MOON_ZK_PRESETS.circuits) {
   }
   console.log('WEB_SMOKE_OK', c.id, 'constraints=' + okRes.summary.num_constraints, 'verified=true', 'tamper=false');
 }
+const plonk = Z.proveCircuit('cubic', {}, { protocol: 'plonk' });
+const reblinded = Z.proveCircuit('cubic', {}, { protocol: 'plonk' });
+const other = Z.proveCircuit('factor', {}, { protocol: 'plonk' });
+const invalid = Z.proveCircuit('cubic', {}, { protocol: 'plonk', tamper: true });
+if (!plonk.verified || !other.verified || !reblinded.verified || invalid.verified ||
+    JSON.stringify(plonk.vk.X_2) !== JSON.stringify(other.vk.X_2) ||
+    JSON.stringify(plonk.vk) !== JSON.stringify(reblinded.vk) ||
+    JSON.stringify(plonk.proof) === JSON.stringify(reblinded.proof)) {
+  throw new Error('PLONK browser SRS, blinding or tamper check failed');
+}
+if (!Z.verifySnarkjs(plonk.vk, plonk.public, plonk.proof).verified) {
+  throw new Error('PLONK browser bundle verification failed');
+}
+console.log('WEB_SMOKE_OK PLONK cubic/factor same_srs=true reblinded=true tamper=rejected');
 globalThis.window.crypto = undefined;
 if (Z.proveCircuit('cubic').ok) throw new Error('proving succeeded without Web Crypto');
 console.log('WEB_SMOKE_OK missing_web_crypto rejected=true');

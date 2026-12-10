@@ -13,7 +13,9 @@ const baseField = 21888242871839275222246405745257275088696311157297823662689037
 const negate = y => ((baseField - BigInt(y)) % baseField).toString();
 
 async function verifyContract(directory, repeatDirectory) {
-    const name = 'Groth16Verifier.sol';
+    const plonk = fs.existsSync(path.join(directory, 'PlonkVerifier.sol'));
+    const contractName = plonk ? 'PlonkVerifier' : 'Groth16Verifier';
+    const name = contractName + '.sol';
     const source = fs.readFileSync(path.join(directory, name), 'utf8');
     const args = JSON.parse(fs.readFileSync(path.join(directory, 'calldata.txt'), 'utf8'));
     const result = JSON.parse(solc.compile(JSON.stringify({
@@ -27,7 +29,7 @@ async function verifyContract(directory, repeatDirectory) {
     })));
     const errors = (result.errors || []).filter(d => d.severity === 'error');
     assert.equal(errors.length, 0, errors.map(d => d.formattedMessage).join('\n'));
-    const contract = result.contracts[name].Groth16Verifier;
+    const contract = result.contracts[name][contractName];
     const abi = new Interface(contract.abi);
     const vm = await VM.create();
     const gasLimit = 10_000_000n;
@@ -42,7 +44,15 @@ async function verifyContract(directory, repeatDirectory) {
     const nameForLog = path.basename(repeatDirectory === undefined ? directory : path.dirname(directory));
     console.log(`  [PASS] ${nameForLog}: CREATE ${code.length} bytes (${deployment.execResult.executionGasUsed} execution gas)`);
 
-    const cases = [
+    const cases = plonk ? [
+        ['valid proof', true, () => {}],
+        ...['A', 'B', 'C', 'Z', 'T1', 'T2', 'T3', 'Wxi', 'Wxiw'].map((label, i) =>
+            [label, false, a => { a[0][2 * i + 1] = negate(a[0][2 * i + 1]); }]),
+        ...['a', 'b', 'c', 's1', 's2', 'zw'].map((label, i) =>
+            ['eval_' + label, false, a => { a[0][18 + i] = ((BigInt(a[0][18 + i]) + 1n) % scalarField).toString(); }]),
+        ['noncanonical A.y', false, a => { a[0][1] = baseField.toString(); }],
+        ['noncanonical eval_a', false, a => { a[0][18] = scalarField.toString(); }],
+    ] : [
         ['valid proof', true, () => {}],
         ['pi_a', false, a => { a[0][1] = negate(a[0][1]); }],
         ['pi_b', false, a => { a[1][1] = a[1][1].map(negate); }],
@@ -53,15 +63,16 @@ async function verifyContract(directory, repeatDirectory) {
         cases.splice(1, 0, ['reblinded proof', true, () => {},
             JSON.parse(fs.readFileSync(path.join(repeatDirectory, 'calldata.txt'), 'utf8'))]);
     }
-    if (args[3].length > 0) {
-        for (let i = 0; i < args[3].length; i++) {
+    const publicIndex = plonk ? 1 : 3;
+    if (args[publicIndex].length > 0) {
+        for (let i = 0; i < args[publicIndex].length; i++) {
             cases.push([`pubSignals[${i}]`, false, a => {
-                a[3][i] = ((BigInt(a[3][i]) + 1n) % scalarField).toString();
+                a[publicIndex][i] = ((BigInt(a[publicIndex][i]) + 1n) % scalarField).toString();
             }]);
         }
-        cases.push(['noncanonical pubSignals', false, a => { a[3][0] = scalarField.toString(); }]);
+        cases.push(['noncanonical pubSignals', false, a => { a[publicIndex][0] = scalarField.toString(); }]);
     } else {
-        cases.push(['unexpected pubSignals', false, a => { a[3].push('0'); }]);
+        cases.push(['unexpected pubSignals', false, a => { a[publicIndex].push('0'); }]);
     }
     let verifyGas;
     for (const [label, expected, mutate, original = args] of cases) {
@@ -78,7 +89,7 @@ async function verifyContract(directory, repeatDirectory) {
         console.log(`  [PASS] ${label} => ${ok} (${call.execResult.executionGasUsed} execution gas)`);
     }
     console.log('EVM_RESULT ' + JSON.stringify({
-        directory, verifyGas, createGas: Number(deployment.execResult.executionGasUsed),
+        directory, protocol: plonk ? 'plonk' : 'groth16', runtimeBytes: code.length, verifyGas, createGas: Number(deployment.execResult.executionGasUsed),
     }));
 }
 

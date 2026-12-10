@@ -7,9 +7,15 @@ import {
 }
 
 // Values
+pub let babyjub_suborder : U256
+
 pub fn build_run_summary(R1cs, Array[Fr], Bool) -> ZkRunSummary
 
 pub fn circuit_cubic(Fr) -> (R1cs, Array[Fr]) raise ZkError
+
+pub fn circuit_eddsa_poseidon(BabyJubPoint, Fr, EddsaPoseidonSignature) -> (R1cs, Array[Fr]) raise ZkError
+
+pub fn circuit_eddsa_poseidon_demo() -> (R1cs, Array[Fr]) raise ZkError
 
 pub fn circuit_factor(Fr, Fr) -> (R1cs, Array[Fr]) raise ZkError
 
@@ -33,6 +39,8 @@ pub fn decode_iden3_r1cs(BytesView, name? : String) -> R1cs raise ZkError
 
 pub fn decode_iden3_wtns(BytesView) -> Array[Fr] raise ZkError
 
+pub fn eddsa_poseidon_verify(BabyJubPoint, Fr, EddsaPoseidonSignature) -> Bool
+
 pub fn eip196_ecadd(BytesView) -> Bytes raise ZkError
 
 pub fn eip196_ecmul(BytesView) -> Bytes raise ZkError
@@ -46,6 +54,10 @@ pub fn encode_iden3_r1cs(R1cs) -> Bytes
 pub fn encode_iden3_wtns(Array[Fr]) -> Bytes
 
 pub fn error_message(Error) -> String
+
+pub fn export_plonk_solidity_calldata(PlonkProof, Array[Fr]) -> String
+
+pub fn export_plonk_solidity_verifier(PlonkVerificationKey) -> String
 
 pub fn export_solidity_calldata(Proof, Array[Fr]) -> String
 
@@ -89,6 +101,26 @@ pub fn groth16_verify_batch(VerifyingKey, Array[Array[Fr]], Array[Proof]) -> Boo
 
 pub fn ifft_in_place(Array[Fr], Fr) -> Unit raise ZkError
 
+pub fn kzg_commit(KzgSrs, Array[Fr]) -> G1Affine raise ZkError
+
+pub fn kzg_local_setup(Int32, BytesView) -> KzgSrs raise ZkError
+
+pub fn kzg_open(KzgSrs, Array[Fr], Fr) -> KzgOpening raise ZkError
+
+pub fn kzg_open_batch(KzgSrs, Array[Array[Fr]], Array[Fr]) -> Array[KzgOpening] raise ZkError
+
+pub fn kzg_srs_from_bytes(BytesView) -> KzgSrs raise ZkError
+
+pub fn kzg_srs_from_ptau(BytesView, Int32) -> KzgSrs raise ZkError
+
+pub fn kzg_srs_to_bytes(KzgSrs) -> Bytes
+
+pub fn kzg_validate_srs(KzgSrs) -> Bool
+
+pub fn kzg_verify(G2Affine, G1Affine, Fr, KzgOpening) -> Bool
+
+pub fn kzg_verify_batch(G2Affine, Array[G1Affine], Array[Fr], Array[KzgOpening]) -> Bool
+
 pub fn miller_loop(Array[(G1Affine, G2Affine)]) -> Fq12
 
 pub fn mimc7_hash(Fr, Fr) -> Fr
@@ -104,6 +136,24 @@ pub fn multi_pairing_check(Array[(G1Affine, G2Affine)]) -> Bool
 pub fn next_power_of_two(Int32) -> (Int32, Int32)
 
 pub fn pairing(G1Affine, G2Affine) -> Fq12
+
+pub fn plonk_compile(R1cs) -> PlonkCircuit raise ZkError
+
+pub fn plonk_proof_from_snarkjs_str(String) -> PlonkProof raise ZkError
+
+pub fn plonk_proof_to_snarkjs_json(PlonkProof) -> @json.Json
+
+pub fn plonk_prove(KzgSrs, PlonkProvingKey, Array[Fr], BytesView) -> PlonkProof raise ZkError
+
+pub fn plonk_setup(KzgSrs, PlonkCircuit) -> PlonkProvingKey raise ZkError
+
+pub fn plonk_verify(PlonkVerificationKey, Array[Fr], PlonkProof) -> Bool
+
+pub fn plonk_vk_from_snarkjs_str(String) -> PlonkVerificationKey raise ZkError
+
+pub fn plonk_vk_to_snarkjs_json(PlonkVerificationKey) -> @json.Json
+
+pub fn polynomial_evaluate(Array[Fr], Fr) -> Fr
 
 pub fn poseidon2(Fr, Fr) -> Fr
 
@@ -165,6 +215,25 @@ pub fn ZkError::not_equal(Self, Self) -> Bool
 pub fn ZkError::to_repr(Self) -> @debug.Repr
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub struct BabyJubPoint {
+  x : Fr
+  y : Fr
+}
+pub fn BabyJubPoint::add(Self, Self) -> Self
+pub fn BabyJubPoint::base8() -> Self
+pub fn BabyJubPoint::double(Self) -> Self
+pub fn BabyJubPoint::from_xy(Fr, Fr) -> Self raise ZkError
+pub fn BabyJubPoint::identity() -> Self
+pub fn BabyJubPoint::is_in_subgroup(Self) -> Bool
+pub fn BabyJubPoint::is_on_curve(Self) -> Bool
+pub fn BabyJubPoint::scalar_mul(Self, U256) -> Self
+
+pub(all) struct BabyJubWires {
+  x : Wire
+  y : Wire
+}
+
 pub struct CircuitBuilder {
   name : String
   pub_wires : Array[(String, Fr)]
@@ -183,6 +252,10 @@ pub fn CircuitBuilder::enforce(Self, Array[(Wire, Fr)], Array[(Wire, Fr)], Array
 pub fn CircuitBuilder::finalize(Self) -> (R1cs, Array[Fr]) raise ZkError
 pub fn CircuitBuilder::is_equal(Self, Wire, Wire, String) -> Wire
 pub fn CircuitBuilder::is_zero(Self, Wire, String) -> Wire
+pub fn CircuitBuilder::jubjub_add(Self, BabyJubWires, BabyJubWires, String) -> BabyJubWires raise ZkError
+pub fn CircuitBuilder::jubjub_assert_on_curve(Self, BabyJubWires, String) -> Unit
+pub fn CircuitBuilder::jubjub_double(Self, BabyJubWires, String) -> BabyJubWires raise ZkError
+pub fn CircuitBuilder::jubjub_mul_base8(Self, Array[Wire], String) -> BabyJubWires raise ZkError
 pub fn CircuitBuilder::less_than(Self, Wire, Wire, Int32, String) -> Wire raise ZkError
 pub fn CircuitBuilder::mul(Self, Wire, Wire, String) -> Wire
 pub fn CircuitBuilder::mux(Self, Wire, Wire, Wire, String) -> Wire
@@ -203,6 +276,11 @@ pub struct Constraint {
 pub fn Constraint::equal(Self, Self) -> Bool
 pub fn Constraint::not_equal(Self, Self) -> Bool
 pub fn Constraint::to_repr(Self) -> @debug.Repr
+
+pub(all) struct EddsaPoseidonSignature {
+  r : BabyJubPoint
+  s : Fr
+}
 
 #derive(Eq, Hash, @debug.Debug)
 pub struct Fp {
@@ -484,6 +562,19 @@ pub impl Neg for G2Projective
 pub impl Sub for G2Projective
 
 #derive(Eq, @debug.Debug)
+pub(all) struct KzgOpening {
+  value : Fr
+  proof : G1Affine
+}
+
+pub struct KzgSrs {
+  // private fields
+}
+pub fn KzgSrs::from_points(Array[G1Affine], G2Affine) -> Self raise ZkError
+pub fn KzgSrs::max_degree(Self) -> Int32
+pub fn KzgSrs::verifier_point(Self) -> G2Affine
+
+#derive(Eq, @debug.Debug)
 pub struct LinearCombination {
   terms : Array[(Int32, Fr)]
 }
@@ -498,6 +589,45 @@ pub fn LinearCombination::scale(Self, Fr) -> Self
 pub fn LinearCombination::sub_lc(Self, Self) -> Self
 pub fn LinearCombination::to_repr(Self) -> @debug.Repr
 pub fn LinearCombination::zero() -> Self
+
+pub struct PlonkCircuit {
+  // private fields
+}
+pub fn PlonkCircuit::domain_size(Self) -> Int32
+pub fn PlonkCircuit::gate_count(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PlonkProof {
+  a : G1Affine
+  b : G1Affine
+  c : G1Affine
+  z : G1Affine
+  t1 : G1Affine
+  t2 : G1Affine
+  t3 : G1Affine
+  wxi : G1Affine
+  wxiw : G1Affine
+  eval_a : Fr
+  eval_b : Fr
+  eval_c : Fr
+  eval_s1 : Fr
+  eval_s2 : Fr
+  eval_zw : Fr
+}
+
+pub struct PlonkProvingKey {
+  vk : PlonkVerificationKey
+  // private fields
+}
+
+pub struct PlonkVerificationKey {
+  power : Int32
+  num_public : Int32
+  k1 : Fr
+  k2 : Fr
+  tau_g2 : G2Affine
+  // private fields
+}
 
 #derive(Eq, @debug.Debug)
 pub struct Proof {

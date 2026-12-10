@@ -1,6 +1,6 @@
 # moon-zk
 
-Pure-MoonBit **BN254 (alt_bn128)** Optimal Ate bilinear pairing, R1CS / QAP / Radix-2 Coset FFT, and **Groth16 zk-SNARK** prover & verifier with zero external dependencies in the root library, full bidirectional **`snarkjs`** JSON interoperability, **Ethereum EIP-196 / EIP-197** precompile compatibility, native SVG visualization, and a zero-upload browser studio.
+Pure-MoonBit **BN254 (alt_bn128)** Optimal Ate bilinear pairing, R1CS / QAP / Radix-2 Coset FFT, and **Groth16 and universal PLONK/KZG** provers and verifiers with a dependency-free root library, bidirectional **`snarkjs`** proof and verification-key JSON interoperability, **Ethereum EIP-196 / EIP-197** precompile compatibility, native SVG visualization, and a zero-upload browser studio.
 
 - **Live Browser Studio**: https://sam-hui-dot.github.io/moon-zk/
 - **Package version**: `Sam-Hui-dot/moon-zk@0.2.3`
@@ -14,6 +14,8 @@ Pure-MoonBit **BN254 (alt_bn128)** Optimal Ate bilinear pairing, R1CS / QAP / Ra
 | Tower Extensions | `fq2.mbt`, `fq6.mbt`, `fq12.mbt` | $\mathbb{F}_{p^2} \to \mathbb{F}_{p^6} \to \mathbb{F}_{p^{12}}$ Karatsuba arithmetic, sparse `mul_by_034`, Granger-Scott `cyclotomic_square`, Frobenius maps |
 | BN254 Groups & Pairing | `g1.mbt`, `g2.mbt`, `pairing.mbt` | Jacobian projective arithmetic, Pippenger MSM (`g1_msm`, `g2_msm`), strict $G_2$ prime-order subgroup check, Optimal Ate pairing with shared final exponentiation, EIP-196/197 wire codecs |
 | R1CS / QAP / Groth16 | `r1cs.mbt`, `circuit_builder.mbt`, `poseidon.mbt`, `fft.mbt`, `groth16.mbt` | Composable `CircuitBuilder` DSL (`is_zero`, `is_equal`, `mux`, `num2bits`, `less_than`), BN254 Poseidon sponge & arbitrary-depth Merkle circuits (~980+ constraints), $O(n \log n)$ Coset FFT quotient $H(X)$, full Groth16 `setup` / `prove` / `verify` / randomized `groth16_verify_batch` |
+| Universal KZG / PLONK | `kzg.mbt`, `plonk.mbt`, `plonk_circuit.mbt`, `keccak.mbt` | Monomial Powers of Tau import, KZG openings, Fiat–Shamir batched verification, three-wire PLONK gates and five-round proving |
+| Baby Jubjub / EdDSA | `jubjub.mbt`, `eddsa.mbt` | ERC-2494 group arithmetic and circuit gadgets, a private-signature Poseidon verification circuit for both proof systems |
 | Interop & Visualization | `snarkjs_codec.mbt`, `iden3_codec.mbt`, `zkey_codec.mbt`, `solidity.mbt`, `viz.mbt`, `report.mbt` | Standard `snarkjs` JSON, binary `.r1cs` v1 and `.wtns` v2, direct proving from Groth16 `.zkey` v1, Solidity verifier and calldata export, R1CS and pairing SVGs |
 
 ## Library
@@ -40,10 +42,80 @@ fn main raise {
 
 Applications can persist the versioned proving-key JSON and the snarkjs verification-key JSON separately. The library uses rejection sampling to draw nonzero BN254 scalars and raises an error if the supplied bytes run out. The functions ending in `_deterministic_for_test` take explicit public test seeds for reproducible test vectors.
 
-## Setup trust and randomness
+## Universal PLONK and KZG
+
+PLONK reuses one authenticated BN254 Powers of Tau across circuits. Preprocessing compiles an R1CS into three-wire arithmetic gates, constructs the copy permutation and commits to the selectors. It is deterministic and has no circuit-specific secret. A domain of size `n` requires G1 powers through degree `n + 5`. The verifier pins the circuit-specific VK and checks the public signals against the application's policy.
+
+```moonbit
+fn prove_with_tau(
+  ptau : BytesView,
+  entropy : BytesView,
+) -> Bool raise {
+  let (r1cs, witness) = @zk.circuit_cubic(@zk.Fr::from_int(3))
+  let circuit = @zk.plonk_compile(r1cs)
+  let srs = @zk.kzg_srs_from_ptau(ptau, circuit.domain_size() + 5)
+  let pk = @zk.plonk_setup(srs, circuit)
+  let proof = @zk.plonk_prove(srs, pk, witness, entropy)
+  @zk.plonk_verify(pk.vk, r1cs.public_inputs(witness), proof)
+}
+```
+
+KZG accepts polynomials as ascending monomial coefficients. Use `kzg_commit`, `kzg_open` and `kzg_verify` for a single opening. The batch API permits different points and returns one G1 proof per query. The verifier binds each commitment, point, value and proof into a Keccak-256 challenge and checks the randomized aggregate with two pairings. `kzg_validate_srs` checks the monomial recurrence. Authenticate the ceremony transcript and its digest separately. `kzg_srs_to_bytes` and `kzg_srs_from_bytes` round-trip the standalone MZKS v1 format.
+
+```bash
+# Authenticate the ceremony artifact before using it.
+snarkjs powersoftau verify ceremony.ptau
+moon build --target native --release --deny-warn cmd/main
+CLI=./_build/native/release/build/cmd/main/main  # main.exe on Windows
+
+"$CLI" kzg-import ceremony.ptau --degree 32773 --out universal.mzks
+"$CLI" plonk-setup cubic --srs universal.mzks --out-dir cubic-key
+"$CLI" plonk-prove cubic --srs universal.mzks --x 3 --out-dir cubic-proof
+"$CLI" plonk-prove factor --srs universal.mzks --a 17 --b 23 --out-dir factor-proof
+"$CLI" plonk-verify cubic-key/verification_key.json cubic-proof/public.json cubic-proof/proof.json
+snarkjs plonk verify cubic-key/verification_key.json cubic-proof/public.json cubic-proof/proof.json
+```
+
+`--srs` accepts a standard `.ptau` directly or an MZKS file. Use a new output directory. `plonk-setup` exports the VK and Solidity contract. `plonk-prove` exports those two files plus `proof.json`, `public.json` and `calldata.txt`. Its output contains only public material. To use an external circuit, pass the `.r1cs` path as the circuit argument and give `plonk-prove` a separate `--witness private.wtns` input. Proof JSON and VK JSON can also be imported from snarkjs 0.7.4. The proving API uses the MoonBit gate table and monomial SRS. Binary PLONK `.zkey` import and export are outside the supported formats.
+
+The Studio can prove the same presets with Groth16 or PLONK and verify either proof format in the external verifier tab. A selected `.ptau` or MZKS file stays in the tab. The browser can also create and cache a single-party PLONK demonstration SRS. A Web Worker keeps the interface responsive during proving. Supply fresh proof entropy and authenticate the SRS and VK in deployed applications. The implementation has no independent security audit or constant-time guarantee.
+
+## Baby Jubjub EdDSA-Poseidon
+
+`BabyJubPoint` implements the ERC-2494 affine group law and Base8. `CircuitBuilder` provides point addition, doubling, curve membership and fixed-base multiplication constraints. `eddsa_poseidon` proves knowledge of private `(Rx, Ry, S)` for public `[Ax, Ay, message]`. Its constraints bind the key to the prime subgroup, enforce canonical scalars and reject identity points. The signature relation is `[S]Base8 = R + [H]A`. Challenge `H` starts at the big-endian field word `moon-zk/eddsa/v1` and folds `Rx, Ry, Ax, Ay, message` into the state using the library's two-input Poseidon. Use this transcript when preparing signatures. Circomlib's EdDSA-Poseidon signature encoding and transcript are outside the supported format. [ERC-2494](https://eips.ethereum.org/EIPS/eip-2494)
+
+```bash
+"$CLI" prove eddsa_poseidon --local-setup --out-dir eddsa-groth16
+"$CLI" plonk-prove eddsa_poseidon --srs universal.mzks --out-dir eddsa-plonk
+```
+
+These commands use the fixed sample signature. To supply a signature, give `--inputs FILE` containing decimal strings for `ax`, `ay`, `message`, `rx`, `ry` and `s`. Keep signature inputs private and pin the public key and application message policy at verification.
+
+## Same-machine Groth16 and PLONK measurements
+
+Windows 11, Intel Core Ultra 9 275HX and MoonBit native release. Each time is the median of three runs after warm-up. The protocols ran in alternating order on the same R1CS and witness while other verification jobs were active. Groth16 setup measures local key generation. PLONK setup measures circuit compilation and commitments using the shared SRS. The universal ceremony, SRS import, circuit and witness construction, and file I/O are outside the timings.
+
+Columns show Groth16 / PLONK. The ABI proof is 256 / 768 bytes, excluding public signals. EVM measurements use solc 0.8.30 and EthereumJS VM 8.1.1 with Shanghai and optimizer runs 200.
+
+| Circuit | PLONK domain | Setup ms | Prove ms | Verify ms | CREATE gas | Verify gas |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `cubic` | 8 | 47.309 / 38.441 | 14.309 / 70.075 | 16.970 / 18.479 | 262,904 / 1,233,479 | 196,283 / 284,849 |
+| `factor` | 8 | 34.773 / 23.517 | 13.339 / 47.364 | 16.600 / 18.182 | 263,104 / 1,233,679 | 196,283 / 284,849 |
+| `mimc7` | 64 | 90.774 / 77.959 | 54.013 / 98.827 | 18.691 / 14.539 | 262,904 / 1,233,679 | 196,283 / 285,179 |
+| `merkle_mimc` | 128 | 88.352 / 139.321 | 75.392 / 166.783 | 18.564 / 16.579 | 263,104 / 1,233,679 | 196,283 / 285,289 |
+| `range8` | 128 | 107.948 / 110.638 | 47.887 / 139.150 | 17.088 / 15.546 | 262,698 / 1,233,679 | 196,283 / 285,289 |
+| `poseidon_merkle` | 16,384 | 608.726 / 10,316.678 | 453.095 / 10,626.749 | 13.661 / 18.895 | 263,104 / 1,233,679 | 196,283 / 286,059 |
+| `poseidon_commit` | 8,192 | 271.115 / 3,850.919 | 242.207 / 4,566.350 | 14.694 / 14.576 | 298,935 / 1,233,079 | 202,835 / 288,746 |
+| `eddsa_poseidon` | 32,768 | 2,577.592 / 11,181.099 | 2,188.610 / 16,699.211 | 13.290 / 11.363 | 337,572 / 1,233,879 | 209,303 / 291,763 |
+
+KZG at degree 2,048 took **232.751 ms** to commit, **229.423 ms** to open and **14.621 ms** to verify. The native benchmark uses dense coefficients. Four-backend unit tests also cover distinct-point batching and rejection of altered evaluations, openings and commitments.
+
+Run `python -u demo/benchmark.py` to regenerate measurements and raw samples in `demo/out/benchmark.json`. See the [conformance results](docs/conformance.md#sprint-z4-universal-plonk-kzg-and-baby-jubjub) for the shared-SRS domains, Solidity deployments and bidirectional snarkjs checks.
+
+## Groth16 setup trust and randomness
 
 - Setup is circuit-specific. It consumes independent secret bytes for the trapdoor scalars. The CLI draws them from the OS through `@env.rand` (native) or the WASI host (Wasm) and persists only group parameters. Anyone who learns the setup trapdoor can forge proofs. A verifier independently authenticates the matching verification key, and a prover obtains the matching proving key.
-- Each proof consumes fresh independent blinding randomness. The CLI draws it from the same platform source in a separate call. The browser Studio calls `window.crypto.getRandomValues` separately for setup and proof and fails if Web Crypto is unavailable.
+- Each proof consumes fresh independent blinding randomness. The CLI draws it from the same platform source in a separate call. The browser Studio's prover worker calls Web Crypto `getRandomValues` separately for setup and proof and fails if Web Crypto is unavailable.
 - The Studio and CLI `--local-setup` are single-party demonstrations. They create a key under the prover's control. The Studio's R1CS diagram exposes witness-derived values locally, so use sample inputs there. A separate single-party setup assumes trust in the operator and system, including disposal of setup secrets. The local implementation has no guaranteed erasure of setup secrets or side-channel hardening for production secrets.
 - A deployment with mutually distrustful participants needs a verified multi-party setup, including the circuit-specific phase, and a way to distribute the authenticated verification key and root. With a correctly verified ceremony, security relies on at least one honest contributor destroying their secret in each phase. moon-zk accepts the resulting BN254 Groth16 `.zkey`. Ceremony execution and transcript authentication happen separately. [snarkjs ceremony documentation](https://github.com/iden3/snarkjs#15-set-up).
 
@@ -185,7 +257,7 @@ node demo/studio_browser.js
 
 The Sprint Z2 arithmetic run covers 112,992 operation vectors, including full-width limb products, raw Montgomery encodings and reductions, all three BN254 extension fields, Jacobian group operations, and signed Pippenger MSM in both groups. The [conformance record](docs/conformance.md#sprint-z2-regression-checks) lists the per-operation counts and minimized regression cases.
 
-The headless Studio test serves the generated Pages files over loopback HTTP. It runs all seven circuits with browser Web Crypto, checks all four downloads per circuit, and verifies that changing a public signal invalidates the original proof. Use `node demo/studio_browser.js chrome` to launch installed Chrome instead of Edge.
+The headless Studio test serves the Pages files over loopback HTTP. It runs all eight Groth16 presets and two PLONK presets using a browser worker, inspects the exports and rejects changed public inputs. You can pass an authenticated SRS and a matching native EdDSA PLONK proof directory as additional arguments, for example `node demo/studio_browser.js msedge ceremony.ptau eddsa-plonk`. Use `chrome` in place of `msedge` to launch installed Chrome.
 
 ## Native performance
 

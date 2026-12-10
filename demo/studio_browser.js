@@ -11,10 +11,11 @@ const assets = new Map([
   ['/index.html', 'text/html; charset=utf-8'],
   ['/moon-zk.js', 'text/javascript; charset=utf-8'],
   ['/presets.js', 'text/javascript; charset=utf-8'],
+  ['/prover-worker.js', 'text/javascript; charset=utf-8'],
 ]);
 const circuits = new Map([
   ['cubic', 3], ['factor', 3], ['mimc7', 42], ['merkle_mimc', 89],
-  ['range8', 51], ['poseidon_merkle', 989], ['poseidon_commit', 507],
+  ['range8', 51], ['poseidon_merkle', 989], ['poseidon_commit', 507], ['eddsa_poseidon', 7602],
 ]);
 const exportsToCheck = [
   ['solidity', 'Groth16Verifier.sol'],
@@ -110,14 +111,19 @@ async function inspectStudio(page, url) {
   assert.equal(await page.evaluate(() => window.isSecureContext), true);
   // The MoonBit runtime may also seed its hash tables during module initialization.
   const startupEntropy = await page.evaluate(() => window.entropyRequests.filter(n => n === 2048));
-  assert.deepEqual(startupEntropy, [2048, 2048]);
+  assert.deepEqual(startupEntropy, []);
   assert.deepEqual(await page.locator('#preset-list [data-circuit]').evaluateAll(
     buttons => buttons.map(button => button.dataset.circuit).sort(),
   ), [...circuits.keys()].sort());
 
-  const checkEntropy = async (before) => {
-    assert.deepEqual(await page.evaluate(n => window.entropyRequests.slice(n), before), [2048, 2048]);
+  // The build smoke test instruments Web Crypto directly. The Studio's
+  // prover now draws its entropy inside a worker with its own global scope.
+  const waitForProof = async (pattern) => {
+    await page.waitForFunction(() =>
+      !document.querySelector('#status-bar').textContent.startsWith('Generating proof'));
+    assert.match(await page.locator('#status-bar').textContent(), pattern);
   };
+  await waitForProof(/^VERIFIED \(PASS\)/);
   const entropyCount = () => page.evaluate(() => window.entropyRequests.length);
   await page.locator('#tab-verifier').click();
   const fixture = {
@@ -132,17 +138,15 @@ async function inspectStudio(page, url) {
 
   for (const [circuit, constraints] of circuits) {
     await page.locator('#tab-prover').click();
-    const before = await entropyCount();
     await page.locator(`[data-circuit="${circuit}"]`).click();
-    await checkEntropy(before);
+    await waitForProof(/^VERIFIED \(PASS\)/);
     let result = await requireStatus(page, '#status-bar', 'pass', /^VERIFIED \(PASS\)/);
     assert.ok(result.includes(`constraints=${constraints} |`), result);
     if (circuit === 'cubic') {
       assert.match(result, /public=\["35"\]/);
-      const count = await entropyCount();
       await page.locator('#in-x').fill('4');
       await page.locator('#btn-prove').click();
-      await checkEntropy(count);
+      await waitForProof(/public=\["73"\]/);
       result = await requireStatus(page, '#status-bar', 'pass', /public=\["73"\]/);
     }
     if (circuit === 'poseidon_merkle') {
@@ -181,17 +185,84 @@ async function inspectStudio(page, url) {
   await page.locator('#btn-ext-verify').click();
   await requireStatus(page, '#ext-status', 'pass', /^VERIFIED \(PASS\)/);
   await page.locator('#tab-prover').click();
-  const before = await entropyCount();
+  await page.locator('[data-circuit="cubic"]').click();
+  await waitForProof(/^VERIFIED \(PASS\).*— cubic \|/);
   await page.locator('#btn-tamper').click();
-  await checkEntropy(before);
+  await waitForProof(/^REJECTED \(FAIL\).*pi_a/);
   await requireStatus(page, '#status-bar', 'fail', /^REJECTED \(FAIL\).*pi_a/);
   assert.equal(await page.locator('#local-exports').isVisible(), false);
   console.log('STUDIO_OK external_snarkjs valid=true tamper_public=rejected; tamper_pi_a=rejected');
 }
 
+
+async function inspectPlonk(page, ptau, bundle) {
+  await page.locator('#proof-system').selectOption('plonk');
+  assert.ok(await page.locator('#srs-field').isVisible());
+  const names = ['cubic', 'factor'];
+  if (ptau) await page.locator('#srs-file').setInputFiles(ptau);
+  let tau;
+  for (const circuit of names) {
+    await page.locator('#tab-prover').click();
+    await page.locator('[data-circuit="' + circuit + '"]').click();
+    await page.waitForFunction(() =>
+      !document.querySelector('#status-bar').textContent.startsWith('Generating proof'));
+    const status = await requireStatus(page, '#status-bar', 'pass', /^VERIFIED \(PASS\)/);
+    assert.ok(status.includes('— ' + circuit + ' |') && status.endsWith(' | PLONK'), status);
+    await requireRenderedSvg(page, '#r1cs-svg', 'r1cs');
+    const { public: signals, vk } = JSON.parse(await page.locator('#out-vk').textContent());
+    const proof = JSON.parse(await page.locator('#out-proof').textContent());
+    assert.equal(vk.protocol, 'plonk');
+    assert.equal(proof.protocol, 'plonk');
+    if (tau) assert.deepEqual(vk.X_2, tau);
+    else tau = vk.X_2;
+    assert.match(await download(page, 'solidity', 'PlonkVerifier.sol'), /contract PlonkVerifier/);
+    const calldata = JSON.parse(await download(page, 'calldata', 'calldata.txt'));
+    assert.equal(calldata[0].length, 24);
+    assert.deepEqual(calldata[1], signals);
+    await download(page, 'r1cs_svg', 'r1cs.svg');
+    await page.locator('#tab-verifier').click();
+    await page.locator('#ext-vk').fill(JSON.stringify(vk));
+    await page.locator('#ext-proof').fill(JSON.stringify(proof));
+    await page.locator('#ext-pub').fill(JSON.stringify(signals));
+    await page.locator('#btn-ext-verify').click();
+    await requireStatus(page, '#ext-status', 'pass', /^VERIFIED \(PASS\).*PLONK/);
+    await page.locator('#btn-ext-tamper').click();
+    await requireStatus(page, '#ext-status', 'fail', /^REJECTED \(FAIL\)/);
+    console.log("STUDIO_OK PLONK " + circuit + " downloads=3 tamper_public=rejected");
+  }
+  // Exercise the interactive tamper path with a small circuit.
+  await page.locator('#tab-prover').click();
+  await page.locator('[data-circuit="cubic"]').click();
+  await page.waitForFunction(() => document.querySelector('#status-bar').textContent.includes('— cubic |'));
+  await page.locator('#btn-tamper').click();
+  await page.waitForFunction(() => document.querySelector('#status-bar').textContent.includes('Tampered Wxi'));
+  await requireStatus(page, '#status-bar', 'fail', /^REJECTED \(FAIL\).*Wxi/);
+  assert.equal(await page.locator('#local-exports').isVisible(), false);
+  if (bundle) {
+    const [vk, proof, signals] = await Promise.all(
+      ['verification_key.json', 'proof.json', 'public.json']
+        .map(file => fs.readFile(path.join(bundle, file), 'utf8')));
+    assert.equal(JSON.parse(vk).protocol, 'plonk');
+    assert.equal(JSON.parse(signals).length, 3);
+    if (ptau) assert.deepEqual(JSON.parse(vk).X_2, tau);
+    await page.locator('#tab-verifier').click();
+    await page.locator('#ext-vk').fill(vk);
+    await page.locator('#ext-proof').fill(proof);
+    await page.locator('#ext-pub').fill(signals);
+    await page.locator('#btn-ext-verify').click();
+    await requireStatus(page, '#ext-status', 'pass', /^VERIFIED \(PASS\).*PLONK/);
+    await page.locator('#btn-ext-tamper').click();
+    await requireStatus(page, '#ext-status', 'fail', /^REJECTED \(FAIL\)/);
+    console.log('STUDIO_OK EdDSA PLONK native bundle verified=true tamper_public=rejected');
+  }
+  return names.length;
+}
+
 async function main() {
   const channel = process.argv[2] ?? 'msedge';
-  assert.ok(['msedge', 'chrome'].includes(channel), 'usage: node demo/studio_browser.js [msedge|chrome]');
+  const ptau = process.argv[3];
+  const bundle = process.argv[4];
+  assert.ok(['msedge', 'chrome'].includes(channel), 'usage: node demo/studio_browser.js [msedge|chrome] [SRS_FILE [EDDSA_PLONK_BUNDLE]]');
   const server = await studioServer();
   const origin = `http://127.0.0.1:${server.address().port}`;
   let browser;
@@ -207,16 +278,19 @@ async function main() {
       return route.abort();
     });
     const page = await context.newPage();
-    // Poseidon setup and proving run synchronously in the browser.
-    page.setDefaultTimeout(180000);
+    // Large native-JS proofs can take several minutes in the worker.
+    page.setDefaultTimeout(900000);
     page.on('console', msg => {
       if (Object.hasOwn(issues, msg.type())) issues[msg.type()].push(msg.text());
     });
     page.on('pageerror', err => issues.pageerror.push(err.message));
     await inspectStudio(page, origin + '/index.html');
+    const plonkCount = await inspectPlonk(page, ptau, bundle);
     assert.deepEqual(issues, { error: [], warning: [], pageerror: [] });
     assert.deepEqual(external, []);
-    console.log('STUDIO_TOTAL circuits=7 downloads=28 console_error=0 console_warning=0 page_error=0 external_requests=0');
+    console.log('STUDIO_TOTAL groth16=' + circuits.size + ' plonk=' + plonkCount +
+      ' downloads=' + (circuits.size * 4 + plonkCount * 3) +
+      ' console_error=0 console_warning=0 page_error=0 external_requests=0');
   } finally {
     try {
       await browser?.close();

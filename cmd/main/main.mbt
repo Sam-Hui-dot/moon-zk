@@ -1,6 +1,6 @@
 ///|
 let usage : String =
-  #|Circuits: cubic|factor|mimc7|merkle_mimc|range8|poseidon_merkle|poseidon_commit
+  #|Circuits: cubic|factor|mimc7|merkle_mimc|range8|poseidon_merkle|poseidon_commit|eddsa_poseidon
   #|moon-zk setup <circuit> --out-dir NEW_DIR
   #|moon-zk setup-r1cs CIRCUIT.r1cs --out-dir NEW_DIR
   #|moon-zk prove-r1cs CIRCUIT.r1cs --proving-key FILE --witness INPUT.wtns --out-dir NEW_DIR
@@ -9,6 +9,12 @@ let usage : String =
   #|moon-zk prove <circuit> (--proving-key FILE | --local-setup) [--inputs FILE] [--out-dir NEW_DIR] [--out-witness PRIVATE_FILE]
   #|              [--x N] [--a N] [--b N] [--preimage N] [--key N] [--leaf N] [--s0 N ... --s3 N] [--dir0 0|1 ... --dir3 0|1] [--val N] [--salt N]
   #|moon-zk verify <vk.json> <public.json> <proof.json> [--expected-root ROOT]
+  #|moon-zk kzg-import CEREMONY.ptau --degree N --out FILE
+  #|moon-zk plonk-setup <circuit|FILE.r1cs> --srs FILE --out-dir NEW_DIR
+  #|moon-zk plonk-prove <circuit|FILE.r1cs> --srs FILE [--witness FILE.wtns | --inputs FILE | circuit flags] --out-dir NEW_DIR
+  #|moon-zk plonk-verify <vk.json> <public.json> <proof.json>
+  #|moon-zk bench-dual CIRCUIT --srs FILE --iters N
+  #|moon-zk bench-kzg SRS --degree N --iters N
   #|moon-zk eip197 <hex_input>
   #|moon-zk inspect <cubic|factor|mimc7|merkle_mimc|range8> [--format text|md|json|r1cs-svg|pairing-svg] [--out FILE]
   #|moon-zk bench [--iters N] [--circuit CIRCUIT|poseidon_merkle_d10]
@@ -142,6 +148,23 @@ fn build_named_circuit(
         max_bits=16,
       )
     }
+    "eddsa_poseidon" =>
+      if params.is_empty() {
+        @moon-zk.circuit_eddsa_poseidon_demo()
+      } else {
+        fn required(k : String) -> @moon-zk.Fr raise @moon-zk.ZkError {
+          guard params.get(k) is Some(v) else {
+            raise @moon-zk.ZkError::InvalidInput("missing EdDSA input \{k}")
+          }
+          @moon-zk.Fr::from_str(v)
+        }
+        let key = @moon-zk.BabyJubPoint::from_xy(required("ax"), required("ay"))
+        let r = @moon-zk.BabyJubPoint::from_xy(required("rx"), required("ry"))
+        @moon-zk.circuit_eddsa_poseidon(key, required("message"), {
+          r,
+          s: required("s"),
+        })
+      }
     "range8" => {
       let v_raw = match params.get("val") {
         Some(v) => v
@@ -399,8 +422,42 @@ fn is_input_name(key : String) -> Bool {
     | "dir2"
     | "dir3"
     | "val"
-    | "salt" => true
+    | "salt"
+    | "ax"
+    | "ay"
+    | "rx"
+    | "ry"
+    | "s"
+    | "message" => true
     _ => false
+  }
+}
+
+///|
+async fn read_named_inputs(
+  params : Map[String, String],
+  inputs_path : String?,
+) -> Unit {
+  if inputs_path is Some(path) {
+    guard params.is_empty() else {
+      raise @moon-zk.ZkError::InvalidInput(
+        "choose --inputs or individual circuit flags",
+      )
+    }
+    guard @json.parse(@fs.read_file(path).text(), reject_duplicate_keys=true)
+      is Object(inputs) else {
+      raise @moon-zk.ZkError::InvalidInput(
+        "--inputs must contain a JSON object",
+      )
+    }
+    for key, item in inputs {
+      guard is_input_name(key) && item is String(value) else {
+        raise @moon-zk.ZkError::InvalidInput(
+          "invalid circuit input \{key}: expected a decimal string",
+        )
+      }
+      params.set(key, value)
+    }
   }
 }
 
@@ -441,27 +498,7 @@ async fn cmd_prove(args : Array[String]) -> Int32 {
       "choose --proving-key FILE or --local-setup",
     )
   }
-  if inputs_path is Some(path) {
-    guard params.is_empty() else {
-      raise @moon-zk.ZkError::InvalidInput(
-        "choose --inputs or individual circuit flags",
-      )
-    }
-    guard @json.parse(@fs.read_file(path).text(), reject_duplicate_keys=true)
-      is Object(inputs) else {
-      raise @moon-zk.ZkError::InvalidInput(
-        "--inputs must contain a JSON object",
-      )
-    }
-    for key, item in inputs {
-      guard is_input_name(key) && item is String(value) else {
-        raise @moon-zk.ZkError::InvalidInput(
-          "invalid circuit input \{key}: expected a decimal string",
-        )
-      }
-      params.set(key, value)
-    }
-  }
+  read_named_inputs(params, inputs_path)
   let (r1cs, witness) = build_named_circuit(circuit, params)
   let pk = match key_path {
     Some(path) => @moon-zk.proving_key_from_str(@fs.read_file(path).text())
@@ -809,6 +846,12 @@ async fn run(args : Array[String]) -> Int32 {
     Some("verify") => cmd_verify(args)
     Some("eip197") => cmd_eip197(args)
     Some("inspect") => cmd_inspect(args)
+    Some("kzg-import") => cmd_kzg_import(args)
+    Some("plonk-setup") => cmd_plonk(args, false)
+    Some("plonk-prove") => cmd_plonk(args, true)
+    Some("plonk-verify") => cmd_plonk_verify(args)
+    Some("bench-dual") => cmd_bench_dual(args)
+    Some("bench-kzg") => cmd_bench_kzg(args)
     Some("bench") => cmd_bench(args)
     _ => raise @moon-zk.ZkError::InvalidInput(usage)
   }

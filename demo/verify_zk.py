@@ -1,11 +1,13 @@
+import hashlib
 import json
+import re
 import platform
 import shutil
 import struct
 import subprocess
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -769,6 +771,142 @@ const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 
 
 
+
+PLONK_CIRCUITS = [*CIRCUITS, ("eddsa_poseidon", [])]
+PLONK_ARTIFACTS = {"verification_key.json", "proof.json", "public.json",
+                   "PlonkVerifier.sol", "calldata.txt"}
+
+
+def prepare_plonk_ptau(cache: Path, scratch: Path) -> Path:
+    scratch.mkdir()
+    subprocess.run(["node", str(ROOT / "demo" / "prepare_plonk_ptau.cjs"),
+                    str(cache), str(scratch), "15"], cwd=ROOT, check=True, timeout=180)
+    return scratch / "shared.ptau"
+
+
+def evm_oracle(cache: Path, *directories: Path, verbose: bool = True) -> dict[Path, dict]:
+    run = subprocess.run(
+        ["node", str(ROOT / "demo" / "verify_evm.cjs"), str(cache), *(str(d) for d in directories)],
+        cwd=ROOT, capture_output=True, encoding="utf-8", timeout=180,
+    )
+    if verbose:
+        print(run.stdout, end="")
+    if run.returncode:
+        raise RuntimeError(run.stderr)
+    return {Path(row["directory"]): row for row in
+            (json.loads(line.removeprefix("EVM_RESULT ")) for line in run.stdout.splitlines()
+             if line.startswith("EVM_RESULT "))}
+
+
+def verify_plonk(cli: Path, cache: Path, scratch: Path, ceremony: list[CeremonyCircuit]) -> dict:
+    print("=== Shared PLONK Powers of Tau: MoonBit, snarkjs 0.7.4 and local EVM ===")
+    ptau = prepare_plonk_ptau(cache, scratch / "universal")
+    ptau_digest = hashlib.sha256(ptau.read_bytes()).hexdigest()
+    srs = scratch / "universal.mzks"
+    run_cli(cli, "kzg-import", str(ptau), "--degree", "32773", "--out", str(srs))
+    srs_digest = hashlib.sha256(srs.read_bytes()).hexdigest()
+    rows = []
+    outputs = []
+    tau_g2 = None
+    for name, flags in PLONK_CIRCUITS:
+        out = scratch / ("plonk_" + name)
+        # The first case exercises direct .ptau proving; later cases share the
+        # serialized prefix extracted from that exact ceremony.
+        source = ptau if name == "cubic" else srs
+        message = run_cli(cli, "plonk-prove", name, "--srs", str(source),
+                          *flags, "--out-dir", str(out))
+        assert {p.name for p in out.iterdir()} == PLONK_ARTIFACTS
+        dimensions = re.search(r"(\d+) R1CS constraints, (\d+) gates, domain (\d+)", message)
+        assert dimensions
+        constraints, gates, domain = map(int, dimensions.groups())
+        assert domain <= 32768
+        vk_path, public_path, proof_path = (out / file for file in
+                                           ("verification_key.json", "public.json", "proof.json"))
+        key = json.loads(vk_path.read_text(encoding="utf-8"))
+        if tau_g2 is None:
+            tau_g2 = key["X_2"]
+        assert key["X_2"] == tau_g2
+        verify = lambda vk, signals, proof, code=0: run_cli(
+            cli, "plonk-verify", str(vk), str(signals), str(proof), expected=code)
+        verify(vk_path, public_path, proof_path)
+        for index, item in enumerate(json.loads(public_path.read_text(encoding="utf-8"))):
+            modified = json.loads(public_path.read_text(encoding="utf-8"))
+            modified[index] = str((int(item) + 1) % FR_MODULUS)
+            tampered_public = scratch / "bad_plonk_public.json"
+            tampered_public.write_text(json.dumps(modified), encoding="utf-8")
+            verify(vk_path, tampered_public, proof_path, 1)
+        changed = json.loads(proof_path.read_text(encoding="utf-8"))
+        changed["Wxi"][1] = str((-int(changed["Wxi"][1])) % FP_MODULUS)
+        bad_proof_path = scratch / "bad_plonk_proof.json"
+        bad_proof_path.write_text(json.dumps(changed), encoding="utf-8")
+        verify(vk_path, public_path, bad_proof_path, 1)
+        rows.append({"circuit": name, "constraints": constraints, "gates": gates, "domain": domain})
+        outputs.append(out)
+
+    # Preprocessing can be run independently, pinned, and reused at the verifier.
+    setup = scratch / "plonk_setup_cubic"
+    run_cli(cli, "plonk-setup", "cubic", "--srs", str(srs), "--out-dir", str(setup))
+    assert {p.name for p in setup.iterdir()} == {"verification_key.json", "PlonkVerifier.sol"}
+    assert (setup / "verification_key.json").read_bytes() == (outputs[0] / "verification_key.json").read_bytes()
+    repeat = scratch / "plonk_cubic_reblinded"
+    run_cli(cli, "plonk-prove", "cubic", "--srs", str(srs), "--out-dir", str(repeat))
+    assert (repeat / "proof.json").read_bytes() != (outputs[0] / "proof.json").read_bytes()
+    assert (repeat / "verification_key.json").read_bytes() == (setup / "verification_key.json").read_bytes()
+    run_cli(cli, "plonk-verify", str(outputs[1] / "verification_key.json"),
+            str(outputs[0] / "public.json"), str(outputs[0] / "proof.json"), expected=1)
+    subprocess.run(["node", str(ROOT / "demo" / "verify_plonk.cjs"), str(cache),
+                    "verify", *(str(out) for out in outputs), str(repeat)],
+                   cwd=ROOT, check=True, timeout=120)
+
+    # Exercise the external R1CS/WTNS CLI with the original range fixture.
+    range_case = ceremony[1]
+    range_out = scratch / "plonk_external_range"
+    run_cli(cli, "plonk-prove", str(range_case.r1cs), "--srs", str(srs),
+            "--witness", str(range_case.witness), "--out-dir", str(range_out))
+    assert {p.name for p in range_out.iterdir()} == PLONK_ARTIFACTS
+    subprocess.run(["node", str(ROOT / "demo" / "verify_plonk.cjs"), str(cache), "verify", str(range_out)],
+                   cwd=ROOT, check=True, timeout=120)
+
+    # snarkjs 0.7.4 joins +C in its constant-factor R1CS-to-PLONK
+    # branch. Write equivalent (A-C)*1=0 rows for the reverse proving oracle.
+    fixture = range_fixture()
+    normalized = replace(fixture, name="range-2x64-zero-rhs", constraints=[
+        (a + [(wire, -coeff) for wire, coeff in c], b, []) if b == [(0, 1)] else (a, b, c)
+        for a, b, c in fixture.constraints
+    ])
+    r1cs, witness = normalized.write(scratch / normalized.name)
+    prepared = ceremony[0].r1cs.parent.parent / "prepared.ptau"
+    reverse = []
+    for name, r1cs_path, wtns_path in (
+        (ceremony[0].name, ceremony[0].r1cs, ceremony[0].witness),
+        (normalized.name, r1cs, witness),
+    ):
+        out = scratch / ("official_plonk_" + name)
+        out.mkdir()
+        subprocess.run(["node", str(ROOT / "demo" / "verify_plonk.cjs"), str(cache),
+                        "prove", str(prepared), str(r1cs_path), str(wtns_path), str(out)],
+                       cwd=ROOT, check=True, timeout=120)
+        vk, public, proof = (out / file for file in ("verification_key.json", "public.json", "proof.json"))
+        run_cli(cli, "plonk-verify", str(vk), str(public), str(proof))
+        changed = json.loads(proof.read_text(encoding="utf-8"))
+        changed["eval_zw"] = str((int(changed["eval_zw"]) + 1) % FR_MODULUS)
+        bad = out / "bad.json"
+        bad.write_text(json.dumps(changed), encoding="utf-8")
+        run_cli(cli, "plonk-verify", str(vk), str(public), str(bad), expected=1)
+        reverse.append(name)
+        print(f"  [PASS] snarkjs PLONK → MoonBit: {name}")
+
+    eddsa_groth = scratch / "groth16_eddsa_poseidon"
+    run_cli(cli, "prove", "eddsa_poseidon", "--local-setup", "--out-dir", str(eddsa_groth))
+    assert {p.name for p in eddsa_groth.iterdir()} == PUBLIC_ARTIFACTS
+    assert (eddsa_groth / "public.json").read_bytes() == (outputs[-1] / "public.json").read_bytes()
+    evm = evm_oracle(cache, outputs[0], Path("--repeat"), repeat, *outputs[1:], range_out, eddsa_groth)
+    for row, out in zip(rows, outputs, strict=True):
+        row.update({key: evm[out][key] for key in ("createGas", "verifyGas", "runtimeBytes")})
+    return {"ptau_sha256": ptau_digest, "mzks_sha256": srs_digest, "rows": rows, "reverse": reverse,
+            "eddsa_groth16": evm[eddsa_groth], "external_range": evm[range_out]}
+
+
 def main() -> None:
     DEMO_OUT.mkdir(parents=True, exist_ok=True)
     cli = ensure_native_cli()
@@ -792,6 +930,7 @@ def main() -> None:
         print(evm.stdout, end="")
         if evm.returncode:
             raise RuntimeError(evm.stderr)
+        plonk_results = verify_plonk(cli, cache, scratch, ceremony)
         evm_results = {}
         for line in evm.stdout.splitlines():
             if line.startswith("EVM_RESULT "):
@@ -864,6 +1003,24 @@ def main() -> None:
         "accepted two independently blinded proofs and rejected changes to each public signal "
         "and each of A, B and C. Gas counts EVM execution only, with solc 0.8.30 and Shanghai.",
     ]
+
+    lines += [
+        "",
+        "## 6. Shared Powers of Tau PLONK and Baby Jubjub",
+        "",
+        f"- Power 15 ptau SHA-256: {plonk_results['ptau_sha256']}",
+        f"- Degree 32,773 MZKS SHA-256: {plonk_results['mzks_sha256']}",
+        f"- Official snarkjs PLONK → native CLI: {', '.join(plonk_results['reverse'])}.",
+        "",
+        "| Circuit | R1CS constraints | PLONK gates | Domain | Native / snarkjs / EVM | CREATE gas | Verify gas |",
+        "| --- | ---: | ---: | ---: | :---: | ---: | ---: |",
+    ]
+    for row in plonk_results["rows"]:
+        lines.append(f"| {row['circuit']} | {row['constraints']} | {row['gates']} | {row['domain']} | "
+                     f"PASS / PASS / PASS | {row['createGas']} | {row['verifyGas']} |")
+    eddsa_gas = plonk_results["eddsa_groth16"]
+    lines.append(f"\nEdDSA Groth16 EVM CREATE {eddsa_gas['createGas']} gas, verify {eddsa_gas['verifyGas']} gas.")
+    (DEMO_OUT / "plonk-oracle.json").write_text(json.dumps(plonk_results, indent=2) + "\n", encoding="utf-8")
 
     summary_path = DEMO_OUT / "zk-oracle-summary.md"
     summary_path.write_text("\n".join(lines) + "\n", encoding="utf-8")

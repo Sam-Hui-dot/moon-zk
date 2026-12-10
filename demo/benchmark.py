@@ -9,7 +9,8 @@ import time
 from pathlib import Path
 
 from verify_zk import (CIRCUITS, DEMO_OUT, ROOT, SNARKJS_VERSION, ensure_native_cli,
-                       ensure_oracles, prepare_zkey_ceremony, run_cli)
+                       ensure_oracles, evm_oracle, PLONK_CIRCUITS, prepare_plonk_ptau,
+                       prepare_zkey_ceremony, run_cli)
 
 
 def median_ms(samples: list[float], expected: int) -> float:
@@ -102,8 +103,43 @@ def benchmark_zkeys(cli: Path, samples: int) -> list[dict]:
     return rows
 
 
+
+def benchmark_dual(cli: Path, samples: int) -> dict:
+    cache = ensure_oracles()
+    with tempfile.TemporaryDirectory(prefix="bench-dual-", dir=DEMO_OUT) as tmp:
+        scratch = Path(tmp)
+        ptau = prepare_plonk_ptau(cache, scratch / "universal")
+        srs = scratch / "universal.mzks"
+        run_cli(cli, "kzg-import", str(ptau), "--degree", "32773", "--out", str(srs))
+        kzg = json.loads(run_cli(cli, "bench-kzg", str(srs), "--degree", "2048", "--iters", str(samples)))
+        commit, opening, verify = (median_ms(list(column), samples) for column in zip(*kzg["samples_ms"]))
+        print(f"\nKZG degree {kzg['degree']}  commit {commit:.3f} ms  open {opening:.3f} ms  verify {verify:.3f} ms")
+        rows = []
+        print("\n| Circuit | PLONK domain | Protocol | Setup ms | Prove ms | Verify ms | ABI proof B | CREATE gas | Verify gas |")
+        print("| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |")
+        for circuit, _ in PLONK_CIRCUITS:
+            row = json.loads(run_cli(cli, "bench-dual", circuit, "--srs", str(srs),
+                                     "--iters", str(samples), timeout=480))
+            assert row["circuit"] == circuit
+            groth, plonk = (scratch / f"{circuit}-{kind}" for kind in ("groth16", "plonk"))
+            run_cli(cli, "prove", circuit, "--local-setup", "--out-dir", str(groth))
+            run_cli(cli, "plonk-prove", circuit, "--srs", str(srs), "--out-dir", str(plonk))
+            assert (groth / "public.json").read_bytes() == (plonk / "public.json").read_bytes()
+            results = evm_oracle(cache, groth, plonk, verbose=False)
+            gas = {}
+            for protocol, out in (("groth16", groth), ("plonk", plonk)):
+                gas[protocol] = {key: results[out][key] for key in ("createGas", "verifyGas", "runtimeBytes")}
+                setup, prove, verification = (median_ms(list(column), samples) for column in zip(*row[protocol]))
+                print(f"| {circuit} | {row['domain']} | {protocol} | {setup:.3f} | {prove:.3f} | "
+                      f"{verification:.3f} | {row[protocol + '_bytes']} | "
+                      f"{gas[protocol]['createGas']} | {gas[protocol]['verifyGas']} |")
+            row["evm"] = gas
+            rows.append(row)
+    return {"kzg": kzg, "circuits": rows}
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Benchmark native release Groth16 operations.")
+    parser = argparse.ArgumentParser(description="Benchmark native release Groth16, PLONK and KZG operations.")
     parser.add_argument("--iters", type=int, default=3, help="samples per measurement (default: 3)")
     parser.add_argument("--baseline", type=Path, help="compare medians to an earlier benchmark.json")
     args = parser.parse_args()
@@ -159,6 +195,7 @@ def main() -> None:
         "snarkjs": SNARKJS_VERSION,
         "circuits": benchmark_zkeys(cli, args.iters),
     }
+    current["dual_proofs"] = benchmark_dual(cli, args.iters)
     raw_path = DEMO_OUT / "benchmark.json"
     raw_path.write_text(json.dumps(current, indent=2) + "\n",
                         encoding="utf-8")
