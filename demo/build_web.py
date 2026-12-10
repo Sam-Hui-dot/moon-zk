@@ -56,6 +56,34 @@ CIRCUIT_PRESETS = [
             {"key": "salt", "label": "Secret salt", "default": "9999"},
         ],
     },
+    {
+        "id": "poseidon_merkle",
+        "title": "4-Level Poseidon Merkle Membership",
+        "tag": "Merkle",
+        "description": "Prove knowledge of a secret leaf and authentication path for a public Poseidon Merkle root.",
+        "fields": [
+            {"key": "leaf", "label": "Secret leaf", "default": "1234567"},
+            *(
+                {"key": f"sibling{i}", "label": f"Sibling level {i}", "default": str(value)}
+                for i, value in enumerate((11, 22, 33, 44))
+            ),
+            *(
+                {"key": f"dir{i}", "label": f"Direction level {i} (0 or 1)", "default": str(value)}
+                for i, value in enumerate((1, 0, 1, 0))
+            ),
+        ],
+    },
+    {
+        "id": "poseidon_commit",
+        "title": "Poseidon Commitment + 16-Bit Range",
+        "tag": "Privacy",
+        "description": "Prove knowledge of a Poseidon commitment opening and a 16-bit amount.",
+        "fields": [
+            {"key": "preimage", "label": "Secret preimage", "default": "987654321"},
+            {"key": "key", "label": "Secret key", "default": "123456789"},
+            {"key": "value", "label": "Secret amount (0..65535)", "default": "2500"},
+        ],
+    },
 ]
 
 

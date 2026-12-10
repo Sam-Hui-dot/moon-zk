@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>moon-zk — Zero-Upload BN254 Groth16 zk-SNARK Studio</title>
+  <link rel="icon" href="data:," />
   <style>
     :root {
       --bg: #070b14;
@@ -159,7 +160,7 @@
 
   <div class="container">
     <div class="tabs">
-      <button class="tab-btn active" id="tab-prover">Interactive Groth16 Prover (5 Circuits)</button>
+      <button class="tab-btn active" id="tab-prover">Interactive Groth16 Prover</button>
       <button class="tab-btn" id="tab-verifier">External snarkjs Proof Verifier</button>
     </div>
 
@@ -180,6 +181,12 @@
         <div id="status-bar" class="status-bar status-pass">Ready — click Prove &amp; Verify</div>
         <div class="svg-box" id="pairing-svg"></div>
         <div class="svg-box" id="r1cs-svg"></div>
+        <div class="actions hidden" id="local-exports">
+          <button class="btn" data-export="solidity">Download Solidity</button>
+          <button class="btn" data-export="calldata">Download calldata</button>
+          <button class="btn" data-export="r1cs_svg">Download R1CS SVG</button>
+          <button class="btn" data-export="pairing_svg">Download Pairing SVG</button>
+        </div>
         <div class="json-grid">
           <div>
             <div style="font-weight:700;font-size:0.85rem;margin-bottom:6px;">proof.json (snarkjs format)</div>
@@ -224,6 +231,26 @@
   <script>
     const presets = globalThis.MOON_ZK_PRESETS.circuits;
     let activeCircuit = presets[0];
+    let localResult;
+    const exportsBox = document.getElementById('local-exports');
+    const exports = {
+      solidity: ['Groth16Verifier.sol', 'text/plain'],
+      calldata: ['calldata.txt', 'text/plain'],
+      r1cs_svg: ['r1cs.svg', 'image/svg+xml'],
+      pairing_svg: ['pairing.svg', 'image/svg+xml'],
+    };
+    for (const button of exportsBox.querySelectorAll('button')) {
+      button.onclick = () => {
+        const key = button.dataset.export;
+        const [name, type] = exports[key];
+        const url = URL.createObjectURL(new Blob([localResult[key]], { type }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      };
+    }
 
     function renderPresets() {
       const list = document.getElementById('preset-list');
@@ -231,6 +258,7 @@
       for (const c of presets) {
         const btn = document.createElement('button');
         btn.className = 'preset-btn' + (c.id === activeCircuit.id ? ' active' : '');
+        btn.dataset.circuit = c.id;
         btn.innerHTML = `<div class="preset-title"><span>${c.title}</span><span class="badge">${c.tag}</span></div><div class="preset-desc">${c.description}</div>`;
         btn.onclick = () => { activeCircuit = c; renderPresets(); renderInputs(); runProve(false); };
         list.appendChild(btn);
@@ -258,10 +286,15 @@
       const dt = (performance.now() - t0).toFixed(1);
       const bar = document.getElementById('status-bar');
       document.getElementById('timing').textContent = `Local browser execution time: ${dt} ms (zero network upload)`;
+      localResult = res.verified ? res : undefined;
+      exportsBox.classList.toggle('hidden', !localResult);
 
       if (!res.ok) {
         bar.className = 'status-bar status-fail';
         bar.textContent = 'ERROR: ' + res.error;
+        for (const id of ['pairing-svg', 'r1cs-svg', 'out-proof', 'out-vk']) {
+          document.getElementById(id).textContent = '';
+        }
         return;
       }
       if (res.verified) {

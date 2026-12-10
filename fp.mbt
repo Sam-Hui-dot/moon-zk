@@ -92,13 +92,13 @@ pub fn Fp::from_u256(u : U256) -> Fp raise ZkError {
   if u.cmp(fp_modulus) >= 0 {
     raise ZkError::InvalidFieldElement("Fp element >= p: \{u.to_decimal()}")
   }
-  { v: mont_mul(u, fp_r2, fp_modulus, fp_inv), }
+  { v: mont_mul_reduced(u, fp_r2, fp_modulus, fp_inv), }
 }
 
 ///|
 /// Construct Fp from a UInt64.
 pub fn Fp::from_u64(x : UInt64) -> Fp {
-  { v: mont_mul(U256::from_u64(x), fp_r2, fp_modulus, fp_inv), }
+  { v: mont_mul_reduced(U256::from_u64(x), fp_r2, fp_modulus, fp_inv), }
 }
 
 ///|
@@ -107,7 +107,7 @@ pub fn Fp::from_int(x : Int32) -> Fp {
   if x >= 0 {
     Fp::from_u64(x.to_uint64())
   } else {
-    Fp::from_u64((-x).to_uint64()).neg()
+    Fp::from_u64((-x.to_int64()).reinterpret_as_uint64()).neg()
   }
 }
 
@@ -199,7 +199,7 @@ pub fn Fp::double(self : Fp) -> Fp {
 
 ///|
 pub fn Fp::mul(self : Fp, other : Fp) -> Fp {
-  { v: mont_mul(self.v, other.v, fp_modulus, fp_inv), }
+  { v: mont_mul_reduced(self.v, other.v, fp_modulus, fp_inv), }
 }
 
 ///|

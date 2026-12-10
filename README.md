@@ -132,12 +132,21 @@ git diff --check
 # Independent snarkjs and local EVM oracles
 python3 demo/verify_zk.py
 
+# Native BN254 differential checks against Python integers
+python3 -u demo/verify_arith_fuzz.py
+
 # Native performance samples and medians
 python3 demo/benchmark.py
 
-# Browser Studio build and Node smoke test
+# Browser Studio build and Node smoke test, followed by headless Edge
 python3 demo/build_web.py
+npm install --prefix demo/out/playwright --no-save --no-package-lock playwright
+node demo/studio_browser.js
 ```
+
+The Sprint Z2 arithmetic run covers 112,992 operation vectors, including full-width limb products, raw Montgomery encodings and reductions, all three BN254 extension fields, Jacobian group operations, and signed Pippenger MSM in both groups. The [conformance record](docs/conformance.md#sprint-z2-regression-checks) lists the per-operation counts and minimized regression cases.
+
+The headless Studio test serves the generated Pages files over loopback HTTP. It runs all seven circuits with browser Web Crypto, checks all four downloads per circuit, and verifies that changing a public signal invalidates the original proof. Use `node demo/studio_browser.js chrome` to launch installed Chrome instead of Edge.
 
 ## Native performance
 

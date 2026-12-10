@@ -92,7 +92,7 @@ pub fn Fr::from_u256(u : U256) -> Fr raise ZkError {
   if u.cmp(fr_modulus) >= 0 {
     raise ZkError::InvalidFieldElement("Fr element >= r: \{u.to_decimal()}")
   }
-  { v: mont_mul(u, fr_r2, fr_modulus, fr_inv), }
+  { v: mont_mul_reduced(u, fr_r2, fr_modulus, fr_inv), }
 }
 
 ///|
@@ -103,12 +103,12 @@ pub fn Fr::from_u256_mod(u : U256) -> Fr {
     let (_, sub) = cur.sub_borrow(fr_modulus)
     cur = sub
   }
-  { v: mont_mul(cur, fr_r2, fr_modulus, fr_inv), }
+  { v: mont_mul_reduced(cur, fr_r2, fr_modulus, fr_inv), }
 }
 
 ///|
 pub fn Fr::from_u64(x : UInt64) -> Fr {
-  { v: mont_mul(U256::from_u64(x), fr_r2, fr_modulus, fr_inv), }
+  { v: mont_mul_reduced(U256::from_u64(x), fr_r2, fr_modulus, fr_inv), }
 }
 
 ///|
@@ -207,7 +207,7 @@ pub fn Fr::double(self : Fr) -> Fr {
 
 ///|
 pub fn Fr::mul(self : Fr, other : Fr) -> Fr {
-  { v: mont_mul(self.v, other.v, fr_modulus, fr_inv), }
+  { v: mont_mul_reduced(self.v, other.v, fr_modulus, fr_inv), }
 }
 
 ///|

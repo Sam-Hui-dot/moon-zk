@@ -188,9 +188,15 @@ fn wide_product(a : U256, b : U256) -> WideProduct {
 }
 
 ///|
-/// Montgomery multiplication, a * b * R^-1 mod m, using R = 2^256.
-/// inv = -m^-1 mod 2^64 and m.l3 < 2^63 (true for both BN254 p and r).
+/// Montgomery multiplication of two U256 values, a * b * R^-1 mod m.
+/// R = 2^256, m is odd with m < 2^255, and inv = -m^-1 mod 2^64.
 pub fn mont_mul(a : U256, b : U256, m : U256, inv : UInt64) -> U256 {
+  reduce_full_product(wide_product(a, b), m, inv)
+}
+
+///|
+/// Field operands are canonical, so the product is already below m * R.
+fn mont_mul_reduced(a : U256, b : U256, m : U256, inv : UInt64) -> U256 {
   reduce_product(wide_product(a, b), m, inv)
 }
 
@@ -220,9 +226,10 @@ fn mont_square(a : U256, m : U256, inv : UInt64) -> U256 {
 }
 
 ///|
-/// Montgomery reduction of a 512-bit value t (8 limbs).
+/// Montgomery reduction t * R^-1 mod m of any 512-bit value (8 limbs).
+/// R = 2^256, m is odd with m < 2^255, and inv = -m^-1 mod 2^64.
 pub fn mont_reduce(t : FixedArray[UInt64], m : U256, inv : UInt64) -> U256 {
-  reduce_product(
+  reduce_full_product(
     {
       l0: t[0],
       l1: t[1],
@@ -232,6 +239,42 @@ pub fn mont_reduce(t : FixedArray[UInt64], m : U256, inv : UInt64) -> U256 {
       l5: t[5],
       l6: t[6],
       l7: t[7],
+    },
+    m,
+    inv,
+  )
+}
+
+///|
+fn reduce_full_product(t : WideProduct, m : U256, inv : UInt64) -> U256 {
+  let mut upper = U256::new(t.l4, t.l5, t.l6, t.l7)
+  if upper.cmp(m) < 0 {
+    return reduce_product(t, m, inv)
+  }
+  // Reduce the high half modulo m to put t below m * R. This preserves t mod
+  // m and lets the fast reducer use a single final subtraction.
+  let shifts = upper.bit_length() - m.bit_length()
+  let mut divisor = m
+  for _ in 0..<shifts {
+    divisor = divisor.add_carry(divisor).0
+  }
+  for _ in 0..<=shifts {
+    let (borrow, difference) = upper.sub_borrow(divisor)
+    if borrow == 0UL {
+      upper = difference
+    }
+    divisor = divisor.shr1()
+  }
+  reduce_product(
+    {
+      l0: t.l0,
+      l1: t.l1,
+      l2: t.l2,
+      l3: t.l3,
+      l4: upper.l0,
+      l5: upper.l1,
+      l6: upper.l2,
+      l7: upper.l3,
     },
     m,
     inv,

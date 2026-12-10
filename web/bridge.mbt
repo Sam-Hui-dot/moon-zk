@@ -62,7 +62,7 @@ fn get_int_param(
 }
 
 ///|
-/// Run Groth16 setup + prove + verify for one of the 5 built-in circuits in the browser.
+/// Run Groth16 setup, proving and verification for a built-in circuit in the browser.
 pub fn prove_circuit_json(
   circuit : String,
   params_json : String,
@@ -97,6 +97,29 @@ pub fn prove_circuit_json(
           get_int_param(params, "value", 173),
           get_fr_param(params, "salt", "9999"),
         )
+      "poseidon_merkle" =>
+        @moon-zk.circuit_merkle_poseidon(
+          get_fr_param(params, "leaf", "1234567"),
+          [
+            get_fr_param(params, "sibling0", "11"),
+            get_fr_param(params, "sibling1", "22"),
+            get_fr_param(params, "sibling2", "33"),
+            get_fr_param(params, "sibling3", "44"),
+          ],
+          [
+            get_int_param(params, "dir0", 1) != 0,
+            get_int_param(params, "dir1", 0) != 0,
+            get_int_param(params, "dir2", 1) != 0,
+            get_int_param(params, "dir3", 0) != 0,
+          ],
+        )
+      "poseidon_commit" =>
+        @moon-zk.circuit_poseidon_commit(
+          get_fr_param(params, "preimage", "987654321"),
+          get_fr_param(params, "key", "123456789"),
+          get_int_param(params, "value", 2500),
+          max_bits=16,
+        )
       _ => raise @moon-zk.ZkError::InvalidInput("unknown circuit: \{circuit}")
     }
     let (pk, vk) = @moon-zk.groth16_setup(r1cs, setup_entropy[:])
@@ -128,6 +151,8 @@ pub fn prove_circuit_json(
       "summary": @moon-zk.render_report_json(summary),
       "r1cs_svg": Json::string(r1cs_svg),
       "pairing_svg": Json::string(pairing_svg),
+      "solidity": Json::string(@moon-zk.export_solidity_verifier(vk)),
+      "calldata": Json::string(@moon-zk.export_solidity_calldata(proof, pub_in)),
       "text": Json::string(@moon-zk.render_report_text(summary)),
       "markdown": Json::string(@moon-zk.render_report_markdown(summary)),
     }

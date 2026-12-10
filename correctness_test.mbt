@@ -625,3 +625,35 @@ test "snarkjs key parsers report missing fields, malformed Fq2 and inconsistent 
     @moon-zk.ZkError::InvalidJson("inconsistent proving key query lengths"),
   )
 }
+
+///|
+test "Fp from_int handles the minimum Int32" {
+  assert_eq(
+    @moon-zk.Fp::from_int(-2147483648),
+    @moon-zk.Fp::from_u64(2147483648UL).neg(),
+  )
+}
+
+///|
+test "raw Montgomery reduction and multiplication normalize full-width inputs" {
+  for
+    (m, inv) in [
+      (@moon-zk.fp_modulus, 0x87d20782e4866389UL),
+      (@moon-zk.fr_modulus, 0xc2e1f593efffffffUL),
+    ] {
+    let twice = m.add_carry(m).0
+    let thrice = twice.add_carry(m).0
+    let t : FixedArray[UInt64] = [
+      0UL,
+      0UL,
+      0UL,
+      0UL,
+      twice.l0,
+      twice.l1,
+      twice.l2,
+      twice.l3,
+    ]
+    assert_eq(@moon-zk.mont_reduce(t, m, inv), @moon-zk.U256::zero())
+    assert_eq(@moon-zk.mont_mul(twice, thrice, m, inv), @moon-zk.U256::zero())
+  }
+}
