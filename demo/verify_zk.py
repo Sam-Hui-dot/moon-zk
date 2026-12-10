@@ -601,6 +601,174 @@ const ffjavascript = require('ffjavascript');
     return {"valid_verified": True, "tamper_rejected": True, "verify_ms": round(verify_ms, 1)}
 
 
+@dataclass(frozen=True)
+class CeremonyCircuit:
+    name: str
+    constraints: int
+    wires: int
+    public: list[str]
+    r1cs: Path
+    witness: Path
+
+    @property
+    def zkey(self) -> Path:
+        return self.r1cs.parent / "final.zkey"
+
+
+def run_node(cache: Path, script: str, *args: Path, timeout: int = 300) -> None:
+    subprocess.run(["node", "-e", script, *(str(arg) for arg in args)],
+                   cwd=cache, check=True, timeout=timeout)
+
+
+def prepare_zkey_ceremony(cli: Path, cache: Path, scratch: Path) -> list[CeremonyCircuit]:
+    print("=== snarkjs@0.7.4 Powers of Tau and circuit-specific Phase 2 ===")
+    scratch.mkdir()
+    cases = []
+    for fixture in (multiplication_chain_fixture(), range_fixture()):
+        r1cs, wtns = fixture.write(scratch / fixture.name)
+        cases.append(CeremonyCircuit(fixture.name, len(fixture.constraints), len(fixture.witness),
+                                     fixture.public, r1cs, wtns))
+    poseidon = scratch / "poseidon_merkle"
+    wtns = scratch / "poseidon_merkle.wtns"
+    run_cli(cli, "prove", "poseidon_merkle", "--local-setup", "--leaf", "1234567",
+            "--out-dir", str(poseidon), "--out-witness", str(wtns))
+    summary = json.loads((poseidon / "summary.json").read_text(encoding="utf-8"))
+    assert summary["num_constraints"] == 989
+    public = json.loads((poseidon / "public.json").read_text(encoding="utf-8"))
+    cases.append(CeremonyCircuit("poseidon_merkle", 989, summary["num_wires"],
+                                 public, poseidon / "circuit.r1cs", wtns))
+
+    # The exported .r1cs and .wtns are the only moon-zk artifacts used in setup.
+    # Each contributor draws independent demo entropy from the OS.
+    ceremony = r"""
+const assert = require('node:assert/strict');
+const { randomBytes } = require('node:crypto');
+const path = require('node:path');
+const snarkjs = require('snarkjs');
+const ff = require('ffjavascript');
+const [base, ...files] = process.argv.slice(1);
+const entropy = () => randomBytes(64).toString('hex');
+(async () => {
+    const curve = await ff.getCurveFromName('bn128');
+    const [initial, alice, bob, prepared] = ['initial', 'alice', 'bob', 'prepared']
+        .map(name => path.join(base, name + '.ptau'));
+    await snarkjs.powersOfTau.newAccumulator(curve, 10, initial);
+    await snarkjs.powersOfTau.contribute(initial, alice, 'Phase 1 Alice', entropy());
+    await snarkjs.powersOfTau.contribute(alice, bob, 'Phase 1 Bob', entropy());
+    await snarkjs.powersOfTau.preparePhase2(bob, prepared);
+    assert.equal(await snarkjs.powersOfTau.verify(prepared), true);
+    console.log('  [PASS] Powers of Tau: power 10, two verified contributions');
+
+    for (let i = 0; i < files.length; i += 2) {
+        const [r1cs, wtns] = files.slice(i, i + 2);
+        const dir = path.dirname(r1cs);
+        const [init, first, final] = ['initial', 'alice', 'final'].map(name => path.join(dir, name + '.zkey'));
+        assert.equal(await snarkjs.wtns.check(r1cs, wtns), true);
+        await snarkjs.zKey.newZKey(r1cs, prepared, init);
+        await snarkjs.zKey.contribute(init, first, 'Phase 2 Alice', entropy());
+        await snarkjs.zKey.contribute(first, final, 'Phase 2 Bob', entropy());
+        assert.equal(await snarkjs.zKey.verifyFromR1cs(r1cs, prepared, final), true);
+        console.log('  [PASS] ' + path.basename(dir) + ': two Phase-2 contributions, zkey verify OK');
+    }
+    await curve.terminate();
+    process.exit(0);
+})().catch(error => { console.error(error); process.exit(1); });
+"""
+    run_node(cache, ceremony, scratch, *(p for case in cases for p in (case.r1cs, case.witness)))
+    return cases
+
+
+ZKEY_PROOF_FILES = {"verification_key.json", "proof.json", "public.json",
+                    "Groth16Verifier.sol", "calldata.txt"}
+
+
+def verify_ceremony_zkeys(cli: Path, cache: Path, cases: list[CeremonyCircuit]) -> list[tuple[dict, Path, Path]]:
+    print("=== Prove directly from the contributed zkeys ===")
+    oracle = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const snarkjs = require('snarkjs');
+const [zkey, inspected, out, repeat, ...bad] = process.argv.slice(1);
+const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
+(async () => {
+    const key = await snarkjs.zKey.exportVerificationKey(zkey);
+    assert.deepEqual(read(inspected).verification_key, key);
+    const signals = read(path.join(out, 'public.json'));
+    const proof = read(path.join(out, 'proof.json'));
+    for (const directory of [out, repeat]) {
+        assert.deepEqual(read(path.join(directory, 'verification_key.json')), key);
+        assert.equal(await snarkjs.groth16.verify(key, signals, read(path.join(directory, 'proof.json'))), true);
+    }
+    for (const file of bad) {
+        const value = read(file);
+        const [input, candidate] = Array.isArray(value) ? [value, proof] : [signals, value];
+        assert.equal(await snarkjs.groth16.verify(key, input, candidate), false, file);
+    }
+    process.exit(0);
+})().catch(error => { console.error(error); process.exit(1); });
+"""
+    results = []
+    for case in cases:
+        directory = case.zkey.parent
+        inspected = directory / "inspected.json"
+        info = json.loads(run_cli(cli, "inspect-zkey", str(case.zkey), "--format", "json"))
+        inspected.write_text(json.dumps(info), encoding="utf-8")
+        domain = 1 << (case.constraints + len(case.public)).bit_length()
+        assert (info["protocol"], info["curve"]) == ("groth16", "bn128")
+        assert info["num_variables"] == case.wires
+        assert info["num_public"] == len(case.public)
+        assert info["domain_size"] == domain and info["num_contributions"] == 2
+
+        out, repeat = (directory / prefix for prefix in ("proof", "repeat"))
+        for target in (out, repeat):
+            run_cli(cli, "prove-zkey", str(case.zkey), "--witness", str(case.witness),
+                    "--out-dir", str(target))
+            assert {p.name for p in target.iterdir()} == ZKEY_PROOF_FILES
+            assert json.loads((target / "public.json").read_text(encoding="utf-8")) == case.public
+            assert run_cli(cli, "verify", str(target / "verification_key.json"),
+                           str(target / "public.json"), str(target / "proof.json")) == "VERIFIED"
+        proof_path = out / "proof.json"
+        vk_path = out / "verification_key.json"
+        public_path = out / "public.json"
+        proof = json.loads(proof_path.read_text(encoding="utf-8"))
+        reblinded = json.loads((repeat / "proof.json").read_text(encoding="utf-8"))
+        assert all(proof[field] != reblinded[field] for field in ("pi_a", "pi_b", "pi_c"))
+
+        tampered = []
+        for i, signal in enumerate(case.public):
+            signals = case.public.copy()
+            signals[i] = str((int(signal) + 1) % FR_MODULUS)
+            bad = directory / f"bad-public-{i}.json"
+            bad.write_text(json.dumps(signals), encoding="utf-8")
+            assert run_cli(cli, "verify", str(vk_path), str(bad), str(proof_path), expected=1) == "REJECTED"
+            tampered.append(bad)
+        for point in ("pi_a", "pi_b", "pi_c"):
+            altered = json.loads(proof_path.read_text(encoding="utf-8"))
+            y = altered[point][1]
+            altered[point][1] = ([str(-int(part) % FP_MODULUS) for part in y]
+                                 if isinstance(y, list) else str(-int(y) % FP_MODULUS))
+            bad = directory / f"bad-{point}.json"
+            bad.write_text(json.dumps(altered), encoding="utf-8")
+            assert run_cli(cli, "verify", str(vk_path), str(public_path), str(bad), expected=1) == "REJECTED"
+            tampered.append(bad)
+        run_node(cache, oracle, case.zkey, inspected, out, repeat, *tampered)
+        if case.name == "mul-chain-96":
+            invalid = directory / "invalid.wtns"
+            data = bytearray(case.witness.read_bytes())
+            data[-32:] = ((int.from_bytes(data[-32:], "little") + 1) % FR_MODULUS).to_bytes(32, "little")
+            invalid.write_bytes(data)
+            rejected = directory / "rejected"
+            message = run_cli(cli, "prove-zkey", str(case.zkey), "--witness", str(invalid),
+                              "--out-dir", str(rejected), expected=2)
+            assert "proof failed local verification" in message and not rejected.exists(), message
+        print(f"  [PASS] {case.name}: VK coordinates match, both proofs verified, all mutations rejected")
+        results.append(({"circuit": case.name, "constraints": case.constraints, "wires": case.wires,
+                         "public": len(case.public), "domain": domain, "contributions": 2}, out, repeat))
+    return results
+
+
+
 def main() -> None:
     DEMO_OUT.mkdir(parents=True, exist_ok=True)
     cli = ensure_native_cli()
@@ -613,11 +781,22 @@ def main() -> None:
         verify_independent_membership(cli, cache, scratch)
         evm_inputs = verify_external_r1cs(cli, cache, scratch)
         dir_b = verify_snarkjs_direction_b(cli, cache, scratch)
-        subprocess.run(
+        ceremony = prepare_zkey_ceremony(cli, cache, scratch / "ceremony")
+        zkey_results = verify_ceremony_zkeys(cli, cache, ceremony)
+        evm = subprocess.run(
             ["node", str(ROOT / "demo" / "verify_evm.cjs"), str(cache),
-             *(str(directory) for _, directory in evm_inputs), str(scratch / "poseidon_commit")],
-            cwd=ROOT, check=True, timeout=120,
+             *(str(directory) for _, directory in evm_inputs), str(scratch / "poseidon_commit"),
+             *(arg for _, out, repeat in zkey_results for arg in (str(out), "--repeat", str(repeat)))],
+            cwd=ROOT, capture_output=True, encoding="utf-8", timeout=120,
         )
+        print(evm.stdout, end="")
+        if evm.returncode:
+            raise RuntimeError(evm.stderr)
+        evm_results = {}
+        for line in evm.stdout.splitlines():
+            if line.startswith("EVM_RESULT "):
+                gas = json.loads(line.removeprefix("EVM_RESULT "))
+                evm_results[Path(gas["directory"])] = gas
 
     lines = [
         "# `moon-zk` External Oracle Verification Summary",
@@ -663,6 +842,27 @@ def main() -> None:
         "- solc compiled all four fixture verifiers and the built-in Poseidon commitment. EthereumJS "
         "deployed them and accepted valid calldata, rejecting altered A/B/C coordinates, tampered "
         "or out-of-field public signals, and unexpected signals for the zero-public circuit.",
+        "",
+        "## 5. Contributed snarkjs zkeys → moon-zk native, snarkjs and local EVM",
+        "",
+        "Power 10 Powers of Tau and each circuit's Phase 2 had two contributions. "
+        "snarkjs verified the prepared Powers of Tau and each final proving key.",
+        "",
+        "| Circuit | Constraints | Wires | Public | Domain | Phase-2 contributions | VK coordinates | Native / snarkjs / EVM | CREATE gas | Verify gas |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | :---: | :---: | ---: | ---: |",
+    ]
+    for row, out, _ in zkey_results:
+        gas = evm_results[out]
+        lines.append(
+            f"| {row['circuit']} | {row['constraints']} | {row['wires']} | {row['public']} | "
+            f"{row['domain']} | {row['contributions']} | Exact | PASS / PASS / PASS | "
+            f"{gas['createGas']} | {gas['verifyGas']} |"
+        )
+    lines += [
+        "",
+        "The VK comparison includes the alpha/beta GT precomputation. All three verifiers "
+        "accepted two independently blinded proofs and rejected changes to each public signal "
+        "and each of A, B and C. Gas counts EVM execution only, with solc 0.8.30 and Shanghai.",
     ]
 
     summary_path = DEMO_OUT / "zk-oracle-summary.md"

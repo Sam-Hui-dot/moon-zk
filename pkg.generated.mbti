@@ -77,6 +77,8 @@ pub fn groth16_prove(ProvingKey, R1cs, Array[Fr], BytesView) -> Proof raise ZkEr
 
 pub fn groth16_prove_deterministic_for_test(ProvingKey, R1cs, Array[Fr], blinding_seed~ : UInt64) -> Proof raise ZkError
 
+pub fn groth16_prove_zkey(Zkey, Array[Fr], BytesView) -> Proof raise ZkError
+
 pub fn groth16_setup(R1cs, BytesView) -> (ProvingKey, VerifyingKey) raise ZkError
 
 pub fn groth16_setup_deterministic_for_test(R1cs, seed~ : UInt64) -> (ProvingKey, VerifyingKey) raise ZkError
@@ -137,6 +139,14 @@ pub fn vk_from_snarkjs_str(String) -> VerifyingKey raise ZkError
 
 pub fn vk_to_snarkjs_json(VerifyingKey) -> @json.Json
 
+pub fn zkey_from_bytes(BytesView) -> Zkey raise ZkError
+
+pub fn zkey_info(Zkey) -> ZkeyInfo
+
+pub fn zkey_to_bytes(Zkey) -> BytesView
+
+pub fn zkey_verification_key(Zkey) -> VerifyingKey
+
 // Errors
 #derive(Eq, @debug.Debug)
 pub(all) suberror ZkError {
@@ -144,6 +154,7 @@ pub(all) suberror ZkError {
   InvalidCurvePoint(String)
   InvalidSubgroup(String)
   InvalidR1cs(String)
+  InvalidZkey(String)
   UnsatisfiedConstraint(String)
   InvalidProof(String)
   InvalidJson(String)
@@ -611,6 +622,19 @@ pub struct ZkRunSummary {
 pub fn ZkRunSummary::equal(Self, Self) -> Bool
 pub fn ZkRunSummary::not_equal(Self, Self) -> Bool
 pub fn ZkRunSummary::to_repr(Self) -> @debug.Repr
+
+pub struct Zkey {
+  // private fields
+}
+
+pub struct ZkeyInfo {
+  protocol : String
+  curve : String
+  num_variables : Int32
+  num_public : Int32
+  domain_size : Int32
+  num_contributions : Int32
+}
 
 // Type aliases
 

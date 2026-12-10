@@ -187,6 +187,40 @@ fn qap_evaluations(
 }
 
 ///|
+// Move all three evaluations to the coset and write A*B-C into a.
+// Return the inverse twiddles and scale for callers that interpolate again.
+fn qap_coset_numerator(
+  a : Array[Fr],
+  b : Array[Fr],
+  c : Array[Fr],
+  omega : Fr,
+  shift : Fr,
+) -> (Array[Fr], Fr) raise ZkError {
+  let n = a.length()
+  guard Fr::from_u64(n.to_uint64()).inv() is Some(n_inv) &&
+    omega.inv() is Some(omega_inv) else {
+    raise ZkError::InvalidInput("invalid QAP FFT domain")
+  }
+  let forward = fr_powers(omega, n / 2)
+  let inverse = fr_powers(omega_inv, n / 2)
+  let to_coset = fr_powers(shift, n, start=n_inv)
+
+  // Interpolate on the original domain and evaluate on the coset. Fuse
+  // the inverse FFT's factor 1/n with the coset's shift^i for all three.
+  for poly in [a, b, c] {
+    radix2_fft_in_place(poly, inverse)
+    for i in 0..<n {
+      poly[i] = poly[i].mul(to_coset[i])
+    }
+    radix2_fft_in_place(poly, forward)
+  }
+  for i in 0..<n {
+    a[i] = a[i].mul(b[i]).sub(c[i])
+  }
+  (inverse, n_inv)
+}
+
+///|
 fn qap_quotient(
   a : Array[Fr],
   b : Array[Fr],
@@ -199,29 +233,12 @@ fn qap_quotient(
   }
   let omega = Fr::root_of_unity(log_n)
   let shift = Fr::multiplicative_generator()
-  let n_inv = Fr::from_u64(n.to_uint64()).inv().unwrap()
-  let forward = fr_powers(omega, n / 2)
-  let inverse = fr_powers(omega.inv().unwrap(), n / 2)
-  let to_coset = fr_powers(shift, n, start=n_inv)
-
-  // Interpolate on the original domain and evaluate on the coset. Fuse
-  // the inverse FFT's factor 1/n with the coset's shift^i for all three.
-  for poly in [a, b, c] {
-    radix2_fft_in_place(poly, inverse)
-    for i in 0..<n {
-      poly[i] = poly[i].mul(to_coset[i])
-    }
-    radix2_fft_in_place(poly, forward)
-  }
-
+  let (inverse, n_inv) = qap_coset_numerator(a, b, c, omega, shift)
   // The vanishing polynomial has the same value at every coset point.
   let z_coset = shift.pow(U256::from_u64(n.to_uint64())).sub(Fr::one())
   let z_inv = match z_coset.inv() {
     None => raise ZkError::InvalidR1cs("coset vanishing polynomial is zero")
     Some(v) => v
-  }
-  for i in 0..<n {
-    a[i] = a[i].mul(b[i]).sub(c[i])
   }
   radix2_fft_in_place(a, inverse)
   let shift_inv = shift.inv().unwrap()

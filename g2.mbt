@@ -131,16 +131,25 @@ pub fn G2Affine::is_on_curve(self : G2Affine) -> Bool {
 }
 
 ///|
-/// Strict prime-order r subgroup check: verifies curve membership AND [r]Q == O.
-/// Rejects invalid-curve and small-subgroup attacks (required by EIP-197).
+/// Strict prime-order r subgroup check, including twist curve membership.
 pub fn G2Affine::is_in_subgroup(self : G2Affine) -> Bool {
   if self.infinity {
     return true
   }
-  if !self.is_on_curve() {
-    return false
-  }
-  self.to_projective().scalar_mul_u256(fr_modulus).is_identity()
+  self.is_on_curve() && self.has_prime_order()
+}
+
+///|
+fn G2Affine::has_prime_order(self : G2Affine) -> Bool {
+  // On the BN254 twist, [r]Q = O iff
+  // Q + [x]Q + psi([x]Q) + psi^2([x]Q) = psi^3([2x]Q).
+  // Dai et al., https://eprint.iacr.org/2022/348, Sections 3 and 5.1.
+  let xq = self.to_projective().scalar_mul_u256(U256::from_u64(bn_x))
+  let q1 = xq.frobenius_map_1()
+  let q2 = q1.frobenius_map_1()
+  let lhs = xq.add_mixed(self).add(q1).add(q2)
+  let rhs = q2.frobenius_map_1().double()
+  lhs.sub(rhs).is_identity()
 }
 
 ///|
@@ -150,7 +159,7 @@ pub fn G2Affine::from_xy(x : Fq2, y : Fq2) -> G2Affine raise ZkError {
   if !pt.is_on_curve() {
     raise ZkError::InvalidCurvePoint("G2 point not on twist curve")
   }
-  if !pt.is_in_subgroup() {
+  if !pt.has_prime_order() {
     raise ZkError::InvalidSubgroup("G2 point not in prime-order subgroup")
   }
   pt
@@ -185,6 +194,15 @@ pub fn G2Affine::frobenius_map_1(self : G2Affine) -> G2Affine {
       y: self.y.conjugate().mul(g2_frob1_y),
       infinity: false,
     }
+  }
+}
+
+///|
+fn G2Projective::frobenius_map_1(self : G2Projective) -> G2Projective {
+  {
+    x: self.x.conjugate().mul(g2_frob1_x),
+    y: self.y.conjugate().mul(g2_frob1_y),
+    z: self.z.conjugate(),
   }
 }
 
@@ -523,4 +541,38 @@ pub impl Sub for G2Projective with fn sub(self, other) {
 ///|
 pub impl Neg for G2Projective with fn neg(self) {
   self.neg()
+}
+
+///|
+test "BN254 Frobenius subgroup check agrees with full multiplication by r" {
+  let generator = G2Affine::generator()
+  let outside : G2Affine = {
+    x: Fq2::one(),
+    y: Fq2::new(
+      Fp::from_decimal(
+        "18278151005453108793778860132295291098363647455926340152056652516292830556603",
+      ),
+      Fp::from_decimal(
+        "5912654199736721486680175016176231956195085055698687135131307249486702594212",
+      ),
+    ),
+    infinity: false,
+  }
+  assert_false(
+    outside.to_projective().scalar_mul_u256(fr_modulus).is_identity(),
+  )
+  let mut inside_multiple = G2Projective::identity()
+  let mut outside_multiple = outside.to_projective()
+  for _ in 0..<8 {
+    for point in [inside_multiple, outside_multiple] {
+      let affine = point.to_affine()
+      assert_true(affine.is_on_curve())
+      assert_eq(
+        affine.is_in_subgroup(),
+        point.scalar_mul_u256(fr_modulus).is_identity(),
+      )
+    }
+    inside_multiple = inside_multiple.add_mixed(generator)
+    outside_multiple = outside_multiple.add_mixed(outside).add_mixed(generator)
+  }
 }

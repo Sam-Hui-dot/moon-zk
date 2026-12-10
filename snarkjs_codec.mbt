@@ -78,9 +78,15 @@ fn vk_json_fields(vk : VerifyingKey) -> Map[String, Json] {
 /// Export a VerifyingKey to standard snarkjs verification_key.json.
 pub fn vk_to_snarkjs_json(vk : VerifyingKey) -> Json {
   let fields = vk_json_fields(vk)
+  // The optimized ffjavascript BN254 final exponent multiplies the exact
+  // exponent by 12*x^3 + 6*x^2 + 2*x, for the BN parameter x. Match its GT
+  // coordinates on export while keeping the library pairing convention.
+  let snarkjs_gt_power = U256::new(
+    0x2e5d4e223ddedaf4UL, 0x1ea96b02d9d9e38dUL, 0x3bec47df15e307c8UL, 0UL,
+  )
   fields.set(
     "vk_alphabeta_12",
-    fq12_to_snarkjs_json(pairing(vk.alpha_g1, vk.beta_g2)),
+    fq12_to_snarkjs_json(pairing(vk.alpha_g1, vk.beta_g2).pow(snarkjs_gt_power)),
   )
   Json::object(fields)
 }

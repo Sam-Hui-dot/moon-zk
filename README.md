@@ -14,7 +14,7 @@ Pure-MoonBit **BN254 (alt_bn128)** Optimal Ate bilinear pairing, R1CS / QAP / Ra
 | Tower Extensions | `fq2.mbt`, `fq6.mbt`, `fq12.mbt` | $\mathbb{F}_{p^2} \to \mathbb{F}_{p^6} \to \mathbb{F}_{p^{12}}$ Karatsuba arithmetic, sparse `mul_by_034`, Granger-Scott `cyclotomic_square`, Frobenius maps |
 | BN254 Groups & Pairing | `g1.mbt`, `g2.mbt`, `pairing.mbt` | Jacobian projective arithmetic, Pippenger MSM (`g1_msm`, `g2_msm`), strict $G_2$ prime-order subgroup check, Optimal Ate pairing with shared final exponentiation, EIP-196/197 wire codecs |
 | R1CS / QAP / Groth16 | `r1cs.mbt`, `circuit_builder.mbt`, `poseidon.mbt`, `fft.mbt`, `groth16.mbt` | Composable `CircuitBuilder` DSL (`is_zero`, `is_equal`, `mux`, `num2bits`, `less_than`), BN254 Poseidon sponge & arbitrary-depth Merkle circuits (~980+ constraints), $O(n \log n)$ Coset FFT quotient $H(X)$, full Groth16 `setup` / `prove` / `verify` / randomized `groth16_verify_batch` |
-| Interop & Visualization | `snarkjs_codec.mbt`, `iden3_codec.mbt`, `solidity.mbt`, `viz.mbt`, `report.mbt` | Standard `snarkjs` JSON codec, official `iden3` binary `.r1cs` (v1) & `.wtns` (v2) encoder/decoder, EVM `Solidity ^0.8.20` `Groth16Verifier.sol` & calldata exporter, native R1CS & Pairing SVGs |
+| Interop & Visualization | `snarkjs_codec.mbt`, `iden3_codec.mbt`, `zkey_codec.mbt`, `solidity.mbt`, `viz.mbt`, `report.mbt` | Standard `snarkjs` JSON, binary `.r1cs` v1 and `.wtns` v2, direct proving from Groth16 `.zkey` v1, Solidity verifier and calldata export, R1CS and pairing SVGs |
 
 ## Library
 
@@ -45,7 +45,46 @@ Applications can persist the versioned proving-key JSON and the snarkjs verifica
 - Setup is circuit-specific. It consumes independent secret bytes for the trapdoor scalars. The CLI draws them from the OS through `@env.rand` (native) or the WASI host (Wasm) and persists only group parameters. Anyone who learns the setup trapdoor can forge proofs. A verifier independently authenticates the matching verification key, and a prover obtains the matching proving key.
 - Each proof consumes fresh independent blinding randomness. The CLI draws it from the same platform source in a separate call. The browser Studio calls `window.crypto.getRandomValues` separately for setup and proof and fails if Web Crypto is unavailable.
 - The Studio and CLI `--local-setup` are single-party demonstrations. They create a key under the prover's control. The Studio's R1CS diagram exposes witness-derived values locally, so use sample inputs there. A separate single-party setup assumes trust in the operator and system, including disposal of setup secrets. The local implementation has no guaranteed erasure of setup secrets or side-channel hardening for production secrets.
-- A deployment with mutually distrustful participants needs a verified multi-party setup, including the circuit-specific phase, and a way to distribute the authenticated verification key and root. With a correctly verified ceremony, security relies on at least one honest contributor destroying their secret. The package can verify standard BN254 Groth16 snarkjs JSON and can persist its own proving-key format. Ceremony execution and import of snarkjs `.zkey` proving keys are outside the package scope. [snarkjs ceremony documentation](https://github.com/iden3/snarkjs#15-set-up).
+- A deployment with mutually distrustful participants needs a verified multi-party setup, including the circuit-specific phase, and a way to distribute the authenticated verification key and root. With a correctly verified ceremony, security relies on at least one honest contributor destroying their secret in each phase. moon-zk accepts the resulting BN254 Groth16 `.zkey`. Ceremony execution and transcript authentication happen separately. [snarkjs ceremony documentation](https://github.com/iden3/snarkjs#15-set-up).
+
+## Prove with a multi-party ceremony key
+
+1. The ceremony operator runs Powers of Tau and the circuit-specific Phase 2 with snarkjs, verifies the final key against the circuit and prepared Powers of Tau, and publishes the authenticated `.zkey` and verification key.
+2. The prover obtains the authenticated `.zkey` and keeps its matching `.wtns` private. `inspect-zkey` reports the circuit dimensions, FFT domain and Phase-2 contribution count. JSON mode includes the full snarkjs verification key. `prove-zkey` draws fresh OS CSPRNG bytes, proves from the two binaries, and checks the proof locally before export.
+3. The independent verifier pins the ceremony's verification key and applies its own policy to the public signals. The proof can be checked by moon-zk, snarkjs or the exported Solidity verifier deployed with that key.
+
+```bash
+# Ceremony operator verifies the final artifacts.
+snarkjs powersoftau verify prepared.ptau
+snarkjs zkey verify circuit.r1cs prepared.ptau circuit.zkey
+snarkjs zkey export verificationkey circuit.zkey ceremony_vk.json
+
+# Prover builds the native CLI and uses the ceremony key.
+moon build --target native --release --deny-warn cmd/main
+CLI=./_build/native/release/build/cmd/main/main  # main.exe on Windows
+"$CLI" inspect-zkey circuit.zkey --format json
+"$CLI" prove-zkey circuit.zkey --witness private.wtns --out-dir proof-public
+
+# Independent verifier uses its pinned ceremony_vk.json.
+"$CLI" verify ceremony_vk.json proof-public/public.json proof-public/proof.json
+snarkjs groth16 verify ceremony_vk.json proof-public/public.json proof-public/proof.json
+```
+
+Use a fresh output directory. It contains `proof.json`, `public.json`, `verification_key.json`, `Groth16Verifier.sol` and `calldata.txt`. Keep the `.wtns` separate. No `.r1cs` file is required for proving.
+
+The root library exposes `zkey_from_bytes`, `zkey_to_bytes`, `zkey_info`, `zkey_verification_key` and `groth16_prove_zkey`. Pass `decode_iden3_wtns` output and fresh secret CSPRNG bytes to the prover, then verify the proof before use. The `.zkey` coefficient table carries A and B terms. Proof verification detects an unsatisfied witness or an incompatible key. Binary decoding checks the format and group membership. Use snarkjs to verify the ceremony transcript.
+
+The importer handles standard ten-section Groth16 v1 keys over BN254. The library retains the input and decoded tables in memory and gives no constant-time side-channel guarantee. See the [ceremony interoperability results](docs/conformance.md#sprint-z3-multi-party-zkey-interoperability).
+
+### Same-machine zkey proving
+
+`python -u demo/benchmark.py` runs both CLIs against the same contributed `.zkey` and `.wtns` in each row. The comparison uses medians of three runs after one warm-up per CLI, on Windows 11 with an Intel Core Ultra 9 275HX and Node.js 24.14.1. Timing starts at process launch and includes decoding, proving and file output. moon-zk also checks the proof locally and exports the VK, Solidity verifier and calldata. Ceremony time is outside the timed runs.
+
+| Circuit | Constraints | moon-zk native release (ms) | snarkjs 0.7.4 (ms) |
+| --- | ---: | ---: | ---: |
+| `mul-chain-96` | 96 | 186.894 | 463.481 |
+| `range-2x64` | 132 | 146.641 | 389.109 |
+| `poseidon_merkle` | 989 | 710.363 | 452.258 |
 
 ## Independent Poseidon membership example
 

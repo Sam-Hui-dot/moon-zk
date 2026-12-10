@@ -41,7 +41,7 @@ jobs:
         run: |
           WS="$RUNNER_TEMP/moon-zk-consumer"
           mkdir -p "$WS/library" "$WS/consumer"
-          cp moon.mod moon.pkg error.mbt u256.mbt fp.mbt fr.mbt fq2.mbt fq6.mbt fq12.mbt g1.mbt g2.mbt pairing.mbt r1cs.mbt fft.mbt groth16.mbt snarkjs_codec.mbt circuit_builder.mbt poseidon.mbt iden3_codec.mbt solidity.mbt viz.mbt report.mbt "$WS/library/"
+          cp moon.mod moon.pkg error.mbt u256.mbt fp.mbt fr.mbt fq2.mbt fq6.mbt fq12.mbt g1.mbt g2.mbt pairing.mbt r1cs.mbt fft.mbt groth16.mbt snarkjs_codec.mbt circuit_builder.mbt poseidon.mbt iden3_codec.mbt zkey_codec.mbt solidity.mbt viz.mbt report.mbt "$WS/library/"
           printf 'members = ["library", "consumer"]\n' > "$WS/moon.work"
           cat > "$WS/consumer/moon.mod" << 'EOF'
           name = "consumer/zk-check"

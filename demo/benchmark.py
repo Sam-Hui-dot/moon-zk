@@ -4,9 +4,12 @@ import math
 import platform
 import statistics
 import subprocess
+import tempfile
+import time
 from pathlib import Path
 
-from verify_zk import CIRCUITS, DEMO_OUT, ROOT, ensure_native_cli, run_cli
+from verify_zk import (CIRCUITS, DEMO_OUT, ROOT, SNARKJS_VERSION, ensure_native_cli,
+                       ensure_oracles, prepare_zkey_ceremony, run_cli)
 
 
 def median_ms(samples: list[float], expected: int) -> float:
@@ -54,6 +57,49 @@ def compare_runs(baseline: dict, current: dict) -> None:
             sequential = compare_metric(prior, batch, "sequential_ms")
             combined = compare_metric(prior, batch, "batch_ms")
             print(f"| {name} | {size} | {sequential} | {combined} |")
+
+
+def benchmark_zkeys(cli: Path, samples: int) -> list[dict]:
+    cache = ensure_oracles()
+    snarkjs = cache / "node_modules" / "snarkjs" / "build" / "cli.cjs"
+    print("\n=== Direct zkey proving, CLI wall-clock milliseconds ===")
+    rows = []
+    with tempfile.TemporaryDirectory(prefix="bench-zkey-", dir=DEMO_OUT) as temp:
+        cases = prepare_zkey_ceremony(cli, cache, Path(temp) / "ceremony")
+        for case in cases:
+            timings = {"moon_ms": [], "snarkjs_ms": []}
+            for i in range(samples + 1):
+                native_out = case.zkey.parent / f"moon-{i}"
+                reference_out = case.zkey.parent / f"snarkjs-{i}"
+                reference_out.mkdir()
+                commands = [
+                    ("moon_ms", [str(cli), "prove-zkey", str(case.zkey), "--witness",
+                                 str(case.witness), "--out-dir", str(native_out)]),
+                    ("snarkjs_ms", ["node", str(snarkjs), "groth16", "prove", str(case.zkey),
+                                    str(case.witness), str(reference_out / "proof.json"),
+                                    str(reference_out / "public.json")]),
+                ]
+                if i % 2:
+                    commands.reverse()
+                for name, command in commands:
+                    started = time.perf_counter()
+                    result = subprocess.run(command, cwd=ROOT, capture_output=True,
+                                            encoding="utf-8", timeout=120)
+                    elapsed = (time.perf_counter() - started) * 1000
+                    if result.returncode:
+                        raise RuntimeError(f"{name} failed on {case.name}: {result.stdout}{result.stderr}")
+                    if i:
+                        timings[name].append(elapsed)
+                for folder in (native_out, reference_out):
+                    assert json.loads((folder / "public.json").read_text(encoding="utf-8")) == case.public
+            rows.append({"circuit": case.name, "constraints": case.constraints, **timings})
+
+    print(f"\n| Circuit | Constraints | moon-zk prove-zkey ms | snarkjs@{SNARKJS_VERSION} groth16 prove ms |")
+    print("| --- | ---: | ---: | ---: |")
+    for row in rows:
+        print(f"| {row['circuit']} | {row['constraints']} | {median_ms(row['moon_ms'], samples):.3f} | "
+              f"{median_ms(row['snarkjs_ms'], samples):.3f} |")
+    return rows
 
 
 def main() -> None:
@@ -108,6 +154,11 @@ def main() -> None:
                       f"{sequential / combined:.2f}x |")
 
     DEMO_OUT.mkdir(parents=True, exist_ok=True)
+    current["zkey_proving"] = {
+        "node": subprocess.check_output(["node", "--version"], text=True).strip(),
+        "snarkjs": SNARKJS_VERSION,
+        "circuits": benchmark_zkeys(cli, args.iters),
+    }
     raw_path = DEMO_OUT / "benchmark.json"
     raw_path.write_text(json.dumps(current, indent=2) + "\n",
                         encoding="utf-8")

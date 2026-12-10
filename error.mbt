@@ -6,6 +6,7 @@ pub(all) suberror ZkError {
   InvalidCurvePoint(String)
   InvalidSubgroup(String)
   InvalidR1cs(String)
+  InvalidZkey(String)
   UnsatisfiedConstraint(String)
   InvalidProof(String)
   InvalidJson(String)
@@ -26,6 +27,7 @@ pub fn error_message(err : Error) -> String {
     ZkError::InvalidCurvePoint(m) => "InvalidCurvePoint: \{m}"
     ZkError::InvalidSubgroup(m) => "InvalidSubgroup: \{m}"
     ZkError::InvalidR1cs(m) => "InvalidR1cs: \{m}"
+    ZkError::InvalidZkey(m) => "InvalidZkey: \{m}"
     ZkError::UnsatisfiedConstraint(m) => "UnsatisfiedConstraint: \{m}"
     ZkError::InvalidProof(m) => "InvalidProof: \{m}"
     ZkError::InvalidJson(m) => "InvalidJson: \{m}"

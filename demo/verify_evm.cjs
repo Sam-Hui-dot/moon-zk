@@ -12,7 +12,7 @@ const scalarField = 218882428718392752222464057452572750885483644004160343436982
 const baseField = 21888242871839275222246405745257275088696311157297823662689037894645226208583n;
 const negate = y => ((baseField - BigInt(y)) % baseField).toString();
 
-async function verifyContract(directory) {
+async function verifyContract(directory, repeatDirectory) {
     const name = 'Groth16Verifier.sol';
     const source = fs.readFileSync(path.join(directory, name), 'utf8');
     const args = JSON.parse(fs.readFileSync(path.join(directory, 'calldata.txt'), 'utf8'));
@@ -39,7 +39,8 @@ async function verifyContract(directory) {
     assert.ok(address, 'Missing contract address');
     const code = await vm.stateManager.getContractCode(address);
     assert.ok(code.length > 0, 'No deployed runtime bytecode');
-    console.log(`  [PASS] ${path.basename(directory)}: CREATE ${code.length} bytes (${deployment.execResult.executionGasUsed} execution gas)`);
+    const nameForLog = path.basename(repeatDirectory === undefined ? directory : path.dirname(directory));
+    console.log(`  [PASS] ${nameForLog}: CREATE ${code.length} bytes (${deployment.execResult.executionGasUsed} execution gas)`);
 
     const cases = [
         ['valid proof', true, () => {}],
@@ -48,6 +49,10 @@ async function verifyContract(directory) {
         ['pi_c', false, a => { a[2][1] = negate(a[2][1]); }],
         ['noncanonical pi_a.y', false, a => { a[0][1] = baseField.toString(); }],
     ];
+    if (repeatDirectory !== undefined) {
+        cases.splice(1, 0, ['reblinded proof', true, () => {},
+            JSON.parse(fs.readFileSync(path.join(repeatDirectory, 'calldata.txt'), 'utf8'))]);
+    }
     if (args[3].length > 0) {
         for (let i = 0; i < args[3].length; i++) {
             cases.push([`pubSignals[${i}]`, false, a => {
@@ -58,8 +63,9 @@ async function verifyContract(directory) {
     } else {
         cases.push(['unexpected pubSignals', false, a => { a[3].push('0'); }]);
     }
-    for (const [label, expected, mutate] of cases) {
-        const inputs = structuredClone(args);
+    let verifyGas;
+    for (const [label, expected, mutate, original = args] of cases) {
+        const inputs = structuredClone(original);
         mutate(inputs);
         const call = await vm.evm.runCall({
             to: address, data: getBytes(abi.encodeFunctionData('verifyProof', inputs)),
@@ -68,11 +74,20 @@ async function verifyContract(directory) {
         assert.equal(call.execResult.exceptionError, undefined, `${label} reverted`);
         const [ok] = abi.decodeFunctionResult('verifyProof', call.execResult.returnValue);
         assert.equal(ok, expected, label);
-        console.log(`  [PASS] ${label} → ${ok} (${call.execResult.executionGasUsed} execution gas)`);
+        if (label === 'valid proof') verifyGas = Number(call.execResult.executionGasUsed);
+        console.log(`  [PASS] ${label} => ${ok} (${call.execResult.executionGasUsed} execution gas)`);
     }
+    console.log('EVM_RESULT ' + JSON.stringify({
+        directory, verifyGas, createGas: Number(deployment.execResult.executionGasUsed),
+    }));
 }
 
 (async () => {
     console.log(`=== Local EVM: solc ${solc.version()}, EthereumJS VM 8.1.1 ===`);
-    for (const directory of directories) await verifyContract(directory);
+    for (let i = 0; i < directories.length; i++) {
+        const directory = directories[i];
+        const repeat = directories[i + 1] === '--repeat' ? directories[i + 2] : undefined;
+        if (repeat !== undefined) i += 2;
+        await verifyContract(directory, repeat);
+    }
 })().catch(error => { console.error(error); process.exitCode = 1; });

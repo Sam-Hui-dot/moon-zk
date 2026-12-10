@@ -382,7 +382,18 @@ fn prove_with_blinding(
   }
 
   let h_coeffs = qap_quotient(a_poly, b_poly, c_poly, log_n)
-  let raw_h = h_coeffs.map(h => h.to_u256())
+  prove_from_queries(pk, witness, h_coeffs, blind_r, blind_s)
+}
+
+///|
+fn prove_from_queries(
+  pk : ProvingKey,
+  witness : Array[Fr],
+  h_scalars : Array[Fr],
+  blind_r : Fr,
+  blind_s : Fr,
+) -> Proof {
+  let raw_h = h_scalars.map(h => h.to_u256())
   let raw_witness = witness.map(w => w.to_u256())
   let raw_r = blind_r.to_u256()
   let raw_s = blind_s.to_u256()
@@ -403,7 +414,7 @@ fn prove_with_blinding(
   let b1_unblinded = g1_msm_raw(pk.b_g1_query, raw_witness[:]).add_mixed(
     pk.beta_g1,
   )
-  let l_msm = g1_msm_raw(pk.l_query, raw_witness[r1cs.num_public + 1:])
+  let l_msm = g1_msm_raw(pk.l_query, raw_witness[pk.vk.ic.length():])
   let h_msm = g1_msm_raw(pk.h_query, raw_h[:])
   let c_aff = l_msm
     .add(h_msm)

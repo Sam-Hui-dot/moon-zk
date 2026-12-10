@@ -4,6 +4,8 @@ let usage : String =
   #|moon-zk setup <circuit> --out-dir NEW_DIR
   #|moon-zk setup-r1cs CIRCUIT.r1cs --out-dir NEW_DIR
   #|moon-zk prove-r1cs CIRCUIT.r1cs --proving-key FILE --witness INPUT.wtns --out-dir NEW_DIR
+  #|moon-zk inspect-zkey CIRCUIT.zkey [--format json]
+  #|moon-zk prove-zkey CIRCUIT.zkey --witness INPUT.wtns --out-dir NEW_DIR
   #|moon-zk prove <circuit> (--proving-key FILE | --local-setup) [--inputs FILE] [--out-dir NEW_DIR] [--out-witness PRIVATE_FILE]
   #|              [--x N] [--a N] [--b N] [--preimage N] [--key N] [--leaf N] [--s0 N ... --s3 N] [--dir0 0|1 ... --dir3 0|1] [--val N] [--salt N]
   #|moon-zk verify <vk.json> <public.json> <proof.json> [--expected-root ROOT]
@@ -281,6 +283,65 @@ fn check_local_proof(
       "proof failed local verification; check that the proving key matches the circuit",
     )
   }
+}
+
+///|
+async fn cmd_inspect_zkey(args : Array[String]) -> Int32 {
+  let (path, as_json) = match args {
+    [_, path] => (path, false)
+    [_, path, "--format", "json"] => (path, true)
+    _ => raise @moon-zk.ZkError::InvalidInput(usage)
+  }
+  let key = @moon-zk.zkey_from_bytes(@fs.read_file(path).binary()[:])
+  let info = @moon-zk.zkey_info(key)
+  let vk = @moon-zk.zkey_verification_key(key)
+  if as_json {
+    let fields : Map[String, Json] = {
+      "protocol": Json::string(info.protocol),
+      "curve": Json::string(info.curve),
+      "num_variables": Json::number(info.num_variables.to_double()),
+      "num_public": Json::number(info.num_public.to_double()),
+      "domain_size": Json::number(info.domain_size.to_double()),
+      "num_contributions": Json::number(info.num_contributions.to_double()),
+      "verification_key": @moon-zk.vk_to_snarkjs_json(vk),
+    }
+    println(Json::object(fields).stringify())
+  } else {
+    println("\{info.protocol} / \{info.curve}")
+    println("Variables: \{info.num_variables}")
+    println("Public inputs: \{info.num_public}")
+    println("FFT domain: \{info.domain_size}")
+    println("Phase-2 contributions: \{info.num_contributions}")
+    println(
+      "Verification key: \{vk.ic.length()} IC points, alpha G1 \{@moon-zk.g1_to_snarkjs_json(vk.alpha_g1).stringify()}",
+    )
+  }
+  0
+}
+
+///|
+async fn cmd_prove_zkey(args : Array[String]) -> Int32 {
+  guard args is [_, path, "--witness", witness_path, "--out-dir", dir] else {
+    raise @moon-zk.ZkError::InvalidInput(usage)
+  }
+  let key = @moon-zk.zkey_from_bytes(@fs.read_file(path).binary()[:])
+  let witness = @moon-zk.decode_iden3_wtns(
+    @fs.read_file(witness_path).binary()[:],
+  )
+  let proof = @moon-zk.groth16_prove_zkey(key, witness, os_entropy()[:])
+  let vk = @moon-zk.zkey_verification_key(key)
+  let public_inputs = witness[1:vk.ic.length()].to_owned()
+  check_local_proof(vk, public_inputs, proof)
+  @fs.mkdir(dir, recursive=true)
+  @fs.write_file(
+    "\{dir}/verification_key.json",
+    @moon-zk.vk_to_snarkjs_json(vk).stringify(),
+    create_mode=CreateNew,
+  )
+  write_public_proof(dir, proof, public_inputs)
+  write_solidity(dir, vk, proof, public_inputs)
+  println("PROVE: wrote public proof artifacts to \{dir}")
+  0
 }
 
 ///|
@@ -743,6 +804,8 @@ async fn run(args : Array[String]) -> Int32 {
     Some("setup-r1cs") => cmd_setup_r1cs(args)
     Some("prove") => cmd_prove(args)
     Some("prove-r1cs") => cmd_prove_r1cs(args)
+    Some("inspect-zkey") => cmd_inspect_zkey(args)
+    Some("prove-zkey") => cmd_prove_zkey(args)
     Some("verify") => cmd_verify(args)
     Some("eip197") => cmd_eip197(args)
     Some("inspect") => cmd_inspect(args)
