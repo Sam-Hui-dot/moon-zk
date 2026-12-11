@@ -7,6 +7,7 @@
 | **BLS12-381 arithmetic and pairing** | Six-limb Fp, four-limb Fr, extension tower, signed MSM, compressed points, quick subgroup checks and Optimal Ate | bls_wbtest.mbt and Python big integers |
 | **Ethereum EIP-2537 (Pectra)** | All seven byte ABI operations including both RFC 9380 maps | 928 fixed Geth vectors |
 | **Ethereum EIP-4844 blob KZG (Deneb)** | Commitment, point and blob openings, single and batch verification, and versioned hash | All 253 c-kzg core vectors, Python SHA-256, and a JSON-setup commitment check |
+| **Ethereum EIP-7594 PeerDAS (Fusaka/Fulu)** | 128-cell Reed–Solomon extension, FK20 cell proofs, recovery and batch verification | All 72 official c-kzg vectors for the four public APIs |
 | **RFC 9380 SHA-256 XMD and BLS12381G2 RO** | SHA-256 XMD with oversized DST handling, hash-to-field and two cofactor-cleared SWU maps | RFC 9380 Appendices J.10.1, K.1 and K.2 |
 | **Ethereum consensus BLS12-381 POP** | Draft-04 key generation, G1 public keys, G2 signatures, proof of possession, Altair wrappers and randomized batch verification | Ethereum Phase 0 and Altair fixtures and BLS batch extension |
 | **Groth16 zk-SNARK & Batch Verify** | `groth16_setup`, `groth16_prove` (signed Pippenger MSM + Coset FFT), `groth16_verify`, Fiat-Shamir randomized `groth16_verify_batch` | `groth16_test.mbt`, `v020_test.mbt`, bidirectional `snarkjs@0.7.4` |
@@ -14,6 +15,36 @@
 | **snarkjs Groth16 `.zkey` v1** | Ten-section BN254 decoder with lossless round-trip, canonical field and subgroup checks, and direct Groth16 proving with external `.wtns` v2 | `zkey_test.mbt` and `demo/verify_zk.py` with contributed keys at 96, 132 and 989 constraints |
 | **BN254 Poseidon Sponge & Merkle Gadgets** | Grain-LFSR `t=3, R_F=8, R_P=57, alpha=5`, Cauchy MDS, `CircuitBuilder::poseidon2`, arbitrary-depth `circuit_merkle_poseidon` | `v020_test.mbt` + CLI `prove poseidon_merkle` |
 | **EVM Solidity Verifier Export** | `export_solidity_verifier` (`Solidity ^0.8.20` using `0x06`/`0x07`/`0x08`) & `export_solidity_calldata` (EIP-197 `G2 [c1, c0]` order) | `v020_test.mbt` and `demo/verify_zk.py` (8 local deployments) |
+
+## Sprint Z7 Fusaka PeerDAS cell KZG
+
+The Fulu extended domain uses 8,192 roots of unity. Bit reversal groups the evaluations into 128 cosets, each carrying 64 canonical big-endian scalars. Recovery uses the missing-coset vanishing polynomial $Z(X)=z(X^{64})$ and recovers erased evaluations as $(PZ)'/Z'$. The caller can provide any subset of 64–128 valid cells in strictly ascending index order. [Fulu polynomial commitments sampling](https://github.com/ethereum/consensus-specs/blob/v1.6.0/specs/fulu/polynomial-commitments-sampling.md)
+
+The first dense blob proof request precomputes the G1 transforms for FK20 and reuses them for later requests with the same setup. Batch verification deduplicates commitments in first-seen order, derives the challenge using `RCKZGCBATCH__V1_`, aggregates interpolations per coset and verifies a two-pairing equation with the G2 power at index 64. White-box tests check the challenge against the official empty and single-cell digests. [c-kzg FK20 implementation](https://github.com/ethereum/c-kzg-4844/blob/7043f4d4dd7cedf510294d1336a24522c423d09d/src/eip7594/fk20.c)
+
+| Official c-kzg Fulu operation | Success output | False claim | Rejected input | Total |
+| --- | ---: | ---: | ---: | ---: |
+| `compute_cells` | 7 | 0 | 4 | 11 |
+| `compute_cells_and_kzg_proofs` | 7 | 0 | 4 | 11 |
+| `recover_cells_and_kzg_proofs` | 4 | 0 | 14 | 18 |
+| `verify_cell_kzg_proof_batch` | 12 | 3 | 17 | 32 |
+| **Total** | **30** | **3** | **39** | **72** |
+
+`demo/verify_bls.py` verifies the pinned c-kzg archive and ceremony setup with SHA-256, runs the Fulu vectors with a single reusable setup, and records totals in `demo/out/bls-oracle-summary.md` and `demo/out/bls-oracle.json`. It also exercises the JSON ceremony format and Deneb compatibility with legacy text setups. [Pinned c-kzg vector archive](https://github.com/ethereum/c-kzg-4844/tree/7043f4d4dd7cedf510294d1336a24522c423d09d/tests)
+
+The full BLS oracle passed **2,048 / 2,048** cases in 62.0 seconds on Windows with a warm download cache. MoonBit checks and tests passed with `--deny-warn` on Wasm, Wasm GC, JS and native. The independent consumer ran on JS and Wasm.
+
+### Native PeerDAS benchmark
+
+The Windows native release run took the median of three executions after one warm-up, with FK20 setup transforms already cached. Recovery uses 64 alternating cells from a dense blob and regenerates all 128 cells and proofs.
+
+| Operation | Median ms |
+| --- | ---: |
+| Generate 128 cells and proofs | 1,760.491 |
+| Recover from 64 of 128 cells | 1,728.568 |
+| Verify a batch of 64 cells | 85.873 |
+
+Raw samples are written to `demo/out/benchmark.json`.
 
 ## Sprint Z6 Beacon Chain BLS signatures
 
@@ -181,7 +212,7 @@ On 2026-12-10, `node demo/studio_browser.js` passed against the locally served G
 
 ## Known Scope Boundaries
 
-- The zk-SNARK, Baby Jubjub, and snarkjs paths use **BN254 (`alt_bn128`)**. Ethereum blob APIs implement Deneb's 4096-field-element blobs. PeerDAS cells are outside the Deneb API scope.
+- The zk-SNARK, Baby Jubjub, and snarkjs paths use **BN254 (`alt_bn128`)**. Ethereum KZG uses BLS12-381 for Deneb blobs and Fusaka PeerDAS cells.
 - `groth16_setup`, `groth16_prove` and `groth16_prove_zkey` require fresh, independently drawn CSPRNG bytes. Deterministic seed APIs are explicitly named for testing.
 - Local setup assumes a trusted operator who protects and discards the trapdoor. For distributed trust, use snarkjs to run and verify both ceremony phases and distribute the authenticated key. Import validates the binary format and points. The verifier pins the VK from the verified ceremony.
 - Proving holds the key and working tables in memory. The largest interoperable case in the suite has a 1,024-point FFT domain. The library provides no constant-time side-channel or secret-memory erasure guarantee.

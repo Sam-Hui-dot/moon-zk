@@ -145,6 +145,22 @@ pub fn eip4844_verify_blob_kzg_proof_batch(BlsKzgSetup, Array[Bytes], Array[Byte
 
 pub fn eip4844_verify_kzg_proof(BlsKzgSetup, BytesView, BytesView, BytesView, BytesView) -> Bool raise ZkError
 
+pub let eip7594_bytes_per_cell : Int32
+
+pub let eip7594_cells_per_ext_blob : Int32
+
+pub fn eip7594_compute_cells(BlsKzgSetup, BytesView) -> Array[Bytes] raise ZkError
+
+pub fn eip7594_compute_cells_and_kzg_proofs(BlsKzgSetup, BytesView) -> (Array[Bytes], Array[Bytes]) raise ZkError
+
+pub let eip7594_field_elements_per_cell : Int32
+
+pub let eip7594_field_elements_per_ext_blob : Int32
+
+pub fn eip7594_recover_cells_and_kzg_proofs(BlsKzgSetup, Array[UInt64], Array[Bytes]) -> (Array[Bytes], Array[Bytes]) raise ZkError
+
+pub fn eip7594_verify_cell_kzg_proof_batch(BlsKzgSetup, Array[Bytes], Array[UInt64], Array[Bytes], Array[Bytes]) -> Bool raise ZkError
+
 pub fn encode_iden3_r1cs(R1cs) -> Bytes
 
 pub fn encode_iden3_wtns(Array[Fr]) -> Bytes

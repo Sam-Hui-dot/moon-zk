@@ -1,9 +1,11 @@
 ///|
-/// Ethereum Deneb trusted setup. Load the authenticated ceremony artifact
+/// Ethereum Deneb and Fulu trusted setup. Load the authenticated ceremony artifact
 /// associated with the network. The Lagrange basis is stored in blob order.
 pub struct BlsKzgSetup {
   priv g1_lagrange : Array[BlsG1]
+  priv g1_monomial : Array[BlsG1]
   priv g2_monomial : Array[BlsG2]
+  priv mut cell_fk20_bases : Array[Array[BlsG1]]?
 }
 
 ///|
@@ -14,11 +16,7 @@ pub let eip4844_bytes_per_blob : Int32 = 131072
 
 ///|
 fn bls_reverse_blob_index(index : Int32) -> Int32 {
-  let mut reversed = 0
-  for i in 0..<12 {
-    reversed = (reversed << 1) | ((index >> i) & 1)
-  }
-  reversed
+  bls_reverse_bits(index, 12)
 }
 
 ///|
@@ -55,11 +53,14 @@ fn bls_setup_build(
   monomial : Array[StringView],
 ) -> BlsKzgSetup raise ZkError {
   let n = eip4844_field_elements_per_blob
-  if g1.length() != n ||
-    g2.length() != 65 ||
-    (!monomial.is_empty() && monomial.length() != n) {
+  if g1.length() != n || g2.length() != 65 {
     raise ZkError::InvalidInput(
       "expected 4096 G1 Lagrange and 65 G2 monomial points",
+    )
+  }
+  if !monomial.is_empty() && monomial.length() != n {
+    raise ZkError::InvalidInput(
+      "expected 4096 G1 monomial points when supplied",
     )
   }
   let generator = bls_setup_g2(g2[0])
@@ -77,10 +78,12 @@ fn bls_setup_build(
   for i, raw in g1 {
     lagrange[bls_reverse_blob_index(i)] = bls_setup_g1(raw)
   }
-  for raw in monomial {
-    let _ = bls_setup_g1(raw)
+  {
+    g1_lagrange: lagrange,
+    g1_monomial: monomial.map(bls_setup_g1),
+    g2_monomial: g2_points,
+    cell_fk20_bases: None,
   }
-  { g1_lagrange: lagrange, g2_monomial: g2_points, }
 }
 
 ///|

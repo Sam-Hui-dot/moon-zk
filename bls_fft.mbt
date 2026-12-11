@@ -1,4 +1,13 @@
 ///|
+fn bls_reverse_bits(index : Int32, bits : Int32) -> Int32 {
+  let mut reversed = 0
+  for i in 0..<bits {
+    reversed = (reversed << 1) | ((index >> i) & 1)
+  }
+  reversed
+}
+
+///|
 /// In-place Radix-2 Cooley-Tukey NTT/FFT over F_r.
 /// `a.length()` must be a power of 2 and `omega` a primitive n-th root of unity.
 pub fn bls_fft_in_place(a : Array[BlsFr], omega : BlsFr) -> Unit raise ZkError {

@@ -243,6 +243,151 @@ test "trusted setup parsers reject empty truncated wrong count and wrong generat
 }
 
 ///|
+fn test_fulu_setup() -> BlsKzgSetup {
+  // tau = 1 suffices for this low-degree polynomial and avoids a ceremony
+  // fixture or FK20 precomputation in the four-target unit tests.
+  {
+    g1_lagrange: [],
+    g1_monomial: Array::make(4096, BlsG1::generator()),
+    g2_monomial: Array::make(65, BlsG2::generator()),
+    cell_fk20_bases: None,
+  }
+}
+
+///|
+test "Fulu blob extension, cell round trip, and 64-cell recovery" {
+  let setup = test_fulu_setup()
+  // P(X) = X^64, so the quotient for every cell is 1.
+  let blob = Buffer()
+  for root in bls_blob_roots {
+    blob.write_bytesview(root.pow(U256::from_u64(64UL)).to_be_bytes()[:])
+  }
+  let blob = blob.to_bytes()
+  let (cells, proofs) = eip7594_compute_cells_and_kzg_proofs(setup, blob[:])
+  assert_eq(eip7594_compute_cells(setup, blob[:]), cells)
+  assert_eq(cells.length(), 128)
+  for i in 0..<64 {
+    assert_eq(cells[i].length(), 2048)
+    assert_eq(cells[i], blob[i * 2048:(i + 1) * 2048].to_owned())
+  }
+  let commitment = BlsG1::generator().to_compressed()
+  assert_eq(proofs, Array::make(128, commitment))
+  let indices = Array::makei(64, i => (2 * i + 1).to_uint64())
+  let half = Array::makei(64, i => cells[2 * i + 1])
+  let (recovered, recovered_proofs) = eip7594_recover_cells_and_kzg_proofs(
+    setup, indices, half,
+  )
+  assert_eq(recovered, cells)
+  assert_eq(recovered_proofs, proofs)
+  assert_true(
+    eip7594_verify_cell_kzg_proof_batch(
+      setup,
+      [commitment, commitment],
+      [0UL, 1UL],
+      [cells[0], cells[1]],
+      [proofs[0], proofs[1]],
+    ),
+  )
+  let corrupted = Bytes::makei(2048, i => {
+    if i == 31 {
+      b'\x00'
+    } else {
+      cells[0][i]
+    }
+  })
+  assert_false(
+    eip7594_verify_cell_kzg_proof_batch(
+      setup,
+      [commitment, commitment],
+      [0UL, 1UL],
+      [corrupted, cells[1]],
+      [proofs[0], proofs[1]],
+    ),
+  )
+}
+
+///|
+test "Fulu rejects malformed recovery or batch input" {
+  let setup = test_fulu_setup()
+  let cells = Array::make(64, Bytes::make(2048, b'\x00'))
+  let indices = Array::makei(64, i => i.to_uint64())
+  assert_true(eip7594_verify_cell_kzg_proof_batch(setup, [], [], [], []))
+  for
+    bad in [
+      [0UL],
+      Array::make(64, 0UL),
+      Array::makei(64, i => (i + 65).to_uint64()),
+    ] {
+    assert_true(
+      (Ok(eip7594_recover_cells_and_kzg_proofs(setup, bad, cells)) catch {
+        e => Err(e)
+      })
+      is Err(InvalidInput(_)),
+    )
+  }
+  assert_true(
+    (Ok(eip7594_recover_cells_and_kzg_proofs(setup, [0UL], [cells[0]])) catch {
+      e => Err(e)
+    })
+    is Err(InvalidInput(_)),
+  )
+  cells[0] = Bytes::make(2048, b'\xff')
+  assert_true(
+    (Ok(eip7594_recover_cells_and_kzg_proofs(setup, indices, cells)) catch {
+      e => Err(e)
+    })
+    is Err(InvalidFieldElement(_)),
+  )
+  let g1 = BlsG1::generator().to_compressed()
+  let non_subgroup = Bytes::makei(48, i => {
+    if i == 0 {
+      b'\x80'
+    } else {
+      b'\x00'
+    }
+  })
+  assert_true(
+    (Ok(
+      eip7594_verify_cell_kzg_proof_batch(setup, [g1], [128UL], [cells[1]], [g1]),
+    ) catch {
+      e => Err(e)
+    })
+    is Err(InvalidInput(_)),
+  )
+  assert_true(
+    (Ok(
+      eip7594_verify_cell_kzg_proof_batch(setup, [g1], [0UL], [cells[1]], [
+        non_subgroup,
+      ]),
+    ) catch {
+      e => Err(e)
+    })
+    is Err(InvalidSubgroup(_)),
+  )
+}
+
+///|
+test "Fulu Fiat-Shamir transcript matches c-kzg challenge vectors" {
+  let empty = cell_batch_challenge([], [], [], [], [])
+  assert_eq(
+    bls_encode_hex(empty.to_be_bytes()[:]),
+    "16689b8c7255c093a96a891e5f71da9b08f7865fc0c3aeb56d9a4851f5ec11c2",
+  )
+  let identity = BlsG1::identity().to_compressed()
+  let single = cell_batch_challenge(
+    [identity],
+    [0],
+    [0UL],
+    [Bytes::make(2048, b'\x00')],
+    [identity],
+  )
+  assert_eq(
+    bls_encode_hex(single.to_be_bytes()[:]),
+    "1000523788309eef9e3f63be097bcae5a4ba5ae6c035d5fc57eab11028749a59",
+  )
+}
+
+///|
 test "RFC 9380 SHA256 XMD checks lengths and expands the empty message" {
   let dst = b"QUUX-V01-CS02-with-expander-SHA256-128"
   assert_eq(sha256_expand_message_xmd(b""[:], dst[:], 0), b"")

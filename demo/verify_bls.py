@@ -53,6 +53,12 @@ DENEB = {
     "verify_blob_kzg_proof": (("blob", "commitment", "proof"), 29),
     "verify_blob_kzg_proof_batch": (("blobs", "commitments", "proofs"), 24),
 }
+FULU = {
+    "compute_cells": (("blob",), 11),
+    "compute_cells_and_kzg_proofs": (("blob",), 11),
+    "recover_cells_and_kzg_proofs": (("cell_indices", "cells"), 18),
+    "verify_cell_kzg_proof_batch": (("commitments", "cell_indices", "cells", "proofs"), 32),
+}
 GETH_ERRORS = {
     "invalid input length": "InvalidInput",
     "invalid field element top bytes": "InvalidFieldElement",
@@ -111,7 +117,7 @@ def geth_cases():
 
 
 def read_vector(raw):
-    """Read the pinned vector YAML subset: hex, booleans, null and hex lists."""
+    """Read the pinned vector YAML subset, including Fulu index and output lists."""
     lines = iter(raw.splitlines())
     first = next(lines)
     if first not in ("input:", "input: []"):
@@ -134,22 +140,47 @@ def read_vector(raw):
         if item and sequence is not None:
             sequence.append(item[1][2:])
             continue
-        field = re.fullmatch(r"  ([a-z_]+):(?: ('0x[0-9a-f]*'|\[\]))?", line)
+        field = re.fullmatch(r"  ([a-z_]+):(?: ('0x[0-9a-f]*'|\[.*))?", line)
         if not field or field[1] in inputs:
             raise ValueError("unexpected vector field")
         key, value = field.groups()
-        sequence = [] if value in (None, "[]") else None
-        inputs[key] = sequence if sequence is not None else value[3:-1]
+        sequence = [] if value is None else None
+        if sequence is not None:
+            inputs[key] = sequence
+        elif value.startswith("["):
+            while not value.endswith("]"):
+                continuation = next(lines, "")
+                if not continuation.startswith("    "):
+                    raise ValueError("expected continued numeric index list")
+                value += continuation.strip()
+            indices = json.loads(value)
+            if not all(type(i) is int and 0 <= i < 2**64 for i in indices):
+                raise ValueError("expected uint64 indices")
+            inputs[key] = indices
+        else:
+            inputs[key] = value[3:-1]
     else:
         raise ValueError("expected vector output")
 
     if line == "output:":
         expected = []
+        nested = None
         for entry in lines:
-            match = re.fullmatch(r"- '(0x[0-9a-f]*)'", entry)
+            match = re.fullmatch(r"(- - |  - |- )'(0x[0-9a-f]*)'", entry)
             if not match:
                 raise ValueError("expected hex item in vector output")
-            expected.append(match[1][2:])
+            prefix, value = match.groups()
+            if prefix == "- - ":
+                if expected and nested is None:
+                    raise ValueError("mixed flat and nested vector output")
+                nested = []
+                expected.append(nested)
+            if prefix == "- " and nested is None:
+                expected.append(value[2:])
+            elif prefix != "- " and nested is not None:
+                nested.append(value[2:])
+            else:
+                raise ValueError("unexpected vector output indentation")
     else:
         value = line.removeprefix("output: ")
         if value in ("true", "false", "null"):
@@ -163,16 +194,16 @@ def read_vector(raw):
     return inputs or scalar_list, expected
 
 
-def deneb_cases():
+def ckzg_cases(operations):
     vectors = download("ckzg.tar.gz", CKZG_ARCHIVE, CKZG_SHA256)
     with tarfile.open(vectors, "r|gz") as archive:
         for member in archive:
-            parts = Path(member.name).parts
-            if (len(parts) != 6 or parts[1] != "tests" or parts[2] not in DENEB
+            parts = PurePosixPath(member.name).parts
+            if (len(parts) != 6 or parts[1] != "tests" or parts[2] not in operations
                     or parts[3] != "kzg-mainnet" or parts[-1] != "data.yaml"):
                 continue
             operation = parts[2]
-            fields, _ = DENEB[operation]
+            fields, _ = operations[operation]
             with archive.extractfile(member) as stream:
                 inputs, output = read_vector(stream.read().decode("ascii"))
             if set(fields) != inputs.keys():
@@ -285,10 +316,10 @@ def utility_cases():
         yield "versioned_hash", name, ["versioned_hash", point.hex()], {"error": kind}
 
 
-def run_suite(cli, scratch, label, cases, setup=None):
+def run_suite(cli, scratch, label, cases, setup=None, *, shared_setup=False):
     results = []
-    for _, group in groupby(cases, key=lambda case: case[0]):
-        group = list(group)
+    groups = [cases] if shared_setup else (list(group) for _, group in groupby(cases, key=lambda case: case[0]))
+    for group in groups:
         payload = scratch / "requests.json"
         payload.write_text(json.dumps([args for _, _, args, _ in group]), encoding="ascii")
         cmd = [str(cli), "bls-vectors", str(payload)]
@@ -327,12 +358,16 @@ def main():
         if len(geth) != 928:
             raise ValueError(f"unexpected Geth vector count: {len(geth)}")
         results = run_suite(cli, scratch, "Geth Pectra", geth)
-        deneb = list(deneb_cases())
-        counts = Counter(op for op, *_ in deneb)
-        if counts != {op: count for op, (_, count) in DENEB.items()}:
+        ckzg = list(ckzg_cases(DENEB | FULU))
+        counts = Counter(op for op, *_ in ckzg)
+        if counts != {op: count for op, (_, count) in (DENEB | FULU).items()}:
             raise ValueError(f"unexpected c-kzg vector counts: {counts}")
+        deneb = [case for case in ckzg if case[0] in DENEB]
+        fulu = [case for case in ckzg if case[0] in FULU]
         setup = trusted_setup()
-        results += run_suite(cli, scratch, "c-kzg Deneb", deneb, setup)
+        results += run_suite(cli, scratch, "c-kzg Deneb", deneb, setup, shared_setup=True)
+        # Reuse a single setup and FK20 precomputation for every Fulu vector.
+        results += run_suite(cli, scratch, "c-kzg Fulu", fulu, setup, shared_setup=True)
         results += run_suite(cli, scratch, "Python arithmetic and encoding",
                              [*arithmetic_cases(), *utility_cases()])
         consensus = list(consensus_cases())
@@ -360,13 +395,22 @@ def main():
         }), encoding="ascii")
         representative = next(case for case in deneb if case[0] == "blob_to_kzg_commitment"
                               and isinstance(case[3], str) and not case[3].startswith("c0"))
-        results += run_suite(cli, scratch, "JSON trusted setup", [representative], setup_json)
+        cells_example = next(case for case in fulu if case[0] == "compute_cells"
+                             and isinstance(case[3], list))
+        results += run_suite(cli, scratch, "JSON trusted setup", [representative, cells_example],
+                             setup_json, shared_setup=True)
+        legacy_setup = scratch / "legacy-setup.txt"
+        legacy_setup.write_text("\n".join([str(g1_count), str(g2_count), *values[:end]]) + "\n",
+                                encoding="ascii")
+        legacy_cell_request = (*cells_example[:3], {"error": "InvalidInput"})
+        results += run_suite(cli, scratch, "Legacy Deneb trusted setup",
+                             [representative, legacy_cell_request], legacy_setup, shared_setup=True)
 
     counts = Counter((row["suite"], row["operation"], row["passed"]) for row in results)
     summary = [
         "# BLS12-381 external conformance", "",
         f"- Geth Pectra vectors at {GETH_COMMIT}",
-        f"- c-kzg Deneb vectors and setup at {CKZG_COMMIT}",
+        f"- c-kzg Deneb and Fulu vectors and setup at {CKZG_COMMIT}",
         f"- Ethereum consensus-spec-tests {CONSENSUS_VERSION} (general)",
         f"- Ethereum bls12-381-tests {BLS_TESTS_VERSION} (BatchVerify)",
         f"- RFC 9380 vectors at {H2C_COMMIT}",
@@ -384,6 +428,8 @@ def main():
         "geth_commit": GETH_COMMIT, "ckzg_commit": CKZG_COMMIT,
         "consensus_version": CONSENSUS_VERSION, "batch_version": BLS_TESTS_VERSION,
         "rfc9380_vectors_commit": H2C_COMMIT, "elapsed_seconds": round(time.perf_counter() - started, 3),
+        "fulu_passed": sum(row["passed"] for row in results if row["suite"] == "c-kzg Fulu"),
+        "fulu_total": len(fulu),
         "passed": passed, "total": len(results), "cases": results,
     }, indent=2) + "\n", encoding="utf-8")
     print(markdown)

@@ -256,6 +256,149 @@ fn bls_json_bytes(value : Json) -> Bytes raise @moon-zk.ZkError {
 }
 
 ///|
+fn bls_json_cell_index(value : Json) -> UInt64 raise @moon-zk.ZkError {
+  guard value is Number(_, ..) else {
+    raise @moon-zk.ZkError::InvalidInput(
+      "expected an unsigned integer cell index",
+    )
+  }
+  @string.parse_uint64(value.stringify()) catch {
+    _ =>
+      raise @moon-zk.ZkError::InvalidInput(
+        "expected an unsigned integer cell index",
+      )
+  }
+}
+
+///|
+fn bls_json_cell_outputs(cells : Array[Bytes], proofs : Array[Bytes]) -> Json {
+  Json::array([
+    Json::array(cells.map(bls_hex_json)),
+    Json::array(proofs.map(bls_hex_json)),
+  ])
+}
+
+///|
+fn bls_cli_cells(
+  setup : @moon-zk.BlsKzgSetup,
+  operation : String,
+  args : ArrayView[Json],
+) -> Json raise @moon-zk.ZkError {
+  match (operation, args) {
+    ("compute_cells", [blob]) =>
+      Json::array(
+        @moon-zk.eip7594_compute_cells(setup, bls_json_bytes(blob)[:]).map(
+          bls_hex_json,
+        ),
+      )
+    ("compute_cells_and_kzg_proofs", [blob]) => {
+      let (cells, proofs) = @moon-zk.eip7594_compute_cells_and_kzg_proofs(
+        setup,
+        bls_json_bytes(blob)[:],
+      )
+      bls_json_cell_outputs(cells, proofs)
+    }
+    ("recover_cells_and_kzg_proofs", [Array(indices), Array(cells)]) => {
+      let (cells, proofs) = @moon-zk.eip7594_recover_cells_and_kzg_proofs(
+        setup,
+        indices.map(bls_json_cell_index),
+        cells.map(bls_json_bytes),
+      )
+      bls_json_cell_outputs(cells, proofs)
+    }
+    (
+      "verify_cell_kzg_proof_batch",
+      [Array(commitments), Array(indices), Array(cells), Array(proofs)],
+    ) =>
+      Json::boolean(
+        @moon-zk.eip7594_verify_cell_kzg_proof_batch(
+          setup,
+          commitments.map(bls_json_bytes),
+          indices.map(bls_json_cell_index),
+          cells.map(bls_json_bytes),
+          proofs.map(bls_json_bytes),
+        ),
+      )
+    _ =>
+      raise @moon-zk.ZkError::InvalidInput(
+        "invalid PeerDAS operation or arguments",
+      )
+  }
+}
+
+///|
+async fn cmd_eip7594(args : Array[String], command : String) -> Int32 {
+  let flags : Map[String, String] = Map([])
+  let input_key = if command == "eip7594-cells" { "--blob" } else { "--input" }
+  let mut cells_only = false
+  let mut i = 1
+  while i < args.length() {
+    let key = args[i]
+    if key == "--cells-only" && command == "eip7594-cells" && !cells_only {
+      cells_only = true
+      i = i + 1
+    } else {
+      if (key != input_key && key != "--setup") || flags.contains(key) {
+        raise @moon-zk.ZkError::InvalidInput(
+          "unexpected or duplicate option \{key}",
+        )
+      }
+      flags[key] = next_flag(args, i, key)
+      i = i + 2
+    }
+  }
+  let path = bls_cli_flag(flags, input_key)
+  let setup = load_bls_setup(bls_cli_flag(flags, "--setup"))
+  if command == "eip7594-cells" {
+    let blob = @fs.read_file(path).binary()
+    if cells_only {
+      println(
+        Json::array(
+          @moon-zk.eip7594_compute_cells(setup, blob[:]).map(bls_hex_json),
+        ).stringify(),
+      )
+    } else {
+      let (cells, proofs) = @moon-zk.eip7594_compute_cells_and_kzg_proofs(
+        setup,
+        blob[:],
+      )
+      println(bls_json_cell_outputs(cells, proofs).stringify())
+    }
+    return 0
+  }
+  guard @json.parse(@fs.read_file(path).text(), reject_duplicate_keys=true)
+    is Object(fields) else {
+    raise @moon-zk.ZkError::InvalidInput(
+      "expected a JSON object with PeerDAS inputs",
+    )
+  }
+  let keys = if command == "eip7594-recover" {
+    ["cell_indices", "cells"]
+  } else {
+    ["commitments", "cell_indices", "cells", "proofs"]
+  }
+  let inputs = keys.map(key => {
+    guard fields.get(key) is Some(value) else {
+      raise @moon-zk.ZkError::InvalidInput("missing JSON field \{key}")
+    }
+    value
+  })
+  if command == "eip7594-recover" {
+    println(
+      bls_cli_cells(setup, "recover_cells_and_kzg_proofs", inputs[:]).stringify(),
+    )
+    return 0
+  }
+  if bls_cli_cells(setup, "verify_cell_kzg_proof_batch", inputs[:]) is True {
+    println("VALID")
+    0
+  } else {
+    println("INVALID")
+    1
+  }
+}
+
+///|
 fn bls_vector_request(
   case : Json,
   setup : @moon-zk.BlsKzgSetup?,
@@ -371,6 +514,20 @@ fn bls_vector_request(
           p.map(bls_json_bytes),
         ),
       )
+    }
+    (
+      "compute_cells"
+      | "compute_cells_and_kzg_proofs"
+      | "recover_cells_and_kzg_proofs"
+      | "verify_cell_kzg_proof_batch",
+      _,
+    ) => {
+      guard setup is Some(setup) else {
+        raise @moon-zk.ZkError::InvalidInput(
+          "this operation requires a trusted setup",
+        )
+      }
+      bls_cli_cells(setup, op, args)
     }
     _ =>
       match setup {

@@ -21,6 +21,7 @@ async fn cmd_bench_bls(args : Array[String]) -> Int32 {
   let pks = keys.map(@moon-zk.bls_sk_to_pk)
   let signatures = keys.map(key => @moon-zk.bls_sign(key, message[:]))
   let aggregate = @moon-zk.bls_aggregate(signatures)
+  let indices = Array::makei(64, i => (2 * i).to_uint64())
   let rows : Array[Json] = []
   for i in 0..<=samples {
     let (pairing, pairing_ms) = timed_ms(() => @moon-zk.bls_pairing(p, q))
@@ -46,6 +47,23 @@ async fn cmd_bench_bls(args : Array[String]) -> Int32 {
     let (aggregate_verified, fast_aggregate_ms) = timed_ms(() => {
       @moon-zk.bls_fast_aggregate_verify(pks, message[:], aggregate[:])
     })
+    let ((cells, cell_proofs), cell_compute_ms) = timed_ms(() => {
+      @moon-zk.eip7594_compute_cells_and_kzg_proofs(setup, blob[:])
+    })
+    let available = Array::makei(64, i => cells[2 * i])
+    let available_proofs = Array::makei(64, i => cell_proofs[2 * i])
+    let commitments = Array::make(64, commitment)
+    let ((recovered, recovered_proofs), cell_recover_ms) = timed_ms(() => {
+      @moon-zk.eip7594_recover_cells_and_kzg_proofs(setup, indices, available)
+    })
+    let (cells_verified, cell_verify_ms) = timed_ms(() => {
+      @moon-zk.eip7594_verify_cell_kzg_proof_batch(
+        setup, commitments, indices, available, available_proofs,
+      )
+    })
+    if recovered != cells || recovered_proofs != cell_proofs || !cells_verified {
+      raise @moon-zk.ZkError::InvalidProof("invalid PeerDAS benchmark result")
+    }
     if !sig_verified || !aggregate_verified {
       raise @moon-zk.ZkError::InvalidProof(
         "invalid BLS signature benchmark result",
@@ -65,6 +83,9 @@ async fn cmd_bench_bls(args : Array[String]) -> Int32 {
           "bls_sign": Json::number(sign_ms),
           "bls_verify": Json::number(sig_verify_ms),
           "bls_fast_aggregate_verify": Json::number(fast_aggregate_ms),
+          "cell_compute": Json::number(cell_compute_ms),
+          "cell_recover_64": Json::number(cell_recover_ms),
+          "cell_verify_64": Json::number(cell_verify_ms),
         }),
       )
     }

@@ -1,6 +1,6 @@
 # moon-zk
 
-Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, with a dependency-free root library. BN254 powers R1CS, Groth16, universal PLONK/KZG, snarkjs interoperability and Ethereum EIP-196/197. BLS12-381 provides the seven Ethereum Pectra **EIP-2537** precompiles and Deneb **EIP-4844** blob commitments and proofs, RFC 9380 hash-to-G2, and Beacon Chain BLS aggregate signatures with proof of possession. The zero-upload Browser Studio runs proof operations, the EIP-2537 byte ABI, and a BLS signature demo locally.
+Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, with a dependency-free root library. BN254 powers R1CS, Groth16, universal PLONK/KZG, snarkjs interoperability and Ethereum EIP-196/197. BLS12-381 provides the seven Ethereum Pectra **EIP-2537** precompiles, Deneb **EIP-4844** blob KZG, Fusaka **EIP-7594** PeerDAS cell KZG, RFC 9380 hash-to-G2, and Beacon Chain BLS aggregate signatures with proof of possession. The zero-upload Browser Studio runs proof operations, the EIP-2537 byte ABI, and a BLS signature demo locally.
 
 - **Live Browser Studio**: https://sam-hui-dot.github.io/moon-zk/
 - **Package version**: `Sam-Hui-dot/moon-zk@0.2.3`
@@ -14,7 +14,7 @@ Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, wi
 | Tower Extensions | `fq2.mbt`, `fq6.mbt`, `fq12.mbt` | $\mathbb{F}_{p^2} \to \mathbb{F}_{p^6} \to \mathbb{F}_{p^{12}}$ Karatsuba arithmetic, sparse `mul_by_034`, Granger-Scott `cyclotomic_square`, Frobenius maps |
 | BN254 Groups & Pairing | `g1.mbt`, `g2.mbt`, `pairing.mbt` | Jacobian projective arithmetic, Pippenger MSM (`g1_msm`, `g2_msm`), strict $G_2$ prime-order subgroup check, Optimal Ate pairing with shared final exponentiation, EIP-196/197 wire codecs |
 | BLS12-381 fields, groups and pairing | bls_fp*.mbt, bls_fr.mbt, bls_fft.mbt, bls_g*.mbt, bls_pairing.mbt | 6- and 4-limb CIOS Montgomery fields, 2³²-order root, signed Pippenger MSM, endomorphism-based subgroup checks and shared final exponentiation |
-| Ethereum BLS precompiles and blobs | bls_map.mbt, eip2537.mbt, bls_kzg_setup.mbt, eip4844.mbt, sha256.mbt | RFC 9380 SWU and isogenies, Pectra byte ABI, Zcash compressed points, Deneb Fiat–Shamir transcripts and batch proof verification |
+| Ethereum BLS precompiles and blobs | bls_map.mbt, eip2537.mbt, bls_kzg_setup.mbt, eip4844.mbt, eip7594.mbt, bls_fk20.mbt, sha256.mbt | Pectra byte ABI, Deneb blob KZG, Fulu Reed–Solomon cell extension and recovery, FK20 cell proofs, and batch verification |
 | Beacon Chain BLS signatures | `bls_hash_to_curve.mbt`, `bls_signature.mbt` | RFC 9380 SHA-256 XMD and G2 hashing, draft-04 POP signatures, Altair wrappers and randomized batch verification |
 | R1CS / QAP / Groth16 | `r1cs.mbt`, `circuit_builder.mbt`, `poseidon.mbt`, `fft.mbt`, `groth16.mbt` | Composable `CircuitBuilder` DSL (`is_zero`, `is_equal`, `mux`, `num2bits`, `less_than`), BN254 Poseidon sponge & arbitrary-depth Merkle circuits (~980+ constraints), $O(n \log n)$ Coset FFT quotient $H(X)$, full Groth16 `setup` / `prove` / `verify` / randomized `groth16_verify_batch` |
 | Universal KZG / PLONK | `kzg.mbt`, `plonk.mbt`, `plonk_circuit.mbt`, `keccak.mbt` | Monomial Powers of Tau import, KZG openings, Fiat–Shamir batched verification, three-wire PLONK gates and five-round proving |
@@ -43,6 +43,27 @@ PROOF=$("$CLI" eip4844-prove --setup trusted_setup.txt --blob blob.bin --commitm
 Use `--z` instead of `--commitment` to compute a point opening. The CLI prints a JSON array containing the proof and y. Verify a point opening with `--z` and `--y` in place of `--blob`. The library also supports `eip4844_verify_blob_kzg_proof_batch`.
 
 The native oracle passed 928 Geth Pectra vectors and all 253 c-kzg Deneb vectors for the six core blob functions. It also passed 681 Python arithmetic and encoding cases and a repeat commitment using the JSON setup. Run `python3 demo/verify_bls.py` for the pinned vectors and `python3 demo/benchmark.py` for same-machine native timings. On the recorded Windows native release run, a BLS12-381 pairing took 6.806 ms, 128-record G1 MSM took 69.083 ms, and Deneb commitment, blob proof and verification took 312.479, 449.148 and 16.594 ms. [Conformance results and benchmark](docs/conformance.md#sprint-z5-bls12-381-and-ethereum-blob-kzg)
+
+### Fusaka PeerDAS cell KZG
+
+Each extended blob contains 8,192 field elements in 128 bit-reversed cells of 64 elements (2,048 bytes) each. The first 64 cells contain the original Deneb blob in byte order. PeerDAS uses the same ceremony setup with 4,096 G1 monomial points in the trailing text section or the JSON `g1_monomial` array. A legacy Deneb setup raises `InvalidInput` for PeerDAS operations that require a setup. [EIP-7594](https://eips.ethereum.org/EIPS/eip-7594) · [Fulu polynomial commitments sampling](https://github.com/ethereum/consensus-specs/blob/v1.6.0/specs/fulu/polynomial-commitments-sampling.md)
+
+| Library API | Result |
+| --- | --- |
+| `eip7594_compute_cells` | All 128 cells |
+| `eip7594_compute_cells_and_kzg_proofs` | Cells and their 128 compressed 48-byte proofs |
+| `eip7594_recover_cells_and_kzg_proofs` | All cells and proofs from 64–128 cells with strictly ascending indices |
+| `eip7594_verify_cell_kzg_proof_batch` | Boolean for well-formed claims, including `true` for an empty batch |
+
+The verifier accepts one commitment, index, cell and proof per claim. Verify untrusted cells before using them for recovery. Malformed encodings, non-subgroup points, indices outside 0–127 and mismatched array lengths raise `ZkError`.
+
+```bash
+"$CLI" eip7594-cells --setup trusted_setup.txt --blob blob.bin
+"$CLI" eip7594-recover --setup trusted_setup.txt --input available.json
+"$CLI" eip7594-verify-batch --setup trusted_setup.txt --input batch.json
+```
+
+Cell generation and recovery print `[cells, proofs]` as a pair of hex arrays. Pass `--cells-only` to generation to print just the cell array. Recovery reads a JSON object with `cell_indices` and `cells`. Verification adds `commitments` and `proofs` to that object and prints `VALID` or `INVALID`. See the [Fulu conformance report](docs/conformance.md#sprint-z7-fusaka-peerdas-cell-kzg).
 
 ### Beacon Chain BLS signatures
 

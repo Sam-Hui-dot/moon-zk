@@ -168,12 +168,16 @@ def benchmark_bls(cli: Path, samples: int) -> dict:
         "bls_sign": "Beacon BLS sign",
         "bls_verify": "Beacon BLS verify",
         "bls_fast_aggregate_verify": "Beacon BLS fast aggregate verify (128 signers)",
+        "cell_compute": "Fulu compute_cells_and_kzg_proofs (128 cells)",
+        "cell_recover_64": "Fulu recover_cells_and_kzg_proofs (64 of 128 cells)",
+        "cell_verify_64": "Fulu verify_cell_kzg_proof_batch (64 cells)",
     }
     print("\n| BLS operation | Median ms |")
     print("| --- | ---: |")
     for key, label in metrics.items():
         print(f"| {label} | {median_ms([row[key] for row in rows], samples):.3f} |")
-    return {"msm_records": 128, "blob_field_elements": 4096, "aggregate_signers": 128, "samples_ms": rows}
+    return {"msm_records": 128, "blob_field_elements": 4096, "aggregate_signers": 128,
+            "fulu_recovery_cells": 64, "fulu_batch_cells": 64, "samples_ms": rows}
 
 
 def main() -> None:

@@ -27,6 +27,9 @@ let usage : String =
   #|moon-zk eip4844-prove --setup PATH --blob BINARY_FILE (--commitment HEX | --z HEX)
   #|moon-zk eip4844-verify --setup PATH --commitment HEX --proof HEX (--blob BINARY_FILE | --z HEX --y HEX)
   #|moon-zk eip4844-versioned-hash --commitment HEX
+  #|moon-zk eip7594-cells --setup PATH --blob BINARY_FILE [--cells-only]
+  #|moon-zk eip7594-recover --setup PATH --input CELLS.json
+  #|moon-zk eip7594-verify-batch --setup PATH --input BATCH.json
   #|moon-zk inspect <cubic|factor|mimc7|merkle_mimc|range8> [--format text|md|json|r1cs-svg|pairing-svg] [--out FILE]
   #|moon-zk bench [--iters N] [--circuit CIRCUIT|poseidon_merkle_d10]
 
@@ -888,6 +891,8 @@ async fn run(args : Array[String]) -> Int32 {
     ) => cmd_bls_signature(args)
     Some("bls-eip2537") => cmd_bls_eip2537(args)
     Some("bls-vectors") => cmd_bls_vectors(args)
+    Some("eip7594-cells" | "eip7594-recover" | "eip7594-verify-batch") =>
+      cmd_eip7594(args, args[0])
     Some(
       "eip4844-commit"
       | "eip4844-prove"
