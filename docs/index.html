@@ -148,7 +148,7 @@
 <body>
   <header>
     <div>
-      <h1>moon-zk Studio <span class="badge">BN254 • Pure MoonBit</span></h1>
+      <h1>moon-zk Studio <span class="badge">BN254 + BLS12-381 • Pure MoonBit</span></h1>
       <div class="subtitle">Browser-local Groth16 and PLONK proofs, R1CS visualizer and snarkjs verification</div>
     </div>
     <div style="display:flex;gap:14px;align-items:center;">
@@ -162,6 +162,7 @@
     <div class="tabs">
       <button class="tab-btn active" id="tab-prover">Interactive Prover</button>
       <button class="tab-btn" id="tab-verifier">External snarkjs Proof Verifier</button>
+      <button class="tab-btn" id="tab-bls">BLS12-381 / EIP-2537</button>
     </div>
 
     <div id="panel-prover" class="grid">
@@ -235,6 +236,30 @@
       </div>
       <div id="ext-status" class="status-bar status-pass" style="margin-top:14px;">Ready</div>
       <div class="svg-box" id="ext-svg"></div>
+    </div>
+    <div id="panel-bls" class="card hidden">
+      <div class="field">
+        <label for="bls-operation">Pectra precompile</label>
+        <select id="bls-operation">
+          <option value="11" data-size="256">0x0b · G1 addition · 256 bytes</option>
+          <option value="12" data-size="160">0x0c · G1 MSM · 160 bytes per record</option>
+          <option value="13" data-size="512">0x0d · G2 addition · 512 bytes</option>
+          <option value="14" data-size="288">0x0e · G2 MSM · 288 bytes per record</option>
+          <option value="15" data-size="384">0x0f · Pairing check · 384 bytes per record</option>
+          <option value="16" data-size="64">0x10 · Map Fp to G1 · 64 bytes</option>
+          <option value="17" data-size="128">0x11 · Map Fp2 to G2 · 128 bytes</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="bls-input">Calldata (hex)</label>
+        <textarea id="bls-input" rows="5" spellcheck="false"></textarea>
+      </div>
+      <div class="actions">
+        <button class="btn btn-primary" id="btn-bls-run">Run locally</button>
+        <button class="btn" id="btn-bls-sample">Load zero input</button>
+      </div>
+      <div id="bls-status" class="status-bar hidden" role="status" style="margin-top:14px"></div>
+      <pre id="bls-output" class="hidden" aria-label="Precompile output"></pre>
     </div>
   </div>
 
@@ -368,19 +393,41 @@
     document.getElementById('btn-tamper').onclick = () => runProve(true);
 
     // Tabs
-    const tabProver = document.getElementById('tab-prover');
-    const tabVerifier = document.getElementById('tab-verifier');
-    const panelProver = document.getElementById('panel-prover');
-    const panelVerifier = document.getElementById('panel-verifier');
-    tabProver.onclick = () => {
-      tabProver.classList.add('active'); tabVerifier.classList.remove('active');
-      panelProver.classList.remove('hidden'); panelVerifier.classList.add('hidden');
+    const tabs = ['prover', 'verifier', 'bls'];
+    for (const tab of tabs) {
+      document.getElementById('tab-' + tab).onclick = () => {
+        for (const id of tabs) {
+          document.getElementById('tab-' + id).classList.toggle('active', id === tab);
+          document.getElementById('panel-' + id).classList.toggle('hidden', id !== tab);
+        }
+        if (tab === 'verifier') runExtVerify();
+      };
+    }
+
+    const blsOperation = document.getElementById('bls-operation');
+    const blsInput = document.getElementById('bls-input');
+    const blsStatus = document.getElementById('bls-status');
+    const blsOutput = document.getElementById('bls-output');
+    function blsSample() {
+      blsInput.value = '0x' + '00'.repeat(Number(blsOperation.selectedOptions[0].dataset.size));
+      blsStatus.classList.add('hidden');
+      blsOutput.classList.add('hidden');
+    }
+    document.getElementById('btn-bls-sample').onclick = blsSample;
+    blsOperation.onchange = blsSample;
+    document.getElementById('btn-bls-run').onclick = () => {
+      const address = Number(blsOperation.value);
+      const result = globalThis.MoonZk.eip2537(address, blsInput.value);
+      const pairingPassed = result.ok && result.hex.endsWith('01');
+      const passed = result.ok && (address !== 15 || pairingPassed);
+      blsStatus.className = 'status-bar ' + (passed ? 'status-pass' : 'status-fail');
+      blsStatus.textContent = !result.ok ? result.error : address === 15
+        ? (pairingPassed ? 'Pairing check passed' : 'Pairing check failed')
+        : 'Precompile completed';
+      blsOutput.textContent = result.ok ? '0x' + result.hex : '';
+      blsOutput.classList.toggle('hidden', !result.ok);
     };
-    tabVerifier.onclick = () => {
-      tabVerifier.classList.add('active'); tabProver.classList.remove('active');
-      panelVerifier.classList.remove('hidden'); panelProver.classList.add('hidden');
-      runExtVerify();
-    };
+    blsSample();
 
     // External snarkjs verifier
     const ext = globalThis.MOON_ZK_PRESETS.externalSnarkjs;

@@ -6,7 +6,12 @@ permissions:
   contents: read
 
 jobs:
-  verify:
+  checks:
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [targets, studio, oracles]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -26,6 +31,7 @@ jobs:
           curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
       - name: Format, multi-target check, unit tests, and CLI builds
+        if: matrix.check == 'targets'
         run: |
           moon version --all
           moon update
@@ -38,6 +44,7 @@ jobs:
           moon build --target wasm --deny-warn cmd/main
           moon build --target native --release --deny-warn cmd/main
       - name: Verify root library from an independent consumer module
+        if: matrix.check == 'targets'
         run: |
           WS="$RUNNER_TEMP/moon-zk-consumer"
           mkdir -p "$WS/library" "$WS/consumer"
@@ -92,15 +99,46 @@ jobs:
             guard svg.contains("moon-zk-r1cs") else {
               abort("missing r1cs svg class")
             }
+            let g1 = @zk.BlsG1::generator()
+            guard g1.is_in_subgroup() && !@zk.bls_pairing(g1, @zk.BlsG2::generator()).is_one() else {
+              abort("BLS12-381 subgroup or pairing check failed")
+            }
+            let identity_pair = Bytes::make(384, b'\x00')
+            let pairing_result = @zk.eip2537_pairing_check(identity_pair[:])
+            guard pairing_result.length() == 32 && pairing_result[31] == b'\x01' else {
+              abort("EIP-2537 rejected the identity pairing")
+            }
+            let versioned = @zk.eip4844_kzg_commitment_to_versioned_hash(g1.to_compressed()[:])
+            guard versioned.length() == 32 && versioned[0] == b'\x01' else {
+              abort("EIP-4844 versioned hash failed")
+            }
             println("consumer: ok")
           }
           EOF
           MOON_WORK="" moon -C "$WS/consumer" run --target js --deny-warn .
           MOON_WORK="" moon -C "$WS/consumer" run --target wasm --deny-warn .
       - name: Build and smoke-test zero-upload browser studio
+        if: matrix.check == 'studio'
         run: |
           python3 demo/build_web.py
       - name: External Oracle (Ethereum EIP-197 + Bidirectional Official snarkjs@0.7.4)
+        if: matrix.check == 'oracles'
         run: |
           python3 demo/verify_zk.py
           cat demo/out/zk-oracle-summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: External Oracle (Geth Pectra + c-kzg Deneb)
+        if: matrix.check == 'oracles'
+        run: |
+          python3 demo/verify_bls.py
+          cat demo/out/bls-oracle-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+  verify:
+    needs: checks
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Require all verification jobs to pass
+        env:
+          CHECK_RESULT: ${{ needs.checks.result }}
+        run: test "$CHECK_RESULT" = success

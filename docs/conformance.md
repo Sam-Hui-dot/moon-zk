@@ -4,11 +4,51 @@
 | --- | --- | --- |
 | **BN254 (`alt_bn128`) Arithmetic** | 4-limb `UInt64` Montgomery fields, extension tower, G1/G2 Jacobian group arithmetic, and signed Pippenger MSM | `demo/verify_arith_fuzz.py`, field and group unit tests, EIP-197, and `snarkjs` |
 | **Ethereum EIP-196 & EIP-197** | `ecAdd (0x06)`, `ecMul (0x07)`, `ecPairing (0x08)`, strict canonical `< p`, on-curve, and $G_2$ prime-order subgroup checks | `pairing_test.mbt` + `demo/verify_zk.py` (7/7 vectors) |
+| **BLS12-381 arithmetic and pairing** | Six-limb Fp, four-limb Fr, extension tower, signed MSM, compressed points, quick subgroup checks and Optimal Ate | bls_wbtest.mbt and Python big integers |
+| **Ethereum EIP-2537 (Pectra)** | All seven byte ABI operations including both RFC 9380 maps | 928 fixed Geth vectors |
+| **Ethereum EIP-4844 blob KZG (Deneb)** | Commitment, point and blob openings, single and batch verification, and versioned hash | All 253 c-kzg core vectors, Python SHA-256, and a JSON-setup commitment check |
 | **Groth16 zk-SNARK & Batch Verify** | `groth16_setup`, `groth16_prove` (signed Pippenger MSM + Coset FFT), `groth16_verify`, Fiat-Shamir randomized `groth16_verify_batch` | `groth16_test.mbt`, `v020_test.mbt`, bidirectional `snarkjs@0.7.4` |
 | **`iden3` Binary `.r1cs` (v1) & `.wtns` (v2)** | BN254 rank-1 constraints with no custom gate definitions or uses (`encode_iden3_r1cs`, `decode_iden3_r1cs`, `encode_iden3_wtns`, `decode_iden3_wtns`) | `v020_test.mbt` round-trip, `correctness_test.mbt` malformed formats, and `demo/verify_zk.py` (1-, 96-, and 132-constraint fixtures) |
 | **snarkjs Groth16 `.zkey` v1** | Ten-section BN254 decoder with lossless round-trip, canonical field and subgroup checks, and direct Groth16 proving with external `.wtns` v2 | `zkey_test.mbt` and `demo/verify_zk.py` with contributed keys at 96, 132 and 989 constraints |
 | **BN254 Poseidon Sponge & Merkle Gadgets** | Grain-LFSR `t=3, R_F=8, R_P=57, alpha=5`, Cauchy MDS, `CircuitBuilder::poseidon2`, arbitrary-depth `circuit_merkle_poseidon` | `v020_test.mbt` + CLI `prove poseidon_merkle` |
 | **EVM Solidity Verifier Export** | `export_solidity_verifier` (`Solidity ^0.8.20` using `0x06`/`0x07`/`0x08`) & `export_solidity_calldata` (EIP-197 `G2 [c1, c0]` order) | `v020_test.mbt` and `demo/verify_zk.py` (8 local deployments) |
+
+## Sprint Z5 BLS12-381 and Ethereum Blob KZG
+
+The Pectra codecs use 64-byte Fp words with 16 zero high bytes and canonical big-endian coordinates. An Fp² word uses `c0` then `c1`. The separate compressed codec uses the Zcash flag layout, encoding G2's x in `c1` then `c0` order. Addition checks curve membership. MSM and pairing also check subgroup membership. Both maps use the RFC 9380 sign, SWU, isogeny and effective cofactor clearing. [EIP-2537](https://eips.ethereum.org/EIPS/eip-2537) · [RFC 9380](https://www.rfc-editor.org/rfc/rfc9380.html)
+
+Deneb commits directly to evaluation-form blobs in the bit-reversed Lagrange basis. Point proofs use the derivative at a requested domain point. SHA-256 derives the individual and batch challenges with the Deneb domain tags. The setup loader accepts the c-kzg text format with or without the appended G1 monomial section and the equivalent JSON arrays. It checks counts, encodings, subgroup membership, and the G2 generator. The caller authenticates the setup artifact and selects the network. [Deneb polynomial commitments](https://github.com/ethereum/consensus-specs/blob/v1.5.0/specs/deneb/polynomial-commitments.md) · [c-kzg setup parser](https://github.com/ethereum/c-kzg-4844/blob/7043f4d4dd7cedf510294d1336a24522c423d09d/src/setup/setup.c)
+
+| Pectra operation | Passed | Deneb operation | Passed |
+| --- | ---: | --- | ---: |
+| G1 addition | 118 / 118 | Blob commitment | 11 / 11 |
+| G1 MSM | 179 / 179 | Compute point proof | 52 / 52 |
+| G2 addition | 118 / 118 | Verify point proof | 122 / 122 |
+| G2 MSM | 178 / 178 | Compute blob proof | 15 / 15 |
+| Pairing check | 115 / 115 | Verify blob proof | 29 / 29 |
+| Map Fp to G1 | 110 / 110 | Batch verify blob proofs | 24 / 24 |
+| Map Fp² to G2 | 110 / 110 | | |
+| **Total** | **928 / 928** | **Total** | **253 / 253** |
+
+The Geth count includes one-record MSM tests. The run also passed 681 deterministic arithmetic and encoding cases and one JSON setup check, for **1,863 / 1,863** total. The arithmetic reference uses Python integers, flat polynomial multiplication and affine curve addition. The suite writes `demo/out/bls-oracle.json` and `demo/out/bls-oracle-summary.md` and keeps the pinned downloads in `demo/.bls-cache/`. [Geth vectors](https://github.com/ethereum/go-ethereum/tree/b9f3a3d964ed3d31e710ec7dd66da9181477ecb2/core/vm/testdata/precompiles) · [c-kzg vectors](https://github.com/ethereum/c-kzg-4844/tree/7043f4d4dd7cedf510294d1336a24522c423d09d/tests)
+
+All four targets passed MoonBit check and test with deny-warn. The Wasm and native release CLI builds passed. The independent JS and Wasm consumer used the public curve, precompile, and versioned-hash APIs. Headless Edge 158.0.4370.61 exercised the BLS panel alongside eight Groth16 and two PLONK presets and recorded zero console errors, warnings, page errors or external requests.
+
+CI runs target and consumer checks, the Studio build and smoke test, and the external oracle suites in parallel. The verify job requires all three jobs to pass.
+
+### Native BLS12-381 benchmark
+
+Measured on Windows 11 with the Intel Core Ultra 9 275HX and MoonBit native release 0.1.20261126. Each value is the median of three measured executions after one warm-up. The 4096-point blob uses deterministic full-width canonical scalars. Blob and MSM file reads and trusted setup parsing happen before the timed operations. The G1 MSM time includes Pectra decoding and subgroup checks.
+
+| Operation | Median ms |
+| --- | ---: |
+| BLS12-381 single pairing | 6.806 |
+| EIP-2537 G1 MSM (128 records) | 69.083 |
+| Deneb blob commitment (4096 values) | 312.479 |
+| Deneb compute_blob_kzg_proof | 449.148 |
+| Deneb verify_blob_kzg_proof | 16.594 |
+
+Raw samples are written to `demo/out/benchmark.json`.
 
 ## Sprint Z4 universal PLONK, KZG and Baby Jubjub
 
@@ -101,7 +141,7 @@ On 2026-12-10, `node demo/studio_browser.js` passed against the locally served G
 
 ## Known Scope Boundaries
 
-- Currently targets **BN254 (`alt_bn128`)** scalar/base fields (BLS12-381 is planned for a future release).
+- The zk-SNARK, Baby Jubjub, and snarkjs paths use **BN254 (`alt_bn128`)**. Ethereum blob APIs implement Deneb's 4096-field-element blobs. PeerDAS cells and BLS signatures are outside their scope.
 - `groth16_setup`, `groth16_prove` and `groth16_prove_zkey` require fresh, independently drawn CSPRNG bytes. Deterministic seed APIs are explicitly named for testing.
 - Local setup assumes a trusted operator who protects and discards the trapdoor. For distributed trust, use snarkjs to run and verify both ceremony phases and distribute the authenticated key. Import validates the binary format and points. The verifier pins the VK from the verified ceremony.
 - Proving holds the key and working tables in memory. The largest interoperable case in the suite has a 1,024-point FFT domain. The library provides no constant-time side-channel or secret-memory erasure guarantee.

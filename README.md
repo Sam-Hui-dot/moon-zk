@@ -1,6 +1,6 @@
 # moon-zk
 
-Pure-MoonBit **BN254 (alt_bn128)** Optimal Ate bilinear pairing, R1CS / QAP / Radix-2 Coset FFT, and **Groth16 and universal PLONK/KZG** provers and verifiers with a dependency-free root library, bidirectional **`snarkjs`** proof and verification-key JSON interoperability, **Ethereum EIP-196 / EIP-197** precompile compatibility, native SVG visualization, and a zero-upload browser studio.
+Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, with a dependency-free root library. BN254 powers R1CS, Groth16, universal PLONK/KZG, snarkjs interoperability and Ethereum EIP-196/197. BLS12-381 provides the seven Ethereum Pectra **EIP-2537** precompiles and Deneb **EIP-4844** blob commitments and proofs. The zero-upload Browser Studio runs proof operations and the EIP-2537 byte ABI locally.
 
 - **Live Browser Studio**: https://sam-hui-dot.github.io/moon-zk/
 - **Package version**: `Sam-Hui-dot/moon-zk@0.2.3`
@@ -13,10 +13,35 @@ Pure-MoonBit **BN254 (alt_bn128)** Optimal Ate bilinear pairing, R1CS / QAP / Ra
 | 256-bit Montgomery Field Arithmetic | `u256.mbt`, `fp.mbt`, `fr.mbt` | 4-limb `UInt64` CIOS Montgomery multiplication, canonical `< p` / `< r` validation, $2^{28}$-th primitive roots of unity in $\mathbb{F}_r$ |
 | Tower Extensions | `fq2.mbt`, `fq6.mbt`, `fq12.mbt` | $\mathbb{F}_{p^2} \to \mathbb{F}_{p^6} \to \mathbb{F}_{p^{12}}$ Karatsuba arithmetic, sparse `mul_by_034`, Granger-Scott `cyclotomic_square`, Frobenius maps |
 | BN254 Groups & Pairing | `g1.mbt`, `g2.mbt`, `pairing.mbt` | Jacobian projective arithmetic, Pippenger MSM (`g1_msm`, `g2_msm`), strict $G_2$ prime-order subgroup check, Optimal Ate pairing with shared final exponentiation, EIP-196/197 wire codecs |
+| BLS12-381 fields, groups and pairing | bls_fp*.mbt, bls_fr.mbt, bls_fft.mbt, bls_g*.mbt, bls_pairing.mbt | 6- and 4-limb CIOS Montgomery fields, 2³²-order root, signed Pippenger MSM, endomorphism-based subgroup checks and shared final exponentiation |
+| Ethereum BLS precompiles and blobs | bls_map.mbt, eip2537.mbt, bls_kzg_setup.mbt, eip4844.mbt, sha256.mbt | RFC 9380 SWU and isogenies, Pectra byte ABI, Zcash compressed points, Deneb Fiat–Shamir transcripts and batch proof verification |
 | R1CS / QAP / Groth16 | `r1cs.mbt`, `circuit_builder.mbt`, `poseidon.mbt`, `fft.mbt`, `groth16.mbt` | Composable `CircuitBuilder` DSL (`is_zero`, `is_equal`, `mux`, `num2bits`, `less_than`), BN254 Poseidon sponge & arbitrary-depth Merkle circuits (~980+ constraints), $O(n \log n)$ Coset FFT quotient $H(X)$, full Groth16 `setup` / `prove` / `verify` / randomized `groth16_verify_batch` |
 | Universal KZG / PLONK | `kzg.mbt`, `plonk.mbt`, `plonk_circuit.mbt`, `keccak.mbt` | Monomial Powers of Tau import, KZG openings, Fiat–Shamir batched verification, three-wire PLONK gates and five-round proving |
 | Baby Jubjub / EdDSA | `jubjub.mbt`, `eddsa.mbt` | ERC-2494 group arithmetic and circuit gadgets, a private-signature Poseidon verification circuit for both proof systems |
 | Interop & Visualization | `snarkjs_codec.mbt`, `iden3_codec.mbt`, `zkey_codec.mbt`, `solidity.mbt`, `viz.mbt`, `report.mbt` | Standard `snarkjs` JSON, binary `.r1cs` v1 and `.wtns` v2, direct proving from Groth16 `.zkey` v1, Solidity verifier and calldata export, R1CS and pairing SVGs |
+
+## BLS12-381 Ethereum APIs
+
+Use `eip2537_precompile` with address `0x0b` through `0x11` and a `BytesView` of the Pectra calldata. The seven named wrappers expose addition, MSM, pairing checks, and the map operations. Pairing check returns a 32-byte big-endian boolean. Length, padding, field encoding, curve and subgroup violations raise `ZkError`. [EIP-2537](https://eips.ethereum.org/EIPS/eip-2537)
+
+Load the network's authenticated ceremony file once through `BlsKzgSetup::from_text` or `BlsKzgSetup::from_json`. Text follows c-kzg's 4096/65 format. JSON takes the `g1_lagrange` and `g2_monomial` arrays, with an optional `g1_monomial` array. The loader validates the points and bit-reverses the Lagrange basis for blob order. Authenticate the artifact independently of the loader. [Ethereum ceremony setup](https://github.com/ethereum/c-kzg-4844/blob/7043f4d4dd7cedf510294d1336a24522c423d09d/src/trusted_setup.txt)
+
+A blob is a 131,072-byte binary file containing 4,096 canonical 32-byte big-endian scalars. Blob commitments and proofs are 48-byte compressed G1 points. Verification returns `false` for a well-formed `false` claim and raises `ZkError` for malformed input. [Deneb polynomial commitments](https://github.com/ethereum/consensus-specs/blob/v1.5.0/specs/deneb/polynomial-commitments.md)
+
+```bash
+moon build --target native --release --deny-warn cmd/main
+CLI=./_build/native/release/build/cmd/main/main  # main.exe on Windows
+
+"$CLI" bls-eip2537 map-fp --file fp64.hex
+COMMITMENT=$("$CLI" eip4844-commit --setup trusted_setup.txt --blob blob.bin)
+PROOF=$("$CLI" eip4844-prove --setup trusted_setup.txt --blob blob.bin --commitment "$COMMITMENT")
+"$CLI" eip4844-verify --setup trusted_setup.txt --blob blob.bin --commitment "$COMMITMENT" --proof "$PROOF"
+"$CLI" eip4844-versioned-hash --commitment "$COMMITMENT"
+```
+
+Use `--z` instead of `--commitment` to compute a point opening. The CLI prints a JSON array containing the proof and y. Verify a point opening with `--z` and `--y` in place of `--blob`. The library also supports `eip4844_verify_blob_kzg_proof_batch`.
+
+The native oracle passed 928 Geth Pectra vectors and all 253 c-kzg Deneb vectors for the six core blob functions. It also passed 681 Python arithmetic and encoding cases and a repeat commitment using the JSON setup. Run `python3 demo/verify_bls.py` for the pinned vectors and `python3 demo/benchmark.py` for same-machine native timings. On the recorded Windows native release run, a BLS12-381 pairing took 6.806 ms, 128-record G1 MSM took 69.083 ms, and Deneb commitment, blob proof and verification took 312.479, 449.148 and 16.594 ms. [Conformance results and benchmark](docs/conformance.md#sprint-z5-bls12-381-and-ethereum-blob-kzg)
 
 ## Library
 

@@ -1,0 +1,120 @@
+///|
+/// Accumulator in homogeneous coordinates on the M-twist, Y²Z = X³ + b'Z³.
+priv struct BlsMillerPoint {
+  mut x : BlsFp2
+  mut y : BlsFp2
+  mut z : BlsFp2
+}
+
+///|
+fn BlsMillerPoint::double_line(
+  self : BlsMillerPoint,
+  p : BlsG1,
+) -> (BlsFp2, BlsFp2, BlsFp2) {
+  let a = self.x.mul(self.y).mul_fp(bls_fp_half_plus_one)
+  let b = self.y.square()
+  let c = self.z.square()
+  let e = bls_g2_b.mul(c.double().add(c))
+  let f = e.double().add(e)
+  let g = b.add(f).mul_fp(bls_fp_half_plus_one)
+  let h = self.y.add(self.z).square().sub(b).sub(c)
+  let i = e.sub(b)
+  let j = self.x.square()
+  let e2 = e.square()
+  self.x = a.mul(b.sub(f))
+  self.y = g.square().sub(e2.double().add(e2))
+  self.z = b.mul(h)
+  (i, j.double().add(j).mul_fp(p.x), h.neg().mul_fp(p.y))
+}
+
+///|
+fn BlsMillerPoint::add_line(
+  self : BlsMillerPoint,
+  q : BlsG2,
+  p : BlsG1,
+) -> (BlsFp2, BlsFp2, BlsFp2) {
+  let theta = self.y.sub(q.y.mul(self.z))
+  let lambda = self.x.sub(q.x.mul(self.z))
+  let d = lambda.square()
+  let e = lambda.mul(d)
+  let f = self.z.mul(theta.square())
+  let g = self.x.mul(d)
+  let h = e.add(f).sub(g.double())
+  self.x = lambda.mul(h)
+  self.y = theta.mul(g.sub(h)).sub(e.mul(self.y))
+  self.z = self.z.mul(e)
+  (
+    theta.mul(q.x).sub(lambda.mul(q.y)),
+    theta.neg().mul_fp(p.x),
+    lambda.mul_fp(p.y),
+  )
+}
+
+///|
+/// Shared Miller loop for the negative BLS12-381 seed x. The M-twist
+/// evaluates the line at (v*P.x, v*w*P.y), hence coefficients 0, 1 and 4.
+pub fn bls_miller_loop(pairs : Array[(BlsG1, BlsG2)]) -> BlsFp12 {
+  let active : Array[(BlsG1, BlsG2, BlsMillerPoint)] = []
+  for (p, q) in pairs {
+    if !p.infinity && !q.infinity {
+      active.push((p, q, { x: q.x, y: q.y, z: BlsFp2::one(), }))
+    }
+  }
+  if active.is_empty() {
+    return BlsFp12::one()
+  }
+  let mut f = BlsFp12::one()
+  for bit = 62; bit >= 0; bit = bit - 1 {
+    f = f.square()
+    for (p, q, t) in active {
+      let (c0, c1, c4) = t.double_line(p)
+      f = f.mul_by_014(c0, c1, c4)
+      if ((bls_seed_abs >> bit) & 1UL) != 0UL {
+        let (c0, c1, c4) = t.add_line(q, p)
+        f = f.mul_by_014(c0, c1, c4)
+      }
+    }
+  }
+  f.conjugate()
+}
+
+///|
+/// Raise to (p^12 - 1)/r. The hard part uses p-x = r*(x-1)^2/3
+/// and r = x^4-x²+1 to decompose (p^4-p²+1)/r in powers of p.
+pub fn bls_final_exponentiation(f : BlsFp12) -> BlsFp12 {
+  guard f.inv() is Some(inverse) else { return BlsFp12::zero() }
+  let easy = f.conjugate().mul(inverse)
+  let easy = easy.frobenius_map(2).mul(easy)
+  let t = easy.cyclotomic_pow_u64((bls_seed_abs + 1UL) / 3UL)
+  let a = t.cyclotomic_pow_u64(bls_seed_abs + 1UL)
+  let ax = a.cyclotomic_pow_u64(bls_seed_abs).conjugate()
+  let ax2 = ax.cyclotomic_pow_u64(bls_seed_abs).conjugate()
+  let ax3 = ax2.cyclotomic_pow_u64(bls_seed_abs).conjugate()
+  easy
+  .mul(ax3.mul(ax.conjugate()))
+  .mul(ax2.mul(a.conjugate()).frobenius_map(1))
+  .mul(ax.frobenius_map(2))
+  .mul(a.frobenius_map(3))
+}
+
+///|
+/// Optimal Ate pairing on BLS12-381 subgroup points.
+pub fn bls_pairing(p : BlsG1, q : BlsG2) -> BlsFp12 {
+  bls_multi_pairing([(p, q)])
+}
+
+///|
+/// Pair subgroup points with one shared final exponentiation.
+pub fn bls_multi_pairing(pairs : Array[(BlsG1, BlsG2)]) -> BlsFp12 {
+  let f = bls_miller_loop(pairs)
+  if f.is_one() {
+    f
+  } else {
+    bls_final_exponentiation(f)
+  }
+}
+
+///|
+pub fn bls_pairing_check(pairs : Array[(BlsG1, BlsG2)]) -> Bool {
+  bls_multi_pairing(pairs).is_one()
+}

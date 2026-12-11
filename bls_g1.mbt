@@ -1,0 +1,434 @@
+///|
+/// Curve constant b for BLS12-381 G1.
+let bls_g1_b : BlsFp = BlsFp::from_u64(4UL)
+
+///|
+/// Affine point on BLS12-381 G1 (y^2 = x^3 + 4 over F_p).
+#derive(Debug, Eq, Hash)
+#valtype
+pub struct BlsG1 {
+  x : BlsFp
+  y : BlsFp
+  infinity : Bool
+}
+
+///|
+pub extend BlsG1 with @debug.Debug::{to_repr}
+
+///|
+pub extend BlsG1 with Eq::{not_equal, equal}
+
+///|
+pub extend BlsG1 with Hash::{hash, hash_combine}
+
+///|
+/// Jacobian projective point on BLS12-381 G1 (represents affine (x/z^2, y/z^3), infinity when z == 0).
+#derive(Debug)
+#valtype
+pub struct BlsG1Projective {
+  x : BlsFp
+  y : BlsFp
+  z : BlsFp
+}
+
+///|
+pub extend BlsG1Projective with @debug.Debug::{to_repr}
+
+///|
+pub fn BlsG1::identity() -> BlsG1 {
+  { x: BlsFp::zero(), y: BlsFp::zero(), infinity: true, }
+}
+
+///|
+/// Generator specified by EIP-2537.
+pub fn BlsG1::generator() -> BlsG1 {
+  {
+    x: BlsFp::from_montgomery({
+      l0: 0x5cb38790fd530c16UL,
+      l1: 0x7817fc679976fff5UL,
+      l2: 0x154f95c7143ba1c1UL,
+      l3: 0xf0ae6acdf3d0e747UL,
+      l4: 0xedce6ecc21dbf440UL,
+      l5: 0x120177419e0bfb75UL,
+    }),
+    y: BlsFp::from_montgomery({
+      l0: 0xbaac93d50ce72271UL,
+      l1: 0x8c22631a7918fd8eUL,
+      l2: 0xdd595f13570725ceUL,
+      l3: 0x51ac582950405194UL,
+      l4: 0x0e1c8c3fad0059c0UL,
+      l5: 0x0bbc3efc5008a26aUL,
+    }),
+    infinity: false,
+  }
+}
+
+///|
+pub fn BlsG1::is_identity(self : BlsG1) -> Bool {
+  self.infinity
+}
+
+///|
+/// Verify whether the point lies on y^2 = x^3 + 4 (identity is always on curve).
+pub fn BlsG1::is_on_curve(self : BlsG1) -> Bool {
+  if self.infinity {
+    return true
+  }
+  self.y.square() == self.x.square().mul(self.x).add(bls_g1_b)
+}
+
+///|
+/// Construct a checked BlsG1 point from (x, y).
+/// Note: (0, 0) is rejected here; use `BlsG1::identity()` or `from_eip2537_bytes` for infinity.
+pub fn BlsG1::from_xy(x : BlsFp, y : BlsFp) -> BlsG1 raise ZkError {
+  let pt : BlsG1 = { x, y, infinity: false, }
+  if !pt.is_on_curve() {
+    raise ZkError::InvalidCurvePoint("BLS12-381 G1 point is off curve")
+  }
+  pt
+}
+
+///|
+/// Construct from coordinates where (0, 0) represents the point at infinity (EIP-2537 convention).
+pub fn BlsG1::from_xy_or_zero(x : BlsFp, y : BlsFp) -> BlsG1 raise ZkError {
+  if x.is_zero() && y.is_zero() {
+    return BlsG1::identity()
+  }
+  BlsG1::from_xy(x, y)
+}
+
+///|
+/// Negate a BlsG1 point.
+pub fn BlsG1::neg(self : BlsG1) -> BlsG1 {
+  if self.infinity {
+    self
+  } else {
+    { x: self.x, y: self.y.neg(), infinity: false, }
+  }
+}
+
+///|
+pub fn BlsG1::to_projective(self : BlsG1) -> BlsG1Projective {
+  if self.infinity {
+    BlsG1Projective::identity()
+  } else {
+    { x: self.x, y: self.y, z: BlsFp::one(), }
+  }
+}
+
+///|
+pub fn BlsG1Projective::identity() -> BlsG1Projective {
+  { x: BlsFp::zero(), y: BlsFp::one(), z: BlsFp::zero(), }
+}
+
+///|
+pub fn BlsG1Projective::generator() -> BlsG1Projective {
+  BlsG1::generator().to_projective()
+}
+
+///|
+pub fn BlsG1Projective::is_identity(self : BlsG1Projective) -> Bool {
+  self.z.is_zero()
+}
+
+///|
+pub fn BlsG1Projective::neg(self : BlsG1Projective) -> BlsG1Projective {
+  if self.is_identity() {
+    self
+  } else {
+    { x: self.x, y: self.y.neg(), z: self.z, }
+  }
+}
+
+///|
+/// Convert Jacobian projective point to canonical affine coordinates.
+pub fn BlsG1Projective::to_affine(self : BlsG1Projective) -> BlsG1 {
+  match self.z.inv() {
+    None => BlsG1::identity()
+    Some(z_inv) => {
+      let z_inv2 = z_inv.square()
+      let z_inv3 = z_inv2.mul(z_inv)
+      { x: self.x.mul(z_inv2), y: self.y.mul(z_inv3), infinity: false, }
+    }
+  }
+}
+
+///|
+/// Jacobian doubling for a = 0 curve (dbl-2009-l).
+pub fn BlsG1Projective::double(self : BlsG1Projective) -> BlsG1Projective {
+  if self.is_identity() || self.y.is_zero() {
+    return BlsG1Projective::identity()
+  }
+  let a = self.x.square()
+  let b = self.y.square()
+  let c = b.square()
+  let d = self.x.add(b).square().sub(a).sub(c).double()
+  let e = a.double().add(a)
+  let f = e.square()
+  let x3 = f.sub(d.double())
+  let c8 = c.double().double().double()
+  let y3 = e.mul(d.sub(x3)).sub(c8)
+  let z3 = self.y.mul(self.z).double()
+  { x: x3, y: y3, z: z3, }
+}
+
+///|
+/// Mixed Jacobian-affine addition (madd-2004-hmv).
+pub fn BlsG1Projective::add_mixed(
+  self : BlsG1Projective,
+  other : BlsG1,
+) -> BlsG1Projective {
+  if other.infinity {
+    return self
+  }
+  if self.is_identity() {
+    return other.to_projective()
+  }
+  let z1z1 = self.z.square()
+  let u2 = other.x.mul(z1z1)
+  let s2 = other.y.mul(self.z).mul(z1z1)
+  if self.x == u2 {
+    if self.y == s2 {
+      return self.double()
+    } else {
+      return BlsG1Projective::identity()
+    }
+  }
+  let h = u2.sub(self.x)
+  let hh = h.square()
+  let hhh = h.mul(hh)
+  let r = s2.sub(self.y)
+  let v = self.x.mul(hh)
+  let x3 = r.square().sub(hhh).sub(v.double())
+  let y3 = r.mul(v.sub(x3)).sub(self.y.mul(hhh))
+  let z3 = self.z.mul(h)
+  { x: x3, y: y3, z: z3, }
+}
+
+///|
+/// General Jacobian addition (add-2007-bl).
+pub fn BlsG1Projective::add(
+  self : BlsG1Projective,
+  other : BlsG1Projective,
+) -> BlsG1Projective {
+  if self.is_identity() {
+    return other
+  }
+  if other.is_identity() {
+    return self
+  }
+  let z1z1 = self.z.square()
+  let z2z2 = other.z.square()
+  let u1 = self.x.mul(z2z2)
+  let u2 = other.x.mul(z1z1)
+  let s1 = self.y.mul(other.z).mul(z2z2)
+  let s2 = other.y.mul(self.z).mul(z1z1)
+  if u1 == u2 {
+    if s1 == s2 {
+      return self.double()
+    } else {
+      return BlsG1Projective::identity()
+    }
+  }
+  let h = u2.sub(u1)
+  let i = h.double().square()
+  let j = h.mul(i)
+  let r = s2.sub(s1).double()
+  let v = u1.mul(i)
+  let x3 = r.square().sub(j).sub(v.double())
+  let y3 = r.mul(v.sub(x3)).sub(s1.mul(j).double())
+  let z3 = self.z.add(other.z).square().sub(z1z1).sub(z2z2).mul(h)
+  { x: x3, y: y3, z: z3, }
+}
+
+///|
+pub fn BlsG1Projective::sub(
+  self : BlsG1Projective,
+  other : BlsG1Projective,
+) -> BlsG1Projective {
+  self.add(other.neg())
+}
+
+///|
+/// Scalar multiplication [s]P using 4-bit fixed window.
+pub fn BlsG1Projective::scalar_mul_u256(
+  self : BlsG1Projective,
+  s : U256,
+) -> BlsG1Projective {
+  if self.is_identity() || s.is_zero() {
+    return BlsG1Projective::identity()
+  }
+  let table : FixedArray[BlsG1Projective] = FixedArray::make(
+    16,
+    BlsG1Projective::identity(),
+  )
+  table[1] = self
+  for i = 2; i < 16; i = i + 1 {
+    table[i] = table[i - 1].add(self)
+  }
+  let mut acc = BlsG1Projective::identity()
+  let top = (s.bit_length() - 1) & -4
+  for offset = top; offset >= 0; offset = offset - 4 {
+    if offset != top {
+      acc = acc.double().double().double().double()
+    }
+    let digit = s.window(offset, 4)
+    if digit != 0 {
+      acc = acc.add(table[digit])
+    }
+  }
+  acc
+}
+
+///|
+pub fn BlsG1Projective::scalar_mul(
+  self : BlsG1Projective,
+  s : BlsFr,
+) -> BlsG1Projective {
+  self.scalar_mul_u256(s.to_u256())
+}
+
+///|
+pub fn BlsG1::scalar_mul(self : BlsG1, s : BlsFr) -> BlsG1Projective {
+  self.to_projective().scalar_mul(s)
+}
+
+///|
+/// Pippenger multi-scalar multiplication: computes sum_i [scalars[i]] * bases[i].
+pub fn bls_g1_msm(
+  bases : Array[BlsG1],
+  scalars : Array[BlsFr],
+) -> BlsG1Projective raise ZkError {
+  if bases.length() != scalars.length() {
+    raise ZkError::InvalidInput(
+      "bls_g1_msm length mismatch: \{bases.length()} bases vs \{scalars.length()} scalars",
+    )
+  }
+  let raw = scalars.map(s => s.to_u256())
+  bls_g1_msm_raw(bases, raw[:])
+}
+
+///|
+fn bls_g1_msm_raw(
+  bases : Array[BlsG1],
+  scalars : ArrayView[U256],
+) -> BlsG1Projective {
+  let active : Array[(BlsG1, U256)] = []
+  let mut bits = 0
+  for i, base in bases {
+    let s = scalars[i]
+    if !base.infinity && !s.is_zero() {
+      active.push((base, s))
+      bits = bits.max(s.bit_length())
+    }
+  }
+  let identity = BlsG1Projective::identity()
+  if active.length() < 8 {
+    let mut acc = identity
+    for (base, s) in active {
+      acc = acc.add(base.to_projective().scalar_mul_u256(s))
+    }
+    return acc
+  }
+
+  let width = msm_window_width(active.length())
+  let bucket_count = 1 << (width - 1)
+  let buckets = FixedArray::make(bucket_count, identity)
+  let negatives = active.map(pair => pair.0.neg())
+  // The extra bit allows the highest signed digit to carry.
+  let top = bits / width * width
+  let mut total = identity
+  for offset = top; offset >= 0; offset = offset - width {
+    for _ in 0..<width {
+      total = total.double()
+    }
+    let mut highest = 0
+    for i, pair in active {
+      let (base, scalar) = pair
+      let digit = scalar.signed_window(offset, width)
+      if digit > 0 {
+        buckets[digit - 1] = buckets[digit - 1].add_mixed(base)
+        highest = highest.max(digit)
+      } else if digit < 0 {
+        buckets[-digit - 1] = buckets[-digit - 1].add_mixed(negatives[i])
+        highest = highest.max(-digit)
+      }
+    }
+    let mut running = identity
+    let mut window_sum = identity
+    for b = highest - 1; b >= 0; b = b - 1 {
+      let bucket = buckets[b]
+      if !bucket.is_identity() {
+        running = running.add(bucket)
+        buckets[b] = identity
+      }
+      window_sum = window_sum.add(running)
+    }
+    total = total.add(window_sum)
+  }
+  total
+}
+
+///|
+pub impl Add for BlsG1Projective with fn add(self, other) {
+  self.add(other)
+}
+
+///|
+pub impl Sub for BlsG1Projective with fn sub(self, other) {
+  self.sub(other)
+}
+
+///|
+pub impl Neg for BlsG1Projective with fn neg(self) {
+  self.neg()
+}
+
+///|
+/// Variable-time equality of the represented Jacobian points.
+pub fn BlsG1Projective::same_point(
+  self : BlsG1Projective,
+  other : BlsG1Projective,
+) -> Bool {
+  if self.is_identity() || other.is_identity() {
+    return self.is_identity() && other.is_identity()
+  }
+  let zz1 = self.z.square()
+  let zz2 = other.z.square()
+  self.x.mul(zz2) == other.x.mul(zz1) &&
+  self.y.mul(zz2).mul(other.z) == other.y.mul(zz1).mul(self.z)
+}
+
+///|
+fn BlsG1Projective::mul_seed(self : BlsG1Projective) -> BlsG1Projective {
+  self.scalar_mul_u256(U256::from_u64(bls_seed_abs)).neg()
+}
+
+///|
+/// Absolute value of the negative BLS12-381 family parameter.
+let bls_seed_abs : UInt64 = 0xd201000000010000UL
+
+///|
+/// G1 endomorphism (x, y) -> (beta*x, y), with beta^3 = 1.
+let bls_g1_beta : BlsFp = BlsFp::from_montgomery({
+  l0: 0x30f1361b798a64e8UL,
+  l1: 0xf3b8ddab7ece5a2aUL,
+  l2: 0x16a8ca3ac61577f7UL,
+  l3: 0xc26a2ff874fd029bUL,
+  l4: 0x3636b76660701c6eUL,
+  l5: 0x051ba4ab241b6160UL,
+})
+
+///|
+pub fn BlsG1::is_in_subgroup(self : BlsG1) -> Bool {
+  if self.infinity {
+    return true
+  }
+  let phi : BlsG1 = { x: self.x.mul(bls_g1_beta), y: self.y, infinity: false, }
+  self
+  .to_projective()
+  .mul_seed()
+  .mul_seed()
+  .neg()
+  .same_point(phi.to_projective())
+}

@@ -291,11 +291,26 @@ pub fn verify_snarkjs_bundle_json(
 }
 
 ///|
+fn verify_eip2537_json(address : Int32, hex : String) -> String {
+  try {
+    let input = @moon-zk.bls_decode_hex(hex)
+    let output = @moon-zk.eip2537_precompile(address, input[:])
+    Json::object({
+      "ok": Json::boolean(true),
+      "hex": Json::string(@moon-zk.bls_encode_hex(output[:])),
+    }).stringify()
+  } catch {
+    err => json_err(err)
+  }
+}
+
+///|
 extern "js" fn register_browser_api(
   prove_fn : (String, String, Int32, Bytes, Bytes, String, Bytes) -> String,
   verify_fn : (String, String, String) -> String,
+  eip2537_fn : (Int32, String) -> String,
 ) -> Unit =
-  #|(proveFn, verifyFn) => {
+  #|(proveFn, verifyFn, eip2537Fn) => {
   #|  globalThis.MoonZk = {
   #|    proveCircuit: (circuit, params = {}, opts = {}) => {
   #|      const crypto = typeof window === "undefined" ? globalThis.crypto : window.crypto;
@@ -315,6 +330,7 @@ extern "js" fn register_browser_api(
   #|        proofEntropy.fill(0);
   #|      }
   #|    },
+  #|    eip2537: (address, hex) => JSON.parse(eip2537Fn(address, hex)),
   #|    verifySnarkjs: (vkJson, publicJson, proofJson) => {
   #|      const vkStr = typeof vkJson === "string" ? vkJson : JSON.stringify(vkJson);
   #|      const pubStr = typeof publicJson === "string" ? publicJson : JSON.stringify(publicJson);
@@ -326,5 +342,7 @@ extern "js" fn register_browser_api(
 
 ///|
 fn main {
-  register_browser_api(prove_circuit_json, verify_snarkjs_bundle_json)
+  register_browser_api(
+    prove_circuit_json, verify_snarkjs_bundle_json, verify_eip2537_json,
+  )
 }

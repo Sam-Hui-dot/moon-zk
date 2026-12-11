@@ -2,6 +2,7 @@
 /.mooncakes/
 /demo/out/
 demo/.snarkjs-cache/
+demo/.bls-cache/
 /docs/moon-zk.js
 /docs/presets.js
 **/__pycache__/

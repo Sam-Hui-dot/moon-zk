@@ -9,6 +9,36 @@ import {
 // Values
 pub let babyjub_suborder : U256
 
+pub fn bls_decode_hex(String) -> Bytes raise ZkError
+
+pub fn bls_encode_hex(BytesView) -> String
+
+pub fn bls_fft_in_place(Array[BlsFr], BlsFr) -> Unit raise ZkError
+
+pub fn bls_final_exponentiation(BlsFp12) -> BlsFp12
+
+pub let bls_fp_modulus : BlsFpLimbs
+
+pub let bls_fr_modulus : U256
+
+pub fn bls_g1_msm(Array[BlsG1], Array[BlsFr]) -> BlsG1Projective raise ZkError
+
+pub fn bls_g2_msm(Array[BlsG2], Array[BlsFr]) -> BlsG2Projective raise ZkError
+
+pub fn bls_ifft_in_place(Array[BlsFr], BlsFr) -> Unit raise ZkError
+
+pub fn bls_map_g1(BlsFp) -> BlsG1
+
+pub fn bls_map_g2(BlsFp2) -> BlsG2
+
+pub fn bls_miller_loop(Array[(BlsG1, BlsG2)]) -> BlsFp12
+
+pub fn bls_multi_pairing(Array[(BlsG1, BlsG2)]) -> BlsFp12
+
+pub fn bls_pairing(BlsG1, BlsG2) -> BlsFp12
+
+pub fn bls_pairing_check(Array[(BlsG1, BlsG2)]) -> Bool
+
 pub fn build_run_summary(R1cs, Array[Fr], Bool) -> ZkRunSummary
 
 pub fn circuit_cubic(Fr) -> (R1cs, Array[Fr]) raise ZkError
@@ -48,6 +78,40 @@ pub fn eip196_ecmul(BytesView) -> Bytes raise ZkError
 pub fn eip197_ecpairing(BytesView) -> Bool raise ZkError
 
 pub fn eip197_encode_pairs(Array[(G1Affine, G2Affine)]) -> Bytes
+
+pub fn eip2537_g1_add(BytesView) -> Bytes raise ZkError
+
+pub fn eip2537_g1_msm(BytesView) -> Bytes raise ZkError
+
+pub fn eip2537_g2_add(BytesView) -> Bytes raise ZkError
+
+pub fn eip2537_g2_msm(BytesView) -> Bytes raise ZkError
+
+pub fn eip2537_map_fp2_to_g2(BytesView) -> Bytes raise ZkError
+
+pub fn eip2537_map_fp_to_g1(BytesView) -> Bytes raise ZkError
+
+pub fn eip2537_pairing_check(BytesView) -> Bytes raise ZkError
+
+pub fn eip2537_precompile(Int32, BytesView) -> Bytes raise ZkError
+
+pub fn eip4844_blob_to_kzg_commitment(BlsKzgSetup, BytesView) -> Bytes raise ZkError
+
+pub let eip4844_bytes_per_blob : Int32
+
+pub fn eip4844_compute_blob_kzg_proof(BlsKzgSetup, BytesView, BytesView) -> Bytes raise ZkError
+
+pub fn eip4844_compute_kzg_proof(BlsKzgSetup, BytesView, BytesView) -> (Bytes, Bytes) raise ZkError
+
+pub let eip4844_field_elements_per_blob : Int32
+
+pub fn eip4844_kzg_commitment_to_versioned_hash(BytesView) -> Bytes raise ZkError
+
+pub fn eip4844_verify_blob_kzg_proof(BlsKzgSetup, BytesView, BytesView, BytesView) -> Bool raise ZkError
+
+pub fn eip4844_verify_blob_kzg_proof_batch(BlsKzgSetup, Array[Bytes], Array[Bytes], Array[Bytes]) -> Bool raise ZkError
+
+pub fn eip4844_verify_kzg_proof(BlsKzgSetup, BytesView, BytesView, BytesView, BytesView) -> Bool raise ZkError
 
 pub fn encode_iden3_r1cs(R1cs) -> Bytes
 
@@ -183,6 +247,8 @@ pub fn render_report_markdown(ZkRunSummary) -> String
 
 pub fn render_report_text(ZkRunSummary) -> String
 
+pub fn sha256(BytesView) -> Bytes
+
 pub fn verify_snarkjs_json(String, String, String) -> Bool raise ZkError
 
 pub fn vk_from_snarkjs_str(String) -> VerifyingKey raise ZkError
@@ -233,6 +299,300 @@ pub(all) struct BabyJubWires {
   x : Wire
   y : Wire
 }
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct BlsFp {
+  v : BlsFpLimbs
+}
+pub fn BlsFp::add(Self, Self) -> Self
+pub fn BlsFp::double(Self) -> Self
+pub fn BlsFp::equal(Self, Self) -> Bool
+pub fn BlsFp::from_be_bytes(BytesView) -> Self raise ZkError
+pub fn BlsFp::from_eip2537_bytes(BytesView) -> Self raise ZkError
+pub fn BlsFp::from_int(Int32) -> Self
+pub fn BlsFp::from_limbs(BlsFpLimbs) -> Self raise ZkError
+pub fn BlsFp::from_u64(UInt64) -> Self
+pub fn BlsFp::hash(Self) -> Int32
+pub fn BlsFp::hash_combine(Self, Hasher) -> Unit
+pub fn BlsFp::inv(Self) -> Self?
+pub fn BlsFp::is_zero(Self) -> Bool
+pub fn BlsFp::lexicographically_largest(Self) -> Bool
+pub fn BlsFp::mul(Self, Self) -> Self
+pub fn BlsFp::neg(Self) -> Self
+pub fn BlsFp::not_equal(Self, Self) -> Bool
+pub fn BlsFp::one() -> Self
+pub fn BlsFp::pow(Self, BlsFpLimbs) -> Self
+pub fn BlsFp::sqrt(Self) -> Self?
+pub fn BlsFp::square(Self) -> Self
+pub fn BlsFp::sub(Self, Self) -> Self
+pub fn BlsFp::to_be_bytes(Self) -> Bytes
+pub fn BlsFp::to_eip2537_bytes(Self) -> Bytes
+pub fn BlsFp::to_limbs(Self) -> BlsFpLimbs
+pub fn BlsFp::to_repr(Self) -> @debug.Repr
+pub fn BlsFp::zero() -> Self
+pub impl Add for BlsFp
+pub impl Mul for BlsFp
+pub impl Neg for BlsFp
+pub impl Sub for BlsFp
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct BlsFp12 {
+  c0 : BlsFp6
+  c1 : BlsFp6
+}
+pub fn BlsFp12::add(Self, Self) -> Self
+pub fn BlsFp12::conjugate(Self) -> Self
+pub fn BlsFp12::cyclotomic_pow_u64(Self, UInt64) -> Self
+pub fn BlsFp12::cyclotomic_square(Self) -> Self
+pub fn BlsFp12::equal(Self, Self) -> Bool
+pub fn BlsFp12::frobenius_map(Self, Int32) -> Self
+pub fn BlsFp12::hash(Self) -> Int32
+pub fn BlsFp12::hash_combine(Self, Hasher) -> Unit
+pub fn BlsFp12::inv(Self) -> Self?
+pub fn BlsFp12::is_one(Self) -> Bool
+pub fn BlsFp12::is_zero(Self) -> Bool
+pub fn BlsFp12::mul(Self, Self) -> Self
+pub fn BlsFp12::mul_by_014(Self, BlsFp2, BlsFp2, BlsFp2) -> Self
+pub fn BlsFp12::neg(Self) -> Self
+pub fn BlsFp12::new(BlsFp6, BlsFp6) -> Self
+pub fn BlsFp12::not_equal(Self, Self) -> Bool
+pub fn BlsFp12::one() -> Self
+pub fn BlsFp12::pow(Self, U256) -> Self
+pub fn BlsFp12::square(Self) -> Self
+pub fn BlsFp12::sub(Self, Self) -> Self
+pub fn BlsFp12::to_repr(Self) -> @debug.Repr
+pub fn BlsFp12::zero() -> Self
+pub impl Add for BlsFp12
+pub impl Mul for BlsFp12
+pub impl Neg for BlsFp12
+pub impl Sub for BlsFp12
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct BlsFp2 {
+  c0 : BlsFp
+  c1 : BlsFp
+}
+pub fn BlsFp2::add(Self, Self) -> Self
+pub fn BlsFp2::conjugate(Self) -> Self
+pub fn BlsFp2::double(Self) -> Self
+pub fn BlsFp2::equal(Self, Self) -> Bool
+pub fn BlsFp2::frobenius_map(Self, Int32) -> Self
+pub fn BlsFp2::from_eip2537_bytes(BytesView) -> Self raise ZkError
+pub fn BlsFp2::hash(Self) -> Int32
+pub fn BlsFp2::hash_combine(Self, Hasher) -> Unit
+pub fn BlsFp2::inv(Self) -> Self?
+pub fn BlsFp2::is_zero(Self) -> Bool
+pub fn BlsFp2::lexicographically_largest(Self) -> Bool
+pub fn BlsFp2::mul(Self, Self) -> Self
+pub fn BlsFp2::mul_by_nonresidue(Self) -> Self
+pub fn BlsFp2::mul_fp(Self, BlsFp) -> Self
+pub fn BlsFp2::neg(Self) -> Self
+pub fn BlsFp2::new(BlsFp, BlsFp) -> Self
+pub fn BlsFp2::not_equal(Self, Self) -> Bool
+pub fn BlsFp2::one() -> Self
+pub fn BlsFp2::sqrt(Self) -> Self?
+pub fn BlsFp2::square(Self) -> Self
+pub fn BlsFp2::sub(Self, Self) -> Self
+pub fn BlsFp2::to_eip2537_bytes(Self) -> Bytes
+pub fn BlsFp2::to_repr(Self) -> @debug.Repr
+pub fn BlsFp2::zero() -> Self
+pub impl Add for BlsFp2
+pub impl Mul for BlsFp2
+pub impl Neg for BlsFp2
+pub impl Sub for BlsFp2
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct BlsFp6 {
+  c0 : BlsFp2
+  c1 : BlsFp2
+  c2 : BlsFp2
+}
+pub fn BlsFp6::add(Self, Self) -> Self
+pub fn BlsFp6::double(Self) -> Self
+pub fn BlsFp6::equal(Self, Self) -> Bool
+pub fn BlsFp6::frobenius_map(Self, Int32) -> Self
+pub fn BlsFp6::hash(Self) -> Int32
+pub fn BlsFp6::hash_combine(Self, Hasher) -> Unit
+pub fn BlsFp6::inv(Self) -> Self?
+pub fn BlsFp6::is_zero(Self) -> Bool
+pub fn BlsFp6::mul(Self, Self) -> Self
+pub fn BlsFp6::mul_by_01(Self, BlsFp2, BlsFp2) -> Self
+pub fn BlsFp6::mul_by_1(Self, BlsFp2) -> Self
+pub fn BlsFp6::mul_by_nonresidue(Self) -> Self
+pub fn BlsFp6::neg(Self) -> Self
+pub fn BlsFp6::new(BlsFp2, BlsFp2, BlsFp2) -> Self
+pub fn BlsFp6::not_equal(Self, Self) -> Bool
+pub fn BlsFp6::one() -> Self
+pub fn BlsFp6::square(Self) -> Self
+pub fn BlsFp6::sub(Self, Self) -> Self
+pub fn BlsFp6::to_repr(Self) -> @debug.Repr
+pub fn BlsFp6::zero() -> Self
+pub impl Add for BlsFp6
+pub impl Mul for BlsFp6
+pub impl Neg for BlsFp6
+pub impl Sub for BlsFp6
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct BlsFpLimbs {
+  l0 : UInt64
+  l1 : UInt64
+  l2 : UInt64
+  l3 : UInt64
+  l4 : UInt64
+  l5 : UInt64
+}
+pub fn BlsFpLimbs::equal(Self, Self) -> Bool
+pub fn BlsFpLimbs::hash(Self) -> Int32
+pub fn BlsFpLimbs::hash_combine(Self, Hasher) -> Unit
+pub fn BlsFpLimbs::new(UInt64, UInt64, UInt64, UInt64, UInt64, UInt64) -> Self
+pub fn BlsFpLimbs::not_equal(Self, Self) -> Bool
+pub fn BlsFpLimbs::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct BlsFr {
+  v : U256
+}
+pub fn BlsFr::add(Self, Self) -> Self
+pub fn BlsFr::double(Self) -> Self
+pub fn BlsFr::equal(Self, Self) -> Bool
+pub fn BlsFr::from_be_bytes(BytesView) -> Self raise ZkError
+pub fn BlsFr::from_decimal(String) -> Self raise ZkError
+pub fn BlsFr::from_hex(String) -> Self raise ZkError
+pub fn BlsFr::from_int(Int32) -> Self
+pub fn BlsFr::from_str(String) -> Self raise ZkError
+pub fn BlsFr::from_u256(U256) -> Self raise ZkError
+pub fn BlsFr::from_u256_mod(U256) -> Self
+pub fn BlsFr::from_u64(UInt64) -> Self
+pub fn BlsFr::hash(Self) -> Int32
+pub fn BlsFr::hash_combine(Self, Hasher) -> Unit
+pub fn BlsFr::inv(Self) -> Self?
+pub fn BlsFr::is_zero(Self) -> Bool
+pub fn BlsFr::mul(Self, Self) -> Self
+pub fn BlsFr::multiplicative_generator() -> Self
+pub fn BlsFr::neg(Self) -> Self
+pub fn BlsFr::not_equal(Self, Self) -> Bool
+pub fn BlsFr::one() -> Self
+pub fn BlsFr::output(Self, &Logger) -> Unit
+pub fn BlsFr::pow(Self, U256) -> Self
+pub fn BlsFr::root_of_unity(Int32) -> Self raise ZkError
+pub fn BlsFr::square(Self) -> Self
+pub fn BlsFr::sub(Self, Self) -> Self
+pub fn BlsFr::to_be_bytes(Self) -> Bytes
+pub fn BlsFr::to_decimal(Self) -> String
+pub fn BlsFr::to_hex(Self) -> String
+pub fn BlsFr::to_repr(Self) -> @debug.Repr
+pub fn BlsFr::to_string(Self) -> String
+pub fn BlsFr::to_u256(Self) -> U256
+pub fn BlsFr::zero() -> Self
+pub impl Add for BlsFr
+pub impl Mul for BlsFr
+pub impl Neg for BlsFr
+pub impl Show for BlsFr
+pub impl Sub for BlsFr
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct BlsG1 {
+  x : BlsFp
+  y : BlsFp
+  infinity : Bool
+}
+pub fn BlsG1::equal(Self, Self) -> Bool
+pub fn BlsG1::from_compressed(BytesView) -> Self raise ZkError
+pub fn BlsG1::from_eip2537_bytes(BytesView) -> Self raise ZkError
+pub fn BlsG1::from_xy(BlsFp, BlsFp) -> Self raise ZkError
+pub fn BlsG1::from_xy_or_zero(BlsFp, BlsFp) -> Self raise ZkError
+pub fn BlsG1::generator() -> Self
+pub fn BlsG1::hash(Self) -> Int32
+pub fn BlsG1::hash_combine(Self, Hasher) -> Unit
+pub fn BlsG1::identity() -> Self
+pub fn BlsG1::is_identity(Self) -> Bool
+pub fn BlsG1::is_in_subgroup(Self) -> Bool
+pub fn BlsG1::is_on_curve(Self) -> Bool
+pub fn BlsG1::neg(Self) -> Self
+pub fn BlsG1::not_equal(Self, Self) -> Bool
+pub fn BlsG1::scalar_mul(Self, BlsFr) -> BlsG1Projective
+pub fn BlsG1::to_compressed(Self) -> Bytes
+pub fn BlsG1::to_eip2537_bytes(Self) -> Bytes
+pub fn BlsG1::to_projective(Self) -> BlsG1Projective
+pub fn BlsG1::to_repr(Self) -> @debug.Repr
+
+#derive(@debug.Debug)
+pub struct BlsG1Projective {
+  x : BlsFp
+  y : BlsFp
+  z : BlsFp
+}
+pub fn BlsG1Projective::add(Self, Self) -> Self
+pub fn BlsG1Projective::add_mixed(Self, BlsG1) -> Self
+pub fn BlsG1Projective::double(Self) -> Self
+pub fn BlsG1Projective::generator() -> Self
+pub fn BlsG1Projective::identity() -> Self
+pub fn BlsG1Projective::is_identity(Self) -> Bool
+pub fn BlsG1Projective::neg(Self) -> Self
+pub fn BlsG1Projective::same_point(Self, Self) -> Bool
+pub fn BlsG1Projective::scalar_mul(Self, BlsFr) -> Self
+pub fn BlsG1Projective::scalar_mul_u256(Self, U256) -> Self
+pub fn BlsG1Projective::sub(Self, Self) -> Self
+pub fn BlsG1Projective::to_affine(Self) -> BlsG1
+pub fn BlsG1Projective::to_repr(Self) -> @debug.Repr
+pub impl Add for BlsG1Projective
+pub impl Neg for BlsG1Projective
+pub impl Sub for BlsG1Projective
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct BlsG2 {
+  x : BlsFp2
+  y : BlsFp2
+  infinity : Bool
+}
+pub fn BlsG2::equal(Self, Self) -> Bool
+pub fn BlsG2::from_compressed(BytesView) -> Self raise ZkError
+pub fn BlsG2::from_eip2537_bytes(BytesView) -> Self raise ZkError
+pub fn BlsG2::from_xy(BlsFp2, BlsFp2) -> Self raise ZkError
+pub fn BlsG2::from_xy_or_zero(BlsFp2, BlsFp2) -> Self raise ZkError
+pub fn BlsG2::generator() -> Self
+pub fn BlsG2::hash(Self) -> Int32
+pub fn BlsG2::hash_combine(Self, Hasher) -> Unit
+pub fn BlsG2::identity() -> Self
+pub fn BlsG2::is_identity(Self) -> Bool
+pub fn BlsG2::is_in_subgroup(Self) -> Bool
+pub fn BlsG2::is_on_curve(Self) -> Bool
+pub fn BlsG2::neg(Self) -> Self
+pub fn BlsG2::not_equal(Self, Self) -> Bool
+pub fn BlsG2::scalar_mul(Self, BlsFr) -> BlsG2Projective
+pub fn BlsG2::to_compressed(Self) -> Bytes
+pub fn BlsG2::to_eip2537_bytes(Self) -> Bytes
+pub fn BlsG2::to_projective(Self) -> BlsG2Projective
+pub fn BlsG2::to_repr(Self) -> @debug.Repr
+
+#derive(@debug.Debug)
+pub struct BlsG2Projective {
+  x : BlsFp2
+  y : BlsFp2
+  z : BlsFp2
+}
+pub fn BlsG2Projective::add(Self, Self) -> Self
+pub fn BlsG2Projective::add_mixed(Self, BlsG2) -> Self
+pub fn BlsG2Projective::double(Self) -> Self
+pub fn BlsG2Projective::generator() -> Self
+pub fn BlsG2Projective::identity() -> Self
+pub fn BlsG2Projective::is_identity(Self) -> Bool
+pub fn BlsG2Projective::neg(Self) -> Self
+pub fn BlsG2Projective::same_point(Self, Self) -> Bool
+pub fn BlsG2Projective::scalar_mul(Self, BlsFr) -> Self
+pub fn BlsG2Projective::scalar_mul_u256(Self, U256) -> Self
+pub fn BlsG2Projective::sub(Self, Self) -> Self
+pub fn BlsG2Projective::to_affine(Self) -> BlsG2
+pub fn BlsG2Projective::to_repr(Self) -> @debug.Repr
+pub impl Add for BlsG2Projective
+pub impl Neg for BlsG2Projective
+pub impl Sub for BlsG2Projective
+
+pub struct BlsKzgSetup {
+  // private fields
+}
+pub fn BlsKzgSetup::from_json(String) -> Self raise ZkError
+pub fn BlsKzgSetup::from_text(String) -> Self raise ZkError
 
 pub struct CircuitBuilder {
   name : String

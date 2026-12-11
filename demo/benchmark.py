@@ -1,5 +1,6 @@
 import argparse
 import json
+import hashlib
 import math
 import platform
 import statistics
@@ -8,6 +9,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from bls_arithmetic_oracle import G1, R, encode_point, group_add
+from verify_bls import trusted_setup
 from verify_zk import (CIRCUITS, DEMO_OUT, ROOT, SNARKJS_VERSION, ensure_native_cli,
                        ensure_oracles, evm_oracle, PLONK_CIRCUITS, prepare_plonk_ptau,
                        prepare_zkey_ceremony, run_cli)
@@ -138,6 +141,38 @@ def benchmark_dual(cli: Path, samples: int) -> dict:
     return {"kzg": kzg, "circuits": rows}
 
 
+def benchmark_bls(cli: Path, samples: int) -> dict:
+    def scalar(namespace, index):
+        digest = hashlib.sha256(namespace + index.to_bytes(4, "big")).digest()
+        return (int.from_bytes(digest, "big") % R).to_bytes(32, "big")
+
+    with tempfile.TemporaryDirectory(prefix="bench-bls-", dir=DEMO_OUT) as temp:
+        scratch = Path(temp)
+        blob = scratch / "blob.bin"
+        msm = scratch / "msm.bin"
+        blob.write_bytes(b"".join(scalar(b"moon-zk deneb benchmark", i) for i in range(4096)))
+        point = G1
+        records = []
+        for i in range(128):
+            records.append(bytes.fromhex(encode_point(point, 1)) + scalar(b"moon-zk msm benchmark", i))
+            point = group_add(point, G1, 1)
+        msm.write_bytes(b"".join(records))
+        rows = json.loads(run_cli(cli, "bench-bls", str(trusted_setup()), str(blob),
+                                  str(msm), str(samples), timeout=120))
+    metrics = {
+        "pairing": "BLS12-381 pairing",
+        "g1_msm": "EIP-2537 G1 MSM (128 records)",
+        "blob_commit": "Deneb blob commitment (4096 values)",
+        "blob_prove": "Deneb compute_blob_kzg_proof",
+        "blob_verify": "Deneb verify_blob_kzg_proof",
+    }
+    print("\n| BLS operation | Median ms |")
+    print("| --- | ---: |")
+    for key, label in metrics.items():
+        print(f"| {label} | {median_ms([row[key] for row in rows], samples):.3f} |")
+    return {"msm_records": 128, "blob_field_elements": 4096, "samples_ms": rows}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Benchmark native release Groth16, PLONK and KZG operations.")
     parser.add_argument("--iters", type=int, default=3, help="samples per measurement (default: 3)")
@@ -196,6 +231,7 @@ def main() -> None:
         "circuits": benchmark_zkeys(cli, args.iters),
     }
     current["dual_proofs"] = benchmark_dual(cli, args.iters)
+    current["bls12_381"] = benchmark_bls(cli, args.iters)
     raw_path = DEMO_OUT / "benchmark.json"
     raw_path.write_text(json.dumps(current, indent=2) + "\n",
                         encoding="utf-8")

@@ -158,6 +158,13 @@ globalThis.window = {
 require('./docs/moon-zk.js');
 require('./docs/presets.js');
 const Z = globalThis.MoonZk;
+const blsPair = Z.eip2537(0x0f, '00'.repeat(384));
+const blsMap = Z.eip2537(0x11, '00'.repeat(128));
+if (!blsPair.ok || blsPair.hex !== '00'.repeat(31) + '01' || !blsMap.ok ||
+    !/^[0-9a-f]{512}$/.test(blsMap.hex) || Z.eip2537(0x0f, '00').ok) {
+  throw new Error('BLS12-381 precompile browser smoke check failed');
+}
+console.log('WEB_SMOKE_OK BLS12-381 pairing, map Fp2 and malformed length');
 for (const c of globalThis.MOON_ZK_PRESETS.circuits) {
   const params = {};
   for (const f of c.fields) if (f.default !== '') params[f.key] = f.default;

@@ -16,6 +16,11 @@ let usage : String =
   #|moon-zk bench-dual CIRCUIT --srs FILE --iters N
   #|moon-zk bench-kzg SRS --degree N --iters N
   #|moon-zk eip197 <hex_input>
+  #|moon-zk bls-eip2537 OP (HEX | --file HEX_FILE)
+  #|moon-zk eip4844-commit --setup PATH --blob BINARY_FILE
+  #|moon-zk eip4844-prove --setup PATH --blob BINARY_FILE (--commitment HEX | --z HEX)
+  #|moon-zk eip4844-verify --setup PATH --commitment HEX --proof HEX (--blob BINARY_FILE | --z HEX --y HEX)
+  #|moon-zk eip4844-versioned-hash --commitment HEX
   #|moon-zk inspect <cubic|factor|mimc7|merkle_mimc|range8> [--format text|md|json|r1cs-svg|pairing-svg] [--out FILE]
   #|moon-zk bench [--iters N] [--circuit CIRCUIT|poseidon_merkle_d10]
 
@@ -868,6 +873,14 @@ async fn run(args : Array[String]) -> Int32 {
     Some("prove-zkey") => cmd_prove_zkey(args)
     Some("verify") => cmd_verify(args)
     Some("eip197") => cmd_eip197(args)
+    Some("bls-eip2537") => cmd_bls_eip2537(args)
+    Some("bls-vectors") => cmd_bls_vectors(args)
+    Some(
+      "eip4844-commit"
+      | "eip4844-prove"
+      | "eip4844-verify"
+      | "eip4844-versioned-hash" as cmd,
+    ) => cmd_eip4844(args, cmd)
     Some("inspect") => cmd_inspect(args)
     Some("kzg-import") => cmd_kzg_import(args)
     Some("plonk-setup") => cmd_plonk(args, false)
@@ -875,6 +888,7 @@ async fn run(args : Array[String]) -> Int32 {
     Some("plonk-verify") => cmd_plonk_verify(args)
     Some("bench-dual") => cmd_bench_dual(args)
     Some("bench-kzg") => cmd_bench_kzg(args)
+    Some("bench-bls") => cmd_bench_bls(args)
     Some("bench") => cmd_bench(args)
     _ => raise @moon-zk.ZkError::InvalidInput(usage)
   }
