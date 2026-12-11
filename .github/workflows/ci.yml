@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [targets, studio, oracles]
+        check: [targets, studio, zk-oracle, bls-oracle]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -30,11 +30,13 @@ jobs:
         run: |
           curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
-      - name: Format, multi-target check, unit tests, and CLI builds
-        if: matrix.check == 'targets'
+      - name: Update MoonBit package registry
         run: |
           moon version --all
           moon update
+      - name: Format, multi-target check, unit tests, and CLI builds
+        if: matrix.check == 'targets'
+        run: |
           moon fmt --check
           for target in wasm wasm-gc js native; do
             echo "=== target: $target ==="
@@ -122,12 +124,12 @@ jobs:
         run: |
           python3 demo/build_web.py
       - name: External Oracle (Ethereum EIP-197 + Bidirectional Official snarkjs@0.7.4)
-        if: matrix.check == 'oracles'
+        if: matrix.check == 'zk-oracle'
         run: |
           python3 demo/verify_zk.py
           cat demo/out/zk-oracle-summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: External Oracle (Geth Pectra + c-kzg Deneb)
-        if: matrix.check == 'oracles'
+        if: matrix.check == 'bls-oracle'
         run: |
           python3 demo/verify_bls.py
           cat demo/out/bls-oracle-summary.md >> "$GITHUB_STEP_SUMMARY"

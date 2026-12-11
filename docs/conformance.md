@@ -34,7 +34,7 @@ The Geth count includes one-record MSM tests. The run also passed 681 determinis
 
 All four targets passed MoonBit check and test with deny-warn. The Wasm and native release CLI builds passed. The independent JS and Wasm consumer used the public curve, precompile, and versioned-hash APIs. Headless Edge 158.0.4370.61 exercised the BLS panel alongside eight Groth16 and two PLONK presets and recorded zero console errors, warnings, page errors or external requests.
 
-CI runs target and consumer checks, the Studio build and smoke test, and the external oracle suites in parallel. The verify job requires all three jobs to pass.
+CI runs target and consumer checks, the Studio build and smoke test, and the BN254 and BLS12-381 external oracle suites in parallel. The verify job requires all four jobs to pass.
 
 ### Native BLS12-381 benchmark
 
