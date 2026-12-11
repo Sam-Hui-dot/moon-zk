@@ -88,6 +88,25 @@ fn build_named_circuit(
   name : String,
   params : Map[String, String],
 ) -> (@moon-zk.R1cs, Array[@moon-zk.Fr]) raise @moon-zk.ZkError {
+  let allowed_inputs = match name {
+    "cubic" => ["x"]
+    "factor" => ["a", "b"]
+    "mimc7" => ["preimage", "key"]
+    "merkle_mimc" => ["leaf", "s0", "s1", "dir0", "dir1"]
+    "poseidon_merkle" =>
+      ["leaf", "s0", "s1", "s2", "s3", "dir0", "dir1", "dir2", "dir3"]
+    "poseidon_commit" => ["val", "preimage", "key"]
+    "eddsa_poseidon" => ["ax", "ay", "rx", "ry", "message", "s"]
+    "range8" => ["val", "salt"]
+    _ => raise @moon-zk.ZkError::InvalidInput("unknown circuit: \{name}")
+  }
+  for key, _ in params {
+    if !allowed_inputs.contains(key) {
+      raise @moon-zk.ZkError::InvalidInput(
+        "unexpected input \{key} for circuit \{name}",
+      )
+    }
+  }
   fn get_fr(k : String, def : String) -> @moon-zk.Fr raise @moon-zk.ZkError {
     let raw = match params.get(k) {
       Some(v) => v
@@ -601,8 +620,9 @@ async fn cmd_verify(args : Array[String]) -> Int32 {
 
 ///|
 fn cmd_eip197(args : Array[String]) -> Int32 raise @moon-zk.ZkError {
-  guard args.length() >= 2 else { raise @moon-zk.ZkError::InvalidInput(usage) }
-  let raw_hex = args[1]
+  guard args is [_, raw_hex] else {
+    raise @moon-zk.ZkError::InvalidInput(usage)
+  }
   let bytes = if raw_hex == "empty" || raw_hex.length() == 0 {
     Bytes::make(0, b'\x00')
   } else {
@@ -638,6 +658,9 @@ async fn cmd_inspect(args : Array[String]) -> Int32 {
       }
       other => raise @moon-zk.ZkError::InvalidInput("unknown flag: \{other}")
     }
+  }
+  guard ["text", "md", "json", "r1cs-svg", "pairing-svg"].contains(format) else {
+    raise @moon-zk.ZkError::InvalidInput("unknown inspect format: \{format}")
   }
   let (r1cs, witness) = build_named_circuit(circuit, params)
   let (pk, vk) = @moon-zk.groth16_setup(r1cs, os_entropy()[:])

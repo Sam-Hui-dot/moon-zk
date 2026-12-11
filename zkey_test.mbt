@@ -273,3 +273,28 @@ test "zkey proving rejects wrong witness header and exhausted entropy" {
     )
   }
 }
+
+///|
+test "zkey rejects every identity setup point" {
+  let (data, at) = zkey_test_fixture()
+  // Section 2 stores alpha, beta G1/G2, gamma G2, and delta G1/G2 in order.
+  for
+    (offset, width) in [
+      (84, 64),
+      (148, 64),
+      (212, 128),
+      (340, 128),
+      (468, 64),
+      (532, 128),
+    ] {
+    let bad = zkey_test_replace(
+      data,
+      at[2] + offset,
+      Bytes::make(width, b'\x00'),
+    )
+    assert_true(
+      (Ok(@moon-zk.zkey_from_bytes(bad[:])) catch { error => Err(error) })
+      is Err(@moon-zk.ZkError::InvalidZkey(_)),
+    )
+  }
+}

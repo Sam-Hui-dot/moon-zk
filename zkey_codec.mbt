@@ -268,10 +268,20 @@ pub fn zkey_from_bytes(data : BytesView) -> Zkey raise ZkError {
     delta_g2: zkey_g2(header, 532),
     ic: zkey_points(sections, 3U, num_public + 1, 64, zkey_g1),
   }
+  let beta_g1 = zkey_g1(header, 148)
+  let delta_g1 = zkey_g1(header, 468)
+  if vk.alpha_g1.is_identity() ||
+    vk.beta_g2.is_identity() ||
+    vk.gamma_g2.is_identity() ||
+    vk.delta_g2.is_identity() ||
+    beta_g1.is_identity() ||
+    delta_g1.is_identity() {
+    raise ZkError::InvalidZkey("Groth16 setup points must be non-identity")
+  }
   let pk : ProvingKey = {
     vk,
-    beta_g1: zkey_g1(header, 148),
-    delta_g1: zkey_g1(header, 468),
+    beta_g1,
+    delta_g1,
     a_query: zkey_points(sections, 5U, num_variables, 64, zkey_g1),
     b_g1_query: zkey_points(sections, 6U, num_variables, 64, zkey_g1),
     b_g2_query: zkey_points(sections, 7U, num_variables, 128, zkey_g2),

@@ -426,6 +426,28 @@ fn prove_from_queries(
 }
 
 ///|
+fn VerifyingKey::is_valid(self : VerifyingKey) -> Bool {
+  if self.ic.is_empty() ||
+    self.alpha_g1.is_identity() ||
+    !self.alpha_g1.is_on_curve() ||
+    self.beta_g2.is_identity() ||
+    !self.beta_g2.is_in_subgroup() ||
+    self.gamma_g2.is_identity() ||
+    !self.gamma_g2.is_in_subgroup() ||
+    self.delta_g2.is_identity() ||
+    !self.delta_g2.is_in_subgroup() {
+    return false
+  }
+  // Unused public wires and a zero constant term can have identity IC points.
+  for point in self.ic {
+    if !point.is_on_curve() {
+      return false
+    }
+  }
+  true
+}
+
+///|
 /// Verify a Groth16 proof using a single 4-term shared final-exponentiation pairing check:
 /// e(-A, B) * e(alpha, beta) * e(vk_x, gamma) * e(C, delta) == 1.
 pub fn groth16_verify(
@@ -433,6 +455,9 @@ pub fn groth16_verify(
   public_inputs : Array[Fr],
   proof : Proof,
 ) -> Bool raise ZkError {
+  if !vk.is_valid() {
+    return false
+  }
   if public_inputs.length() + 1 != vk.ic.length() {
     raise ZkError::InvalidProof(
       "public input count \{public_inputs.length()} does not match vk.ic.length() - 1 = \{vk.ic.length() - 1}",
@@ -494,11 +519,14 @@ pub fn groth16_verify_batch(
       "batch size mismatch: \{k} proofs vs \{public_inputs_list.length()} public input lists",
     )
   }
-  if k == 0 {
-    return true
-  }
   if k == 1 {
     return groth16_verify(vk, public_inputs_list[0], proofs[0])
+  }
+  if !vk.is_valid() {
+    return false
+  }
+  if k == 0 {
+    return true
   }
   // 1. Validate every proof's curve/subgroup membership and public input arity
   let transcript : Array[Fr] = [

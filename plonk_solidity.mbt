@@ -6,7 +6,7 @@ pub fn export_plonk_solidity_calldata(
 ) -> String {
   let words = []
   for point in proof.commitments() {
-    let (x, y) = plonk_solidity_xy(point)
+    let (x, y) = solidity_g1_coordinates(point)
     words.push(jstr(x))
     words.push(jstr(y))
   }
@@ -17,28 +17,24 @@ pub fn export_plonk_solidity_calldata(
 }
 
 ///|
-fn plonk_solidity_xy(point : G1Affine) -> (String, String) {
-  if point.is_identity() {
-    ("0", "0")
-  } else {
-    (point.x.to_decimal(), point.y.to_decimal())
-  }
-}
-
-///|
 fn plonk_solidity_g2(point : G2Affine) -> String {
-  "\{point.x.c1.to_decimal()}, \{point.x.c0.to_decimal()}, \{point.y.c1.to_decimal()}, \{point.y.c0.to_decimal()}"
+  let (x1, x2, y1, y2) = solidity_g2_coordinates(point)
+  "\{x1}, \{x2}, \{y1}, \{y2}"
 }
 
 ///|
 /// Export an EVM verifier pinned to this circuit's PLONK key.
+/// Returns an empty string if the verification key is invalid.
 pub fn export_plonk_solidity_verifier(vk : PlonkVerificationKey) -> String {
+  vk.check() catch {
+    _ => return ""
+  }
   let n = 1 << vk.power
   let w = try! Fr::root_of_unity(vk.power)
   let inv_n = Fr::from_int(n).inv().unwrap()
   let fixed = []
   for point in vk.fixed_commitments {
-    let (x, y) = plonk_solidity_xy(point)
+    let (x, y) = solidity_g1_coordinates(point)
     fixed.push(x)
     fixed.push(y)
   }

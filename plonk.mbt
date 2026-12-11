@@ -476,9 +476,15 @@ fn PlonkVerificationKey::check(
     self.power > 26 ||
     self.num_public < 0 ||
     self.num_public > 1 << self.power ||
+    self.fixed_commitments.length() != 8 ||
     self.tau_g2.is_identity() ||
     !self.tau_g2.is_in_subgroup() {
     raise ZkError::InvalidProof("invalid PLONK verification key")
+  }
+  for point in self.fixed_commitments {
+    if !point.is_on_curve() {
+      raise ZkError::InvalidProof("invalid PLONK fixed commitment")
+    }
   }
   let n = U256::from_u64(1UL << self.power)
   let k1n = self.k1.pow(n)
@@ -510,6 +516,7 @@ fn plonk_verify_checked(
   public : Array[Fr],
   proof : PlonkProof,
 ) -> Bool raise ZkError {
+  vk.check()
   if public.length() != vk.num_public {
     return false
   }

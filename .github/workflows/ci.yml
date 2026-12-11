@@ -41,7 +41,9 @@ jobs:
         run: |
           WS="$RUNNER_TEMP/moon-zk-consumer"
           mkdir -p "$WS/library" "$WS/consumer"
-          cp moon.mod moon.pkg error.mbt u256.mbt fp.mbt fr.mbt fq2.mbt fq6.mbt fq12.mbt g1.mbt g2.mbt pairing.mbt r1cs.mbt fft.mbt groth16.mbt snarkjs_codec.mbt circuit_builder.mbt poseidon.mbt iden3_codec.mbt zkey_codec.mbt solidity.mbt viz.mbt report.mbt "$WS/library/"
+          cp moon.mod moon.pkg "$WS/library/"
+          git ls-files -z -- ':(top,glob)*.mbt' ':(top,glob,exclude)*_test.mbt' ':(top,glob,exclude)*_wbtest.mbt' |
+            xargs -0 -r cp -t "$WS/library/"
           printf 'members = ["library", "consumer"]\n' > "$WS/moon.work"
           cat > "$WS/consumer/moon.mod" << 'EOF'
           name = "consumer/zk-check"
@@ -64,6 +66,27 @@ jobs:
             let proof = @zk.groth16_prove_deterministic_for_test(pk, r1cs, witness, blinding_seed=2UL)
             guard @zk.groth16_verify(vk, r1cs.public_inputs(witness), proof) else {
               abort("groth16 verify failed")
+            }
+            let circuit = @zk.plonk_compile(r1cs)
+            let setup_entropy = Bytes::make(2048, b'\x11')
+            let srs = @zk.kzg_local_setup(circuit.domain_size() + 5, setup_entropy[:])
+            let point = @zk.Fr::from_u64(3UL)
+            let poly = [@zk.Fr::one()]
+            let commitment = @zk.kzg_commit(srs, poly)
+            let opening = @zk.kzg_open(srs, poly, point)
+            guard @zk.kzg_verify(srs.verifier_point(), commitment, point, opening) else {
+              abort("KZG opening verification failed")
+            }
+            let plonk_pk = @zk.plonk_setup(srs, circuit)
+            let proof_entropy = Bytes::make(2048, b'\x24')
+            let plonk_proof = @zk.plonk_prove(srs, plonk_pk, witness, proof_entropy[:])
+            guard @zk.plonk_verify(plonk_pk.vk, r1cs.public_inputs(witness), plonk_proof) else {
+              abort("PLONK verify failed")
+            }
+            let identity = @zk.BabyJubPoint::identity()
+            let signature : @zk.EddsaPoseidonSignature = { r: identity, s: @zk.Fr::zero() }
+            guard !@zk.eddsa_poseidon_verify(identity, point, signature) else {
+              abort("EdDSA accepted an identity key and signature")
             }
             let svg = @zk.render_r1cs_svg(r1cs, witness=Some(witness))
             guard svg.contains("moon-zk-r1cs") else {
