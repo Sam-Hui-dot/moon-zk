@@ -165,6 +165,13 @@ if (!blsPair.ok || blsPair.hex !== '00'.repeat(31) + '01' || !blsMap.ok ||
   throw new Error('BLS12-381 precompile browser smoke check failed');
 }
 console.log('WEB_SMOKE_OK BLS12-381 pairing, map Fp2 and malformed length');
+const beacon = Z.blsSignatureDemo('626561636f6e');
+const changed = Z.blsSignatureDemo('626561636f6e00', '626561636f6e');
+if (!beacon.ok || !beacon.verified || !/^[0-9a-f]{192}$/.test(beacon.aggregate) ||
+    !changed.ok || changed.verified || beacon.aggregate !== changed.aggregate) {
+  throw new Error('Beacon BLS aggregate browser smoke check failed');
+}
+console.log('WEB_SMOKE_OK Beacon BLS sign, aggregate and tamper detection');
 for (const c of globalThis.MOON_ZK_PRESETS.circuits) {
   const params = {};
   for (const f of c.fields) if (f.default !== '') params[f.key] = f.default;

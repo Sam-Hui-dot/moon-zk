@@ -298,7 +298,14 @@ async function main() {
     await page.locator('#btn-bls-run').click();
     await requireStatus(page, '#bls-status', 'pass', /Precompile completed/);
     assert.match(await page.locator('#bls-output').textContent(), /^0x[0-9a-f]{512}$/);
-    console.log('STUDIO_OK BLS12-381 pairing, map Fp2 and malformed length');
+    await page.locator('#btn-bls-sign').click();
+    await requireStatus(page, '#bls-sign-status', 'pass', /^Aggregate signature verified$/);
+    const blsSignatureOutput = await page.locator('#bls-sign-output').textContent();
+    assert.match(blsSignatureOutput, /Aggregate signature\n0x[0-9a-f]{192}$/);
+    await page.locator('#btn-bls-tamper').click();
+    await requireStatus(page, '#bls-sign-status', 'fail', /^Aggregate signature rejected$/);
+    assert.equal(await page.locator('#bls-sign-output').textContent(), blsSignatureOutput);
+    console.log('STUDIO_OK BLS12-381 pairing, map Fp2, aggregate signatures and malformed inputs');
     await page.locator('#tab-prover').click();
     const plonkCount = await inspectPlonk(page, ptau, bundle);
     assert.deepEqual(issues, { error: [], warning: [], pageerror: [] });

@@ -51,7 +51,8 @@ fn BlsMillerPoint::add_line(
 }
 
 ///|
-/// Shared Miller loop for the negative BLS12-381 seed x. The M-twist
+/// Unchecked Miller loop. Both points of every pair must belong to their
+/// prime-order subgroups. The M-twist
 /// evaluates the line at (v*P.x, v*w*P.y), hence coefficients 0, 1 and 4.
 pub fn bls_miller_loop(pairs : Array[(BlsG1, BlsG2)]) -> BlsFp12 {
   let active : Array[(BlsG1, BlsG2, BlsMillerPoint)] = []
@@ -98,13 +99,13 @@ pub fn bls_final_exponentiation(f : BlsFp12) -> BlsFp12 {
 }
 
 ///|
-/// Optimal Ate pairing on BLS12-381 subgroup points.
+/// Unchecked Optimal Ate pairing. Use bls_pairing_checked for untrusted points.
 pub fn bls_pairing(p : BlsG1, q : BlsG2) -> BlsFp12 {
   bls_multi_pairing([(p, q)])
 }
 
 ///|
-/// Pair subgroup points with one shared final exponentiation.
+/// Unchecked multi-pairing for subgroup points with one final exponentiation.
 pub fn bls_multi_pairing(pairs : Array[(BlsG1, BlsG2)]) -> BlsFp12 {
   let f = bls_miller_loop(pairs)
   if f.is_one() {
@@ -115,6 +116,29 @@ pub fn bls_multi_pairing(pairs : Array[(BlsG1, BlsG2)]) -> BlsFp12 {
 }
 
 ///|
+/// Optimal Ate pairing with subgroup validation of both input points.
+pub fn bls_pairing_checked(p : BlsG1, q : BlsG2) -> BlsFp12 raise ZkError {
+  bls_multi_pairing_checked([(p, q)])
+}
+
+///|
+/// Validate every input point, including pairs containing an identity.
+pub fn bls_multi_pairing_checked(
+  pairs : Array[(BlsG1, BlsG2)],
+) -> BlsFp12 raise ZkError {
+  for (p, q) in pairs {
+    if !p.is_on_curve() || !q.is_on_curve() {
+      raise ZkError::InvalidCurvePoint("BLS12-381 pairing input is off curve")
+    }
+    p.require_subgroup()
+    q.require_subgroup()
+  }
+  bls_multi_pairing(pairs)
+}
+
+///|
+/// Check the pairing product, returning false on any invalid subgroup input.
 pub fn bls_pairing_check(pairs : Array[(BlsG1, BlsG2)]) -> Bool {
-  bls_multi_pairing(pairs).is_one()
+  let result = bls_multi_pairing_checked(pairs) catch { _ => return false }
+  result.is_one()
 }

@@ -12,6 +12,15 @@ async fn cmd_bench_bls(args : Array[String]) -> Int32 {
   let msm = @fs.read_file(msm_path).binary()
   let p = @moon-zk.BlsG1::generator()
   let q = @moon-zk.BlsG2::generator()
+  let message = b"moon-zk Beacon BLS benchmark"
+  let sk = @moon-zk.bls_key_gen(Bytes::make(32, b'\x42')[:])
+  let pk = @moon-zk.bls_sk_to_pk(sk)
+  let keys = Array::makei(128, i => {
+    @moon-zk.bls_key_gen(Bytes::make(32, i.to_byte())[:])
+  })
+  let pks = keys.map(@moon-zk.bls_sk_to_pk)
+  let signatures = keys.map(key => @moon-zk.bls_sign(key, message[:]))
+  let aggregate = @moon-zk.bls_aggregate(signatures)
   let rows : Array[Json] = []
   for i in 0..<=samples {
     let (pairing, pairing_ms) = timed_ms(() => @moon-zk.bls_pairing(p, q))
@@ -30,6 +39,18 @@ async fn cmd_bench_bls(args : Array[String]) -> Int32 {
         proof[:],
       )
     })
+    let (signature, sign_ms) = timed_ms(() => @moon-zk.bls_sign(sk, message[:]))
+    let (sig_verified, sig_verify_ms) = timed_ms(() => {
+      @moon-zk.bls_verify(pk[:], message[:], signature[:])
+    })
+    let (aggregate_verified, fast_aggregate_ms) = timed_ms(() => {
+      @moon-zk.bls_fast_aggregate_verify(pks, message[:], aggregate[:])
+    })
+    if !sig_verified || !aggregate_verified {
+      raise @moon-zk.ZkError::InvalidProof(
+        "invalid BLS signature benchmark result",
+      )
+    }
     if pairing.is_one() || !verified || msm_output.length() != 128 {
       raise @moon-zk.ZkError::InvalidProof("invalid BLS benchmark result")
     }
@@ -41,6 +62,9 @@ async fn cmd_bench_bls(args : Array[String]) -> Int32 {
           "blob_commit": Json::number(commit_ms),
           "blob_prove": Json::number(proof_ms),
           "blob_verify": Json::number(verify_ms),
+          "bls_sign": Json::number(sign_ms),
+          "bls_verify": Json::number(sig_verify_ms),
+          "bls_fast_aggregate_verify": Json::number(fast_aggregate_ms),
         }),
       )
     }

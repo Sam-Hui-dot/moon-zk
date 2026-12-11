@@ -16,9 +16,14 @@ keywords = [
   "bn254",
   "pairing",
   "cryptography",
+  "bls12-381",
+  "eip-2537",
+  "eip-4844",
+  "kzg",
+  "bls-signature",
 ]
 
-description = "Pure-MoonBit BN254 optimal Ate bilinear pairing, R1CS/QAP/FFT, Groth16 and universal PLONK/KZG zk-SNARKs, Baby Jubjub EdDSA circuits with snarkjs/EIP-197 interoperability and zero-upload browser studio"
+description = "Pure-MoonBit BN254 optimal Ate bilinear pairing, R1CS/QAP/FFT, Groth16 and universal PLONK/KZG zk-SNARKs, Baby Jubjub EdDSA circuits with snarkjs/EIP-197 interoperability, BLS12-381 pairings, EIP-2537 precompiles, EIP-4844 blob KZG, Beacon Chain BLS signatures with proof of possession, and a zero-upload browser studio"
 
 preferred_target = "wasm"
 

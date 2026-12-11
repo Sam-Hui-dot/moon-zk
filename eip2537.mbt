@@ -294,7 +294,7 @@ pub fn eip2537_pairing_check(input : BytesView) -> Bytes raise ZkError {
     q.require_subgroup()
     pairs.push((p, q))
   }
-  let valid = bls_pairing_check(pairs)
+  let valid = bls_multi_pairing(pairs).is_one()
   Bytes::makei(32, i => if i == 31 && valid { b'\x01' } else { b'\x00' })
 }
 

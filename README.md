@@ -1,6 +1,6 @@
 # moon-zk
 
-Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, with a dependency-free root library. BN254 powers R1CS, Groth16, universal PLONK/KZG, snarkjs interoperability and Ethereum EIP-196/197. BLS12-381 provides the seven Ethereum Pectra **EIP-2537** precompiles and Deneb **EIP-4844** blob commitments and proofs. The zero-upload Browser Studio runs proof operations and the EIP-2537 byte ABI locally.
+Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, with a dependency-free root library. BN254 powers R1CS, Groth16, universal PLONK/KZG, snarkjs interoperability and Ethereum EIP-196/197. BLS12-381 provides the seven Ethereum Pectra **EIP-2537** precompiles and Deneb **EIP-4844** blob commitments and proofs, RFC 9380 hash-to-G2, and Beacon Chain BLS aggregate signatures with proof of possession. The zero-upload Browser Studio runs proof operations, the EIP-2537 byte ABI, and a BLS signature demo locally.
 
 - **Live Browser Studio**: https://sam-hui-dot.github.io/moon-zk/
 - **Package version**: `Sam-Hui-dot/moon-zk@0.2.3`
@@ -15,6 +15,7 @@ Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, wi
 | BN254 Groups & Pairing | `g1.mbt`, `g2.mbt`, `pairing.mbt` | Jacobian projective arithmetic, Pippenger MSM (`g1_msm`, `g2_msm`), strict $G_2$ prime-order subgroup check, Optimal Ate pairing with shared final exponentiation, EIP-196/197 wire codecs |
 | BLS12-381 fields, groups and pairing | bls_fp*.mbt, bls_fr.mbt, bls_fft.mbt, bls_g*.mbt, bls_pairing.mbt | 6- and 4-limb CIOS Montgomery fields, 2³²-order root, signed Pippenger MSM, endomorphism-based subgroup checks and shared final exponentiation |
 | Ethereum BLS precompiles and blobs | bls_map.mbt, eip2537.mbt, bls_kzg_setup.mbt, eip4844.mbt, sha256.mbt | RFC 9380 SWU and isogenies, Pectra byte ABI, Zcash compressed points, Deneb Fiat–Shamir transcripts and batch proof verification |
+| Beacon Chain BLS signatures | `bls_hash_to_curve.mbt`, `bls_signature.mbt` | RFC 9380 SHA-256 XMD and G2 hashing, draft-04 POP signatures, Altair wrappers and randomized batch verification |
 | R1CS / QAP / Groth16 | `r1cs.mbt`, `circuit_builder.mbt`, `poseidon.mbt`, `fft.mbt`, `groth16.mbt` | Composable `CircuitBuilder` DSL (`is_zero`, `is_equal`, `mux`, `num2bits`, `less_than`), BN254 Poseidon sponge & arbitrary-depth Merkle circuits (~980+ constraints), $O(n \log n)$ Coset FFT quotient $H(X)$, full Groth16 `setup` / `prove` / `verify` / randomized `groth16_verify_batch` |
 | Universal KZG / PLONK | `kzg.mbt`, `plonk.mbt`, `plonk_circuit.mbt`, `keccak.mbt` | Monomial Powers of Tau import, KZG openings, Fiat–Shamir batched verification, three-wire PLONK gates and five-round proving |
 | Baby Jubjub / EdDSA | `jubjub.mbt`, `eddsa.mbt` | ERC-2494 group arithmetic and circuit gadgets, a private-signature Poseidon verification circuit for both proof systems |
@@ -42,6 +43,26 @@ PROOF=$("$CLI" eip4844-prove --setup trusted_setup.txt --blob blob.bin --commitm
 Use `--z` instead of `--commitment` to compute a point opening. The CLI prints a JSON array containing the proof and y. Verify a point opening with `--z` and `--y` in place of `--blob`. The library also supports `eip4844_verify_blob_kzg_proof_batch`.
 
 The native oracle passed 928 Geth Pectra vectors and all 253 c-kzg Deneb vectors for the six core blob functions. It also passed 681 Python arithmetic and encoding cases and a repeat commitment using the JSON setup. Run `python3 demo/verify_bls.py` for the pinned vectors and `python3 demo/benchmark.py` for same-machine native timings. On the recorded Windows native release run, a BLS12-381 pairing took 6.806 ms, 128-record G1 MSM took 69.083 ms, and Deneb commitment, blob proof and verification took 312.479, 449.148 and 16.594 ms. [Conformance results and benchmark](docs/conformance.md#sprint-z5-bls12-381-and-ethereum-blob-kzg)
+
+### Beacon Chain BLS signatures
+
+`bls_key_gen` derives a nonzero key from at least 32 secret random bytes and optional `key_info`. The POP ciphersuite consumes message bytes and encodes public keys as 48-byte compressed G1 and signatures as 96-byte compressed G2. A consensus application passes the signing root it computed for the relevant fork and domain. [Beacon Chain BLS signatures](https://ethereum.github.io/consensus-specs/specs/phase0/beacon-chain/#bls-signatures)
+
+Use `bls_pop_prove` and `bls_pop_verify` to register keys before aggregating. Call `bls_fast_aggregate_verify` for a shared message and `bls_aggregate_verify` for distinct messages. The Altair wrapper `bls_eth_fast_aggregate_verify` also accepts an empty signer set with the canonical infinity signature. `bls_eth_aggregate_pubkeys` validates and sums a nonempty list of keys. `bls_batch_verify` checks independent signatures, including repeated messages, using at least 32 fresh secret CSPRNG bytes drawn after the batch is fixed. [BLS draft-04](https://datatracker.ietf.org/doc/html/draft-irtf-cfrg-bls-signature-04#section-3.3) · [Altair BLS extensions](https://ethereum.github.io/consensus-specs/specs/altair/bls/)
+
+For application-supplied DSTs, `sha256_expand_message_xmd` and `bls_hash_to_g2` expose the RFC 9380 primitives. Use `bls_pairing_checked`, `bls_multi_pairing_checked`, or `bls_pairing_check` with untrusted curve points. The low-level `bls_pairing`, `bls_multi_pairing`, and `bls_miller_loop` require prevalidated subgroup points. [RFC 9380](https://www.rfc-editor.org/rfc/rfc9380.html#section-8.8.2)
+
+```bash
+"$CLI" bls-pubkey "$SK_HEX"
+"$CLI" bls-sign "$SK_HEX" "$MESSAGE_HEX"
+"$CLI" bls-verify "$PK_HEX" "$MESSAGE_HEX" "$SIGNATURE_HEX"
+"$CLI" bls-aggregate "$SIGNATURE1_HEX" "$SIGNATURE2_HEX"
+"$CLI" bls-fast-aggregate-verify "$MESSAGE_HEX" "$AGGREGATE_HEX" "$PK1_HEX" "$PK2_HEX"
+```
+
+The native oracle passed 80/80 Phase 0 and Altair cases from `consensus-spec-tests` v1.5.0, 1/1 official signature-set case from `ethereum/bls12-381-tests` v0.1.0, and 25/25 RFC 9380 cases. The full BLS oracle, including Pectra and Deneb, passed 1,973/1,973 in 50.4 seconds on Windows with cached vectors. On the same machine, native release medians were 6.194 ms to sign, 13.130 ms to verify, and 69.730 ms to verify a same-message aggregate from 128 signers. [Conformance details](docs/conformance.md#sprint-z6-beacon-chain-bls-signatures)
+
+CLI secret keys use canonical 32-byte big-endian hex. Command-line signing is for local fixtures because arguments may appear in shell history or process listings. The library's secret-key operations use variable-time arithmetic. [Vector coverage and timings](docs/conformance.md#sprint-z6-beacon-chain-bls-signatures)
 
 ## Library
 

@@ -165,12 +165,15 @@ def benchmark_bls(cli: Path, samples: int) -> dict:
         "blob_commit": "Deneb blob commitment (4096 values)",
         "blob_prove": "Deneb compute_blob_kzg_proof",
         "blob_verify": "Deneb verify_blob_kzg_proof",
+        "bls_sign": "Beacon BLS sign",
+        "bls_verify": "Beacon BLS verify",
+        "bls_fast_aggregate_verify": "Beacon BLS fast aggregate verify (128 signers)",
     }
     print("\n| BLS operation | Median ms |")
     print("| --- | ---: |")
     for key, label in metrics.items():
         print(f"| {label} | {median_ms([row[key] for row in rows], samples):.3f} |")
-    return {"msm_records": 128, "blob_field_elements": 4096, "samples_ms": rows}
+    return {"msm_records": 128, "blob_field_elements": 4096, "aggregate_signers": 128, "samples_ms": rows}
 
 
 def main() -> None:

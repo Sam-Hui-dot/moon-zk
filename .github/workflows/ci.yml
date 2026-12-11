@@ -105,6 +105,14 @@ jobs:
             guard g1.is_in_subgroup() && !@zk.bls_pairing(g1, @zk.BlsG2::generator()).is_one() else {
               abort("BLS12-381 subgroup or pairing check failed")
             }
+            let sk = @zk.BlsFr::from_u64(42UL)
+            let msg = b"moon-zk consumer"
+            let pk = @zk.bls_sk_to_pk(sk)
+            let sig = @zk.bls_sign(sk, msg[:])
+            guard @zk.bls_verify(pk[:], msg[:], sig[:]) &&
+              @zk.bls_fast_aggregate_verify([pk], msg[:], sig[:]) else {
+              abort("BLS signature verification failed")
+            }
             let identity_pair = Bytes::make(384, b'\x00')
             let pairing_result = @zk.eip2537_pairing_check(identity_pair[:])
             guard pairing_result.length() == 32 && pairing_result[31] == b'\x01' else {
@@ -128,7 +136,7 @@ jobs:
         run: |
           python3 demo/verify_zk.py
           cat demo/out/zk-oracle-summary.md >> "$GITHUB_STEP_SUMMARY"
-      - name: External Oracle (Geth Pectra + c-kzg Deneb)
+      - name: External Oracle (Geth Pectra, c-kzg Deneb, RFC 9380 and Beacon BLS)
         if: matrix.check == 'bls-oracle'
         run: |
           python3 demo/verify_bls.py

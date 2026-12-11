@@ -260,6 +260,18 @@
       </div>
       <div id="bls-status" class="status-bar hidden" role="status" style="margin-top:14px"></div>
       <pre id="bls-output" class="hidden" aria-label="Precompile output"></pre>
+      <h3>Beacon BLS signatures</h3>
+      <p>Two fixed demo keys sign the same message and combine their signatures for local verification.</p>
+      <div class="field">
+        <label for="bls-sign-message">Message (hex)</label>
+        <input id="bls-sign-message" type="text" spellcheck="false" value="0x626561636f6e" />
+      </div>
+      <div class="actions">
+        <button class="btn btn-primary" id="btn-bls-sign">Sign and verify aggregate</button>
+        <button class="btn" id="btn-bls-tamper">Verify changed message</button>
+      </div>
+      <div id="bls-sign-status" class="status-bar hidden" role="status" style="margin-top:14px"></div>
+      <pre id="bls-sign-output" class="hidden" aria-label="Public keys and signatures"></pre>
     </div>
   </div>
 
@@ -428,6 +440,26 @@
       blsOutput.classList.toggle('hidden', !result.ok);
     };
     blsSample();
+
+    const blsMessage = document.getElementById('bls-sign-message');
+    const blsSignStatus = document.getElementById('bls-sign-status');
+    const blsSignOutput = document.getElementById('bls-sign-output');
+    function runBlsSign(tamper) {
+      const message = blsMessage.value.trim();
+      const result = globalThis.MoonZk.blsSignatureDemo(tamper ? message + '00' : message, message);
+      blsSignStatus.className = 'status-bar ' + (result.verified ? 'status-pass' : 'status-fail');
+      blsSignStatus.textContent = !result.ok ? result.error : result.verified
+        ? 'Aggregate signature verified'
+        : 'Aggregate signature rejected';
+      blsSignOutput.classList.toggle('hidden', !result.ok);
+      blsSignOutput.textContent = result.ok ? [
+        ...result.publicKeys.map((key, i) => 'Public key ' + (i + 1) + '\n0x' + key),
+        ...result.signatures.map((sig, i) => 'Signature ' + (i + 1) + '\n0x' + sig),
+        'Aggregate signature\n0x' + result.aggregate,
+      ].join('\n\n') : '';
+    }
+    document.getElementById('btn-bls-sign').onclick = () => runBlsSign(false);
+    document.getElementById('btn-bls-tamper').onclick = () => runBlsSign(true);
 
     // External snarkjs verifier
     const ext = globalThis.MOON_ZK_PRESETS.externalSnarkjs;

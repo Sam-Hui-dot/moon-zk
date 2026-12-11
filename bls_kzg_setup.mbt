@@ -62,18 +62,20 @@ fn bls_setup_build(
       "expected 4096 G1 Lagrange and 65 G2 monomial points",
     )
   }
-  let lagrange = Array::make(n, BlsG1::identity())
-  for i, raw in g1 {
-    lagrange[bls_reverse_blob_index(i)] = bls_setup_g1(raw)
-  }
-  let g2_points : Array[BlsG2] = Array(capacity=g2.length())
-  for raw in g2 {
-    g2_points.push(bls_setup_g2(raw))
-  }
-  if g2_points[0] != BlsG2::generator() {
+  let generator = bls_setup_g2(g2[0])
+  if generator != BlsG2::generator() {
     raise ZkError::InvalidCurvePoint(
       "trusted setup G2[0] must be the canonical generator",
     )
+  }
+  let g2_points : Array[BlsG2] = Array(capacity=g2.length())
+  g2_points.push(generator)
+  for i in 1..<g2.length() {
+    g2_points.push(bls_setup_g2(g2[i]))
+  }
+  let lagrange = Array::make(n, BlsG1::identity())
+  for i, raw in g1 {
+    lagrange[bls_reverse_blob_index(i)] = bls_setup_g1(raw)
   }
   for raw in monomial {
     let _ = bls_setup_g1(raw)

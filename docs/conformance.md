@@ -7,11 +7,51 @@
 | **BLS12-381 arithmetic and pairing** | Six-limb Fp, four-limb Fr, extension tower, signed MSM, compressed points, quick subgroup checks and Optimal Ate | bls_wbtest.mbt and Python big integers |
 | **Ethereum EIP-2537 (Pectra)** | All seven byte ABI operations including both RFC 9380 maps | 928 fixed Geth vectors |
 | **Ethereum EIP-4844 blob KZG (Deneb)** | Commitment, point and blob openings, single and batch verification, and versioned hash | All 253 c-kzg core vectors, Python SHA-256, and a JSON-setup commitment check |
+| **RFC 9380 SHA-256 XMD and BLS12381G2 RO** | SHA-256 XMD with oversized DST handling, hash-to-field and two cofactor-cleared SWU maps | RFC 9380 Appendices J.10.1, K.1 and K.2 |
+| **Ethereum consensus BLS12-381 POP** | Draft-04 key generation, G1 public keys, G2 signatures, proof of possession, Altair wrappers and randomized batch verification | Ethereum Phase 0 and Altair fixtures and BLS batch extension |
 | **Groth16 zk-SNARK & Batch Verify** | `groth16_setup`, `groth16_prove` (signed Pippenger MSM + Coset FFT), `groth16_verify`, Fiat-Shamir randomized `groth16_verify_batch` | `groth16_test.mbt`, `v020_test.mbt`, bidirectional `snarkjs@0.7.4` |
 | **`iden3` Binary `.r1cs` (v1) & `.wtns` (v2)** | BN254 rank-1 constraints with no custom gate definitions or uses (`encode_iden3_r1cs`, `decode_iden3_r1cs`, `encode_iden3_wtns`, `decode_iden3_wtns`) | `v020_test.mbt` round-trip, `correctness_test.mbt` malformed formats, and `demo/verify_zk.py` (1-, 96-, and 132-constraint fixtures) |
 | **snarkjs Groth16 `.zkey` v1** | Ten-section BN254 decoder with lossless round-trip, canonical field and subgroup checks, and direct Groth16 proving with external `.wtns` v2 | `zkey_test.mbt` and `demo/verify_zk.py` with contributed keys at 96, 132 and 989 constraints |
 | **BN254 Poseidon Sponge & Merkle Gadgets** | Grain-LFSR `t=3, R_F=8, R_P=57, alpha=5`, Cauchy MDS, `CircuitBuilder::poseidon2`, arbitrary-depth `circuit_merkle_poseidon` | `v020_test.mbt` + CLI `prove poseidon_merkle` |
 | **EVM Solidity Verifier Export** | `export_solidity_verifier` (`Solidity ^0.8.20` using `0x06`/`0x07`/`0x08`) & `export_solidity_calldata` (EIP-197 `G2 [c1, c0]` order) | `v020_test.mbt` and `demo/verify_zk.py` (8 local deployments) |
+
+## Sprint Z6 Beacon Chain BLS signatures
+
+RFC 9380 XMD uses a 64-byte zero pad and accepts up to 8,160 output bytes with SHA-256. DSTs longer than 255 bytes are hashed with the RFC prefix. Hash-to-G2 reduces four 64-byte big-endian integers modulo the base-field prime, forms two Fp² values in coefficient order, and adds their mapped subgroup points. The EIP-2537 G2 map already applies the effective cofactor. Cofactor multiplication distributes over the sum. [RFC 9380](https://www.rfc-editor.org/rfc/rfc9380.html#section-8.8.2)
+
+The signing and possession domains are separate. Fast aggregate verification requires prior proof of possession for each key. As required by this API, `bls_aggregate_verify` rejects duplicate messages. The draft-04 POP aggregate algorithm itself permits repeats for registered keys. The Altair wrapper accepts the canonical infinity signature with zero keys. Batch verification uses nonzero Fr coefficients derived from caller entropy with HMAC-SHA256 and rejection sampling. Secret-key operations use variable-time arithmetic and provide no secret-memory erasure guarantee. [BLS draft-04](https://datatracker.ietf.org/doc/html/draft-irtf-cfrg-bls-signature-04) · [Altair BLS extensions](https://ethereum.github.io/consensus-specs/specs/altair/bls/)
+
+The v1.5.0 `general.tar.gz` release covers 34 positive and 46 negative Phase 0 and Altair BLS cases. Ethereum publishes one BatchVerify case in its separate `bls12-381-tests` v0.1.0 release. Four local batch cases check swapped signatures, mismatched counts, malformed encoding and short entropy. The white-box tests also exercise KeyGen, PoP, and cancellation of opposite signature offsets. [Consensus test release](https://github.com/ethereum/consensus-spec-tests/releases/tag/v1.5.0) · [Ethereum BLS test release](https://github.com/ethereum/bls12-381-tests/releases/tag/v0.1.0)
+
+| Source | Operation | Passed |
+| --- | --- | ---: |
+| Ethereum consensus-spec-tests | `sign` | 10 / 10 |
+| Ethereum consensus-spec-tests | `verify` | 28 / 28 |
+| Ethereum consensus-spec-tests | `aggregate` | 5 / 5 |
+| Ethereum consensus-spec-tests | `fast_aggregate_verify` | 12 / 12 |
+| Ethereum consensus-spec-tests | `eth_fast_aggregate_verify` | 12 / 12 |
+| Ethereum consensus-spec-tests | `aggregate_verify` | 5 / 5 |
+| Ethereum consensus-spec-tests | `eth_aggregate_pubkeys` | 8 / 8 |
+| Ethereum bls12-381-tests | `batch_verify` | 1 / 1 |
+| Local negative cases | `batch_verify` | 4 / 4 |
+| RFC 9380 K.1 and K.2 | SHA-256 XMD, including long DST | 20 / 20 |
+| RFC 9380 J.10.1 | BLS12381G2 random-oracle hash-to-curve | 5 / 5 |
+
+The full BLS oracle passed **1,973 / 1,973** in 50.4 seconds with a warm download cache on 2026-12-11. The script verifies SHA-256 for the consensus, batch and RFC bundles and writes `demo/out/bls-oracle-summary.md` and `demo/out/bls-oracle.json`. [RFC 9380 hash-to-G2 vectors](https://www.rfc-editor.org/rfc/rfc9380.html#appendix-J.10.1) · [RFC 9380 expander vectors](https://www.rfc-editor.org/rfc/rfc9380.html#appendix-K)
+
+`moon check` and `moon test` passed with `--deny-warn` on all four targets. Wasm and native passed 71 tests each. Wasm GC and JS passed 68 each. Both CLI builds passed, and the independent JS and Wasm consumer exercised signing and both single and fast aggregate verification. Headless Edge 158.0.4370.61 verified the Studio's two-key aggregate and rejected a changed message. The browser recorded zero console errors, warnings, page errors and external requests.
+
+### Native signature benchmark
+
+Measured on Windows 11 with the Intel Core Ultra 9 275HX and MoonBit native release 0.1.20261126. Each median covers three executions after a warm-up. The benchmark prepares the keys and the 128-signature aggregate before timing. Fast aggregate verification includes decoding, subgroup checks and public-key aggregation.
+
+| Operation | Median ms |
+| --- | ---: |
+| `bls_sign` | 6.194 |
+| `bls_verify` | 13.130 |
+| `bls_fast_aggregate_verify` (128 signers) | 69.730 |
+
+Raw samples are written to `demo/out/benchmark.json`.
 
 ## Sprint Z5 BLS12-381 and Ethereum Blob KZG
 
@@ -141,7 +181,7 @@ On 2026-12-10, `node demo/studio_browser.js` passed against the locally served G
 
 ## Known Scope Boundaries
 
-- The zk-SNARK, Baby Jubjub, and snarkjs paths use **BN254 (`alt_bn128`)**. Ethereum blob APIs implement Deneb's 4096-field-element blobs. PeerDAS cells and BLS signatures are outside their scope.
+- The zk-SNARK, Baby Jubjub, and snarkjs paths use **BN254 (`alt_bn128`)**. Ethereum blob APIs implement Deneb's 4096-field-element blobs. PeerDAS cells are outside the Deneb API scope.
 - `groth16_setup`, `groth16_prove` and `groth16_prove_zkey` require fresh, independently drawn CSPRNG bytes. Deterministic seed APIs are explicitly named for testing.
 - Local setup assumes a trusted operator who protects and discards the trapdoor. For distributed trust, use snarkjs to run and verify both ceremony phases and distribute the authenticated key. Import validates the binary format and points. The verifier pins the VK from the verified ceremony.
 - Proving holds the key and working tables in memory. The largest interoperable case in the suite has a 1,024-point FFT domain. The library provides no constant-time side-channel or secret-memory erasure guarantee.

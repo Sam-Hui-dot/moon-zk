@@ -16,6 +16,12 @@ let usage : String =
   #|moon-zk bench-dual CIRCUIT --srs FILE --iters N
   #|moon-zk bench-kzg SRS --degree N --iters N
   #|moon-zk eip197 <hex_input>
+  #|moon-zk bls-pubkey SK_HEX
+  #|moon-zk bls-sign SK_HEX MESSAGE_HEX
+  #|moon-zk bls-verify PK_HEX MESSAGE_HEX SIGNATURE_HEX
+  #|moon-zk bls-aggregate SIGNATURE_HEX [SIGNATURE_HEX ...]
+  #|moon-zk bls-fast-aggregate-verify MESSAGE_HEX SIGNATURE_HEX PK_HEX [PK_HEX ...]
+  #|  Fast aggregate verification assumes proof of possession for every public key.
   #|moon-zk bls-eip2537 OP (HEX | --file HEX_FILE)
   #|moon-zk eip4844-commit --setup PATH --blob BINARY_FILE
   #|moon-zk eip4844-prove --setup PATH --blob BINARY_FILE (--commitment HEX | --z HEX)
@@ -873,6 +879,13 @@ async fn run(args : Array[String]) -> Int32 {
     Some("prove-zkey") => cmd_prove_zkey(args)
     Some("verify") => cmd_verify(args)
     Some("eip197") => cmd_eip197(args)
+    Some(
+      "bls-pubkey"
+      | "bls-sign"
+      | "bls-verify"
+      | "bls-aggregate"
+      | "bls-fast-aggregate-verify",
+    ) => cmd_bls_signature(args)
     Some("bls-eip2537") => cmd_bls_eip2537(args)
     Some("bls-vectors") => cmd_bls_vectors(args)
     Some(

@@ -16,8 +16,9 @@ fn bls_cli_address(raw : String) -> Int32 raise @moon-zk.ZkError {
 ///|
 async fn cmd_bls_eip2537(args : Array[String]) -> Int32 {
   let (operation, payload) = match args {
-    [_, op, "--file", path] => (op, hex_to_bytes(@fs.read_file(path).text()))
-    [_, op, hex] => (op, hex_to_bytes(hex))
+    [_, op, "--file", path] =>
+      (op, @moon-zk.bls_decode_hex(@fs.read_file(path).text()))
+    [_, op, hex] => (op, @moon-zk.bls_decode_hex(hex))
     _ =>
       raise @moon-zk.ZkError::InvalidInput(
         "bls-eip2537 OP HEX or bls-eip2537 OP --file HEX_FILE",
@@ -72,7 +73,9 @@ async fn cmd_eip4844(args : Array[String], command : String) -> Int32 {
     flags[name] = next_flag(args, i, name)
   }
   if command == "eip4844-versioned-hash" {
-    let commitment = hex_to_bytes(bls_cli_flag(flags, "--commitment"))
+    let commitment = @moon-zk.bls_decode_hex(
+      bls_cli_flag(flags, "--commitment"),
+    )
     println(
       @moon-zk.bls_encode_hex(
         @moon-zk.eip4844_kzg_commitment_to_versioned_hash(commitment[:])[:],
@@ -93,8 +96,10 @@ async fn cmd_eip4844(args : Array[String], command : String) -> Int32 {
     "eip4844-prove" => {
       let _ = bls_cli_flag(flags, "--blob")
       match (flags.get("--z"), flags.get("--commitment")) {
-        (Some(z), None) => ("compute_kzg_proof", [blob, hex_to_bytes(z)])
-        (None, Some(c)) => ("compute_blob_kzg_proof", [blob, hex_to_bytes(c)])
+        (Some(z), None) =>
+          ("compute_kzg_proof", [blob, @moon-zk.bls_decode_hex(z)])
+        (None, Some(c)) =>
+          ("compute_blob_kzg_proof", [blob, @moon-zk.bls_decode_hex(c)])
         _ =>
           raise @moon-zk.ZkError::InvalidInput(
             "provide either --z or --commitment",
@@ -102,8 +107,8 @@ async fn cmd_eip4844(args : Array[String], command : String) -> Int32 {
       }
     }
     _ => {
-      let c = hex_to_bytes(bls_cli_flag(flags, "--commitment"))
-      let p = hex_to_bytes(bls_cli_flag(flags, "--proof"))
+      let c = @moon-zk.bls_decode_hex(bls_cli_flag(flags, "--commitment"))
+      let p = @moon-zk.bls_decode_hex(bls_cli_flag(flags, "--proof"))
       if flags.contains("--blob") {
         if flags.contains("--z") || flags.contains("--y") {
           raise @moon-zk.ZkError::InvalidInput(
@@ -112,8 +117,8 @@ async fn cmd_eip4844(args : Array[String], command : String) -> Int32 {
         }
         ("verify_blob_kzg_proof", [blob, c, p])
       } else {
-        let z = hex_to_bytes(bls_cli_flag(flags, "--z"))
-        let y = hex_to_bytes(bls_cli_flag(flags, "--y"))
+        let z = @moon-zk.bls_decode_hex(bls_cli_flag(flags, "--z"))
+        let y = @moon-zk.bls_decode_hex(bls_cli_flag(flags, "--y"))
         ("verify_kzg_proof", [c, z, y, p])
       }
     }
@@ -136,6 +141,63 @@ async fn cmd_eip4844(args : Array[String], command : String) -> Int32 {
       println(result.stringify())
       0
     }
+  }
+}
+
+///|
+fn bls_cli_key(hex : String) -> @moon-zk.BlsFr raise @moon-zk.ZkError {
+  @moon-zk.BlsFr::from_be_bytes(@moon-zk.bls_decode_hex(hex)[:])
+}
+
+///|
+fn cmd_bls_signature(args : Array[String]) -> Int32 raise @moon-zk.ZkError {
+  let result = match args {
+    ["bls-pubkey", sk] => bls_hex_json(@moon-zk.bls_sk_to_pk(bls_cli_key(sk)))
+    ["bls-sign", sk, message] =>
+      bls_hex_json(
+        @moon-zk.bls_sign(bls_cli_key(sk), @moon-zk.bls_decode_hex(message)[:]),
+      )
+    ["bls-verify", pk, message, signature] =>
+      Json::boolean(
+        @moon-zk.bls_verify(
+          @moon-zk.bls_decode_hex(pk)[:],
+          @moon-zk.bls_decode_hex(message)[:],
+          @moon-zk.bls_decode_hex(signature)[:],
+        ),
+      )
+    ["bls-aggregate", .. signatures] =>
+      bls_hex_json(
+        @moon-zk.bls_aggregate(
+          signatures.to_owned().map(@moon-zk.bls_decode_hex),
+        ),
+      )
+    ["bls-fast-aggregate-verify", message, signature, .. pks] =>
+      Json::boolean(
+        @moon-zk.bls_fast_aggregate_verify(
+          pks.to_owned().map(@moon-zk.bls_decode_hex),
+          @moon-zk.bls_decode_hex(message)[:],
+          @moon-zk.bls_decode_hex(signature)[:],
+        ),
+      )
+    _ =>
+      raise @moon-zk.ZkError::InvalidInput(
+        "invalid BLS signature command arguments; see help",
+      )
+  }
+  match result {
+    True => {
+      println("VALID")
+      0
+    }
+    False => {
+      println("INVALID")
+      1
+    }
+    String(hex) => {
+      println(hex)
+      0
+    }
+    _ => abort("unexpected BLS CLI result")
   }
 }
 
@@ -190,7 +252,7 @@ fn bls_json_bytes(value : Json) -> Bytes raise @moon-zk.ZkError {
   guard value is String(hex) else {
     raise @moon-zk.ZkError::InvalidInput("expected a hex string")
   }
-  hex_to_bytes(hex)
+  @moon-zk.bls_decode_hex(hex)
 }
 
 ///|
@@ -217,6 +279,78 @@ fn bls_vector_request(
       )
     ("sha256", [payload]) =>
       bls_hex_json(@moon-zk.sha256(bls_json_bytes(payload)[:]))
+    ("expand_message_xmd", [msg, dst, Number(length, ..)]) =>
+      bls_hex_json(
+        @moon-zk.sha256_expand_message_xmd(
+          bls_json_bytes(msg)[:],
+          bls_json_bytes(dst)[:],
+          length.to_int(),
+        ),
+      )
+    ("hash_to_g2", [msg, dst]) =>
+      bls_hex_json(
+        @moon-zk.bls_hash_to_g2(bls_json_bytes(msg)[:], bls_json_bytes(dst)[:]).to_eip2537_bytes(),
+      )
+    ("key_gen", [ikm, info]) =>
+      bls_hex_json(
+        @moon-zk.bls_key_gen(
+          bls_json_bytes(ikm)[:],
+          key_info=bls_json_bytes(info)[:],
+        ).to_be_bytes(),
+      )
+    ("pop_prove", [String(sk)]) =>
+      bls_hex_json(@moon-zk.bls_pop_prove(bls_cli_key(sk)))
+    ("pop_verify", [pk, proof]) =>
+      Json::boolean(
+        @moon-zk.bls_pop_verify(bls_json_bytes(pk)[:], bls_json_bytes(proof)[:]),
+      )
+    ("sign", [String(sk), msg]) =>
+      bls_hex_json(@moon-zk.bls_sign(bls_cli_key(sk), bls_json_bytes(msg)[:]))
+    ("verify", [pk, msg, sig]) =>
+      Json::boolean(
+        @moon-zk.bls_verify(
+          bls_json_bytes(pk)[:],
+          bls_json_bytes(msg)[:],
+          bls_json_bytes(sig)[:],
+        ),
+      )
+    ("aggregate", [Array(signatures)]) =>
+      bls_hex_json(@moon-zk.bls_aggregate(signatures.map(bls_json_bytes)))
+    ("fast_aggregate_verify", [Array(pks), msg, sig]) =>
+      Json::boolean(
+        @moon-zk.bls_fast_aggregate_verify(
+          pks.map(bls_json_bytes),
+          bls_json_bytes(msg)[:],
+          bls_json_bytes(sig)[:],
+        ),
+      )
+    ("eth_fast_aggregate_verify", [Array(pks), msg, sig]) =>
+      Json::boolean(
+        @moon-zk.bls_eth_fast_aggregate_verify(
+          pks.map(bls_json_bytes),
+          bls_json_bytes(msg)[:],
+          bls_json_bytes(sig)[:],
+        ),
+      )
+    ("aggregate_verify", [Array(pks), Array(msgs), sig]) =>
+      Json::boolean(
+        @moon-zk.bls_aggregate_verify(
+          pks.map(bls_json_bytes),
+          msgs.map(bls_json_bytes),
+          bls_json_bytes(sig)[:],
+        ),
+      )
+    ("eth_aggregate_pubkeys", [Array(pks)]) =>
+      bls_hex_json(@moon-zk.bls_eth_aggregate_pubkeys(pks.map(bls_json_bytes)))
+    ("batch_verify", [Array(pks), Array(msgs), Array(sigs), entropy]) =>
+      Json::boolean(
+        @moon-zk.bls_batch_verify(
+          pks.map(bls_json_bytes),
+          msgs.map(bls_json_bytes),
+          sigs.map(bls_json_bytes),
+          bls_json_bytes(entropy)[:],
+        ),
+      )
     ("versioned_hash", [commitment]) =>
       bls_hex_json(
         @moon-zk.eip4844_kzg_commitment_to_versioned_hash(

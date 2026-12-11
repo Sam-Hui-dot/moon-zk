@@ -305,12 +305,40 @@ fn verify_eip2537_json(address : Int32, hex : String) -> String {
 }
 
 ///|
+fn bls_signature_demo_json(message : String, signed_message : String) -> String {
+  try {
+    let to_sign = @moon-zk.bls_decode_hex(signed_message)
+    let to_verify = @moon-zk.bls_decode_hex(message)
+    let keys = [@moon-zk.BlsFr::from_u64(2UL), @moon-zk.BlsFr::from_u64(3UL)]
+    let pks = keys.map(@moon-zk.bls_sk_to_pk)
+    let signatures = keys.map(key => @moon-zk.bls_sign(key, to_sign[:]))
+    let aggregate = @moon-zk.bls_aggregate(signatures)
+    Json::object({
+      "ok": Json::boolean(true),
+      "verified": Json::boolean(
+        @moon-zk.bls_fast_aggregate_verify(pks, to_verify[:], aggregate[:]),
+      ),
+      "publicKeys": Json::array(
+        pks.map(pk => Json::string(@moon-zk.bls_encode_hex(pk[:]))),
+      ),
+      "signatures": Json::array(
+        signatures.map(sig => Json::string(@moon-zk.bls_encode_hex(sig[:]))),
+      ),
+      "aggregate": Json::string(@moon-zk.bls_encode_hex(aggregate[:])),
+    }).stringify()
+  } catch {
+    err => json_err(err)
+  }
+}
+
+///|
 extern "js" fn register_browser_api(
   prove_fn : (String, String, Int32, Bytes, Bytes, String, Bytes) -> String,
   verify_fn : (String, String, String) -> String,
   eip2537_fn : (Int32, String) -> String,
+  bls_demo_fn : (String, String) -> String,
 ) -> Unit =
-  #|(proveFn, verifyFn, eip2537Fn) => {
+  #|(proveFn, verifyFn, eip2537Fn, blsDemoFn) => {
   #|  globalThis.MoonZk = {
   #|    proveCircuit: (circuit, params = {}, opts = {}) => {
   #|      const crypto = typeof window === "undefined" ? globalThis.crypto : window.crypto;
@@ -330,6 +358,7 @@ extern "js" fn register_browser_api(
   #|        proofEntropy.fill(0);
   #|      }
   #|    },
+  #|    blsSignatureDemo: (message, signedMessage = message) => JSON.parse(blsDemoFn(message, signedMessage)),
   #|    eip2537: (address, hex) => JSON.parse(eip2537Fn(address, hex)),
   #|    verifySnarkjs: (vkJson, publicJson, proofJson) => {
   #|      const vkStr = typeof vkJson === "string" ? vkJson : JSON.stringify(vkJson);
@@ -343,6 +372,6 @@ extern "js" fn register_browser_api(
 ///|
 fn main {
   register_browser_api(
-    prove_circuit_json, verify_snarkjs_bundle_json, verify_eip2537_json,
+    prove_circuit_json, verify_snarkjs_bundle_json, verify_eip2537_json, bls_signature_demo_json,
   )
 }

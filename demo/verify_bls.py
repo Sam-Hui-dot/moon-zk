@@ -1,4 +1,4 @@
-"""Native conformance against pinned Geth Pectra and c-kzg Deneb vectors."""
+"""Native conformance against pinned Ethereum and RFC 9380 vectors."""
 
 import hashlib
 import json
@@ -11,7 +11,7 @@ import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from itertools import groupby
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.request import Request, urlopen
 
 from bls_arithmetic_oracle import P, arithmetic_cases
@@ -25,6 +25,21 @@ CKZG_BASE = f"https://raw.githubusercontent.com/ethereum/c-kzg-4844/{CKZG_COMMIT
 CKZG_ARCHIVE = f"https://codeload.github.com/ethereum/c-kzg-4844/tar.gz/{CKZG_COMMIT}"
 CKZG_SHA256 = "f3770ae12cb5abe5991b4c09d25ae28a01b1c4f575d3107075e2970c99b7971b"
 SETUP_SHA256 = "d39b9f2d047cc9dca2de58f264b6a09448ccd34db967881a6713eacacf0f26b7"
+CONSENSUS_VERSION = "v1.5.0"
+CONSENSUS_SHA256 = "708f8325edc15e567496bdbcc375128b696760e5147dd8bf619de726e4628985"
+BLS_TESTS_VERSION = "v0.1.0"
+BLS_TESTS_SHA256 = "be9f43d5977cc375b02c5699102746eb6efcb428e5ed4d8412d2ae7a3f1882fc"
+H2C_COMMIT = "664b13592116cecc9e52fb192dcde0ade36f904e"
+H2C_SHA256 = "9fe3b80a3da49af69ec75642c7176c42d794a0b46a0b43744734606f908218ad"
+CONSENSUS_BLS = {
+    "sign": (("privkey", "message"), 10),
+    "verify": (("pubkey", "message", "signature"), 28),
+    "aggregate": (None, 5),
+    "fast_aggregate_verify": (("pubkeys", "message", "signature"), 12),
+    "eth_fast_aggregate_verify": (("pubkeys", "message", "signature"), 12),
+    "aggregate_verify": (("pubkeys", "messages", "signature"), 5),
+    "eth_aggregate_pubkeys": (None, 8),
+}
 EIP2537 = {
     "0b": ("G1Add",), "0c": ("G1MultiExp", "G1Mul"), "0d": ("G2Add",),
     "0e": ("G2MultiExp", "G2Mul"), "0f": ("Pairing",),
@@ -96,15 +111,25 @@ def geth_cases():
 
 
 def read_vector(raw):
-    """Read the pinned c-kzg vector YAML subset: hex, booleans, null, hex lists."""
+    """Read the pinned vector YAML subset: hex, booleans, null and hex lists."""
     lines = iter(raw.splitlines())
-    if next(lines) != "input:":
-        raise ValueError("expected input mapping")
+    first = next(lines)
+    if first not in ("input:", "input: []"):
+        raise ValueError("expected input mapping or list")
     inputs = {}
+    scalar_list = []
     sequence = None
     for line in lines:
         if line.startswith("output:"):
             break
+        top_level_item = re.fullmatch(r"- '(0x[0-9a-f]*)'", line)
+        if top_level_item:
+            if inputs:
+                raise ValueError("mixed input mapping and list")
+            scalar_list.append(top_level_item[1][2:])
+            continue
+        if scalar_list:
+            raise ValueError("mixed input list and mapping")
         item = re.fullmatch(r"  - '(0x[0-9a-f]*)'", line)
         if item and sequence is not None:
             sequence.append(item[1][2:])
@@ -135,7 +160,7 @@ def read_vector(raw):
             raise ValueError("unexpected vector output")
         if any(lines):
             raise ValueError("unexpected content after vector output")
-    return inputs, expected
+    return inputs or scalar_list, expected
 
 
 def deneb_cases():
@@ -155,6 +180,93 @@ def deneb_cases():
             yield operation, parts[4], [operation, *(inputs[key] for key in fields)], (
                 {"error": None} if output is None else output
             )
+
+
+def consensus_cases():
+    url = f"https://github.com/ethereum/consensus-spec-tests/releases/download/{CONSENSUS_VERSION}/general.tar.gz"
+    path = download(f"consensus-general-{CONSENSUS_VERSION}.tar.gz", url, CONSENSUS_SHA256)
+    with tarfile.open(path, "r|gz") as archive:
+        for member in archive:
+            parts = PurePosixPath(member.name).parts
+            if (len(parts) != 8 or parts[:2] != ("tests", "general") or parts[3] != "bls"
+                    or parts[-1] != "data.yaml"):
+                continue
+            fork, operation, name = parts[2], parts[4], parts[6]
+            fields, _ = CONSENSUS_BLS[operation]
+            with archive.extractfile(member) as stream:
+                inputs, output = read_vector(stream.read().decode("ascii"))
+            if fields is None and isinstance(inputs, list):
+                args = [inputs]
+            elif isinstance(inputs, dict) and set(fields or ()) == inputs.keys():
+                args = [inputs[key] for key in fields]
+            else:
+                raise ValueError(f"unexpected BLS vector input: {member.name}")
+            yield operation, f"{fork}/{name}", [operation, *args], (
+                {"error": None} if output is None else output
+            )
+
+
+def batch_cases():
+    # BatchVerify is an extension in ethereum/bls12-381-tests, outside the
+    # consensus-spec-tests general release. Fixed entropy is for vectors only.
+    url = f"https://github.com/ethereum/bls12-381-tests/releases/download/{BLS_TESTS_VERSION}/bls_tests_json.tar.gz"
+    path = download(f"bls_tests_json-{BLS_TESTS_VERSION}.tar.gz", url, BLS_TESTS_SHA256)
+    entropy = "42" * 32
+    with tarfile.open(path, "r|gz") as archive:
+        for member in archive:
+            parts = PurePosixPath(member.name).parts
+            if not member.isfile() or parts[0] != "batch_verify":
+                continue
+            with archive.extractfile(member) as stream:
+                vector = json.load(stream)
+            inputs = vector["input"]
+            yield "batch_verify", parts[-1], [
+                "batch_verify", inputs["pubkey"], inputs["message"], inputs["signature"], entropy,
+            ], vector["output"]
+
+
+def batch_negative_cases(valid):
+    operation, _, (_, pks, msgs, sigs, entropy), _ = valid
+    # Swapping two distinct, well-formed signatures preserves their sum but
+    # invalidates the individual equations a batch verifier needs to check.
+    yield operation, "swapped signatures", [operation, pks, msgs, sigs[::-1], entropy], False
+    yield operation, "mismatched counts", [operation, pks, msgs, sigs[:-1], entropy], False
+    yield operation, "malformed signature", [operation, pks, msgs, ["00", *sigs[1:]], entropy], False
+    yield operation, "insufficient entropy", [operation, pks, msgs, sigs, entropy[:-2]], {"error": "InvalidInput"}
+
+
+def rfc9380_cases():
+    url = f"https://codeload.github.com/cfrg/draft-irtf-cfrg-hash-to-curve/tar.gz/{H2C_COMMIT}"
+    path = download(f"h2c-{H2C_COMMIT[:7]}.tar.gz", url, H2C_SHA256)
+    xmd = {"expand_message_xmd_SHA256_38.json", "expand_message_xmd_SHA256_256.json"}
+    suite = "BLS12381G2_XMD:SHA-256_SSWU_RO_.json"
+    with tarfile.open(path, "r|gz") as archive:
+        for member in archive:
+            parts = PurePosixPath(member.name).parts
+            if len(parts) != 4 or parts[1:3] != ("poc", "vectors"):
+                continue
+            name = parts[-1]
+            if name not in xmd and name != suite:
+                continue
+            with archive.extractfile(member) as stream:
+                vectors = json.load(stream)
+            if name == suite:
+                dst = vectors["dst"].encode("ascii").hex()
+                for index, row in enumerate(vectors["vectors"]):
+                    point = row["P"]
+                    coords = (c for axis in ("x", "y") for c in point[axis].split(","))
+                    # EIP-2537 encoding preserves both coordinates and Fp2 component order.
+                    output = "".join(int(c, 16).to_bytes(64, "big").hex() for c in coords)
+                    yield "hash_to_g2", f"J.10.1/{index}", [
+                        "hash_to_g2", row["msg"].encode("ascii").hex(), dst,
+                    ], output
+            else:
+                dst = vectors["DST"].encode("ascii").hex()
+                for index, row in enumerate(vectors["tests"]):
+                    yield "expand_message_xmd", f"{name}/{index}", [
+                        "expand_message_xmd", row["msg"].encode("ascii").hex(), dst,
+                        int(row["len_in_bytes"], 16),
+                    ], row["uniform_bytes"]
 
 
 def utility_cases():
@@ -223,6 +335,21 @@ def main():
         results += run_suite(cli, scratch, "c-kzg Deneb", deneb, setup)
         results += run_suite(cli, scratch, "Python arithmetic and encoding",
                              [*arithmetic_cases(), *utility_cases()])
+        consensus = list(consensus_cases())
+        counts = Counter(op for op, *_ in consensus)
+        if counts != {op: count for op, (_, count) in CONSENSUS_BLS.items()}:
+            raise ValueError(f"unexpected consensus BLS vector counts: {counts}")
+        results += run_suite(cli, scratch, "Ethereum consensus-spec-tests", consensus)
+        batch = list(batch_cases())
+        if len(batch) != 1:
+            raise ValueError(f"unexpected Ethereum batch vector count: {len(batch)}")
+        results += run_suite(cli, scratch, "Ethereum bls12-381-tests", batch)
+        results += run_suite(cli, scratch, "Batch verification negative cases", batch_negative_cases(batch[0]))
+        rfc = list(rfc9380_cases())
+        counts = Counter(op for op, *_ in rfc)
+        if counts != {"expand_message_xmd": 20, "hash_to_g2": 5}:
+            raise ValueError(f"unexpected RFC 9380 vector counts: {counts}")
+        results += run_suite(cli, scratch, "RFC 9380", rfc)
         with setup.open(encoding="ascii") as stream:
             g1_count, g2_count = int(next(stream)), int(next(stream))
             values = stream.read().split()
@@ -240,6 +367,9 @@ def main():
         "# BLS12-381 external conformance", "",
         f"- Geth Pectra vectors at {GETH_COMMIT}",
         f"- c-kzg Deneb vectors and setup at {CKZG_COMMIT}",
+        f"- Ethereum consensus-spec-tests {CONSENSUS_VERSION} (general)",
+        f"- Ethereum bls12-381-tests {BLS_TESTS_VERSION} (BatchVerify)",
+        f"- RFC 9380 vectors at {H2C_COMMIT}",
         f"- Native release elapsed time {time.perf_counter() - started:.1f} s", "",
         "| Suite | Operation | Passed | Total |", "| --- | --- | ---: | ---: |",
     ]
@@ -252,6 +382,8 @@ def main():
     (DEMO_OUT / "bls-oracle-summary.md").write_text(markdown, encoding="utf-8")
     (DEMO_OUT / "bls-oracle.json").write_text(json.dumps({
         "geth_commit": GETH_COMMIT, "ckzg_commit": CKZG_COMMIT,
+        "consensus_version": CONSENSUS_VERSION, "batch_version": BLS_TESTS_VERSION,
+        "rfc9380_vectors_commit": H2C_COMMIT, "elapsed_seconds": round(time.perf_counter() - started, 3),
         "passed": passed, "total": len(results), "cases": results,
     }, indent=2) + "\n", encoding="utf-8")
     print(markdown)

@@ -9,9 +9,21 @@ import {
 // Values
 pub let babyjub_suborder : U256
 
+pub fn bls_aggregate(Array[Bytes]) -> Bytes raise ZkError
+
+pub fn bls_aggregate_verify(Array[Bytes], Array[Bytes], BytesView) -> Bool
+
+pub fn bls_batch_verify(Array[Bytes], Array[Bytes], Array[Bytes], BytesView) -> Bool raise ZkError
+
 pub fn bls_decode_hex(String) -> Bytes raise ZkError
 
 pub fn bls_encode_hex(BytesView) -> String
+
+pub fn bls_eth_aggregate_pubkeys(Array[Bytes]) -> Bytes raise ZkError
+
+pub fn bls_eth_fast_aggregate_verify(Array[Bytes], BytesView, BytesView) -> Bool
+
+pub fn bls_fast_aggregate_verify(Array[Bytes], BytesView, BytesView) -> Bool
 
 pub fn bls_fft_in_place(Array[BlsFr], BlsFr) -> Unit raise ZkError
 
@@ -25,7 +37,13 @@ pub fn bls_g1_msm(Array[BlsG1], Array[BlsFr]) -> BlsG1Projective raise ZkError
 
 pub fn bls_g2_msm(Array[BlsG2], Array[BlsFr]) -> BlsG2Projective raise ZkError
 
+pub fn bls_hash_to_g2(BytesView, BytesView) -> BlsG2 raise ZkError
+
 pub fn bls_ifft_in_place(Array[BlsFr], BlsFr) -> Unit raise ZkError
+
+pub fn bls_key_gen(BytesView, key_info? : BytesView) -> BlsFr raise ZkError
+
+pub fn bls_key_validate(BytesView) -> Bool
 
 pub fn bls_map_g1(BlsFp) -> BlsG1
 
@@ -35,9 +53,23 @@ pub fn bls_miller_loop(Array[(BlsG1, BlsG2)]) -> BlsFp12
 
 pub fn bls_multi_pairing(Array[(BlsG1, BlsG2)]) -> BlsFp12
 
+pub fn bls_multi_pairing_checked(Array[(BlsG1, BlsG2)]) -> BlsFp12 raise ZkError
+
 pub fn bls_pairing(BlsG1, BlsG2) -> BlsFp12
 
 pub fn bls_pairing_check(Array[(BlsG1, BlsG2)]) -> Bool
+
+pub fn bls_pairing_checked(BlsG1, BlsG2) -> BlsFp12 raise ZkError
+
+pub fn bls_pop_prove(BlsFr) -> Bytes raise ZkError
+
+pub fn bls_pop_verify(BytesView, BytesView) -> Bool
+
+pub fn bls_sign(BlsFr, BytesView) -> Bytes raise ZkError
+
+pub fn bls_sk_to_pk(BlsFr) -> Bytes raise ZkError
+
+pub fn bls_verify(BytesView, BytesView, BytesView) -> Bool
 
 pub fn build_run_summary(R1cs, Array[Fr], Bool) -> ZkRunSummary
 
@@ -248,6 +280,8 @@ pub fn render_report_markdown(ZkRunSummary) -> String
 pub fn render_report_text(ZkRunSummary) -> String
 
 pub fn sha256(BytesView) -> Bytes
+
+pub fn sha256_expand_message_xmd(BytesView, BytesView, Int32) -> Bytes raise ZkError
 
 pub fn verify_snarkjs_json(String, String, String) -> Bool raise ZkError
 
