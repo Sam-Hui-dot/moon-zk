@@ -3,7 +3,7 @@
 Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, with a dependency-free root library. BN254 powers R1CS, Groth16, universal PLONK/KZG, snarkjs interoperability and Ethereum EIP-196/197. BLS12-381 provides the seven Ethereum Pectra **EIP-2537** precompiles, Deneb **EIP-4844** blob KZG, Fusaka **EIP-7594** PeerDAS cell KZG, RFC 9380 hash-to-G2, and Beacon Chain BLS aggregate signatures with proof of possession. The zero-upload Browser Studio runs proof operations, the EIP-2537 byte ABI, and a BLS signature demo locally.
 
 - **Live Browser Studio**: https://sam-hui-dot.github.io/moon-zk/
-- **Package version**: `Sam-Hui-dot/moon-zk@0.2.3`
+- **Package version**: `Sam-Hui-dot/moon-zk@0.3.0`
 - **License**: Apache-2.0
 
 ## Architecture
