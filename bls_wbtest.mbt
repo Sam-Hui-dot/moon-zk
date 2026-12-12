@@ -244,8 +244,7 @@ test "trusted setup parsers reject empty truncated wrong count and wrong generat
 
 ///|
 fn test_fulu_setup() -> BlsKzgSetup {
-  // tau = 1 suffices for this low-degree polynomial and avoids a ceremony
-  // fixture or FK20 precomputation in the four-target unit tests.
+  // With tau = 1 every monomial basis point is G1.
   {
     g1_lagrange: [],
     g1_monomial: Array::make(4096, BlsG1::generator()),
@@ -279,6 +278,21 @@ test "Fulu blob extension, cell round trip, and 64-cell recovery" {
   )
   assert_eq(recovered, cells)
   assert_eq(recovered_proofs, proofs)
+  // An odd multiplier permutes 0..127. Select in index order so the
+  // surviving cells span both halves without a uniform stride.
+  for count in [65, 96, 127] {
+    let subset = Array::makei(128, i => i).filter(i => {
+      (73 * i + 19) % 128 < count
+    })
+    assert_eq(subset.length(), count)
+    let (restored, regenerated) = eip7594_recover_cells_and_kzg_proofs(
+      setup,
+      subset.map(i => i.to_uint64()),
+      subset.map(i => cells[i]),
+    )
+    assert_eq(restored, cells)
+    assert_eq(regenerated, proofs)
+  }
   assert_true(
     eip7594_verify_cell_kzg_proof_batch(
       setup,
@@ -485,4 +499,40 @@ test "SHA-256 NIST abc digest" {
     bls_encode_hex(sha256(b"abc"[:])[:]),
     "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
   )
+}
+
+///|
+test "Fulu FK20 proves X^128 on all 128 cosets" {
+  let setup = test_fulu_setup()
+  // At tau = 1 all 64 FK20 columns are identical. Transform one padded
+  // column once to keep the JS test inexpensive. The native c-kzg vectors
+  // exercise the full precomputation with distinct ceremony powers.
+  let column = Array::makei(cell_count, i => {
+    if i < cells_per_blob - 1 {
+      BlsG1::generator().to_projective()
+    } else {
+      BlsG1Projective::identity()
+    }
+  })
+  bls_cell_g1_fft(column, bls_fr_powers(cell_index_root, cell_count / 2))
+  setup.cell_fk20_bases = Some(
+    bls_cell_g1_affine(column).map(point => Array::make(cell_width, point)),
+  )
+  let blob = Buffer()
+  for root in bls_blob_roots {
+    blob.write_bytesview(root.pow(U256::from_u64(128UL)).to_be_bytes()[:])
+  }
+  let (_, proofs) = eip7594_compute_cells_and_kzg_proofs(
+    setup,
+    blob.to_bytes()[:],
+  )
+  // (X^128 - h^128) / (X^64 - h^64) = X^64 + h^64. Evaluate at tau = 1.
+  assert_eq(proofs.length(), 128)
+  for i in 0..<128 {
+    let shift = extended_root.pow(
+      U256::from_u64((64 * bls_reverse_bits(i, 7)).to_uint64()),
+    )
+    let expected = BlsG1::generator().scalar_mul(BlsFr::one().add(shift))
+    assert_eq(proofs[i], expected.to_affine().to_compressed())
+  }
 }

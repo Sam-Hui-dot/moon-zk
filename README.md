@@ -55,7 +55,7 @@ Each extended blob contains 8,192 field elements in 128 bit-reversed cells of 64
 | `eip7594_recover_cells_and_kzg_proofs` | All cells and proofs from 64–128 cells with strictly ascending indices |
 | `eip7594_verify_cell_kzg_proof_batch` | Boolean for well-formed claims, including `true` for an empty batch |
 
-The verifier accepts one commitment, index, cell and proof per claim. Verify untrusted cells before using them for recovery. Malformed encodings, non-subgroup points, indices outside 0–127 and mismatched array lengths raise `ZkError`.
+The verifier accepts one commitment, index, cell and proof per claim. A batch may contain multiple commitments. Before recovery, check that every cell refers to the same expected blob commitment and that the batch verifier returns `true` for those cells. Recovery takes no commitments or proofs and cannot authenticate its inputs. Malformed encodings, non-subgroup points, indices outside 0–127 and mismatched array lengths raise `ZkError`.
 
 ```bash
 "$CLI" eip7594-cells --setup trusted_setup.txt --blob blob.bin
@@ -63,7 +63,7 @@ The verifier accepts one commitment, index, cell and proof per claim. Verify unt
 "$CLI" eip7594-verify-batch --setup trusted_setup.txt --input batch.json
 ```
 
-Cell generation and recovery print `[cells, proofs]` as a pair of hex arrays. Pass `--cells-only` to generation to print just the cell array. Recovery reads a JSON object with `cell_indices` and `cells`. Verification adds `commitments` and `proofs` to that object and prints `VALID` or `INVALID`. See the [Fulu conformance report](docs/conformance.md#sprint-z7-fusaka-peerdas-cell-kzg).
+Cell generation and recovery print `[cells, proofs]` as a pair of hex arrays. Pass `--cells-only` to generation to print just the cell array. Recovery reads only `cell_indices` and `cells` from the JSON object. **`eip7594-recover` ignores `commitments` and `proofs` even when present.** Passing a batch file directly to recovery skips verification. Write each index as a JSON integer from 0 through 127 using digits only. The CLI rejects signs, fractions, exponents and quoted numbers. Verification adds `commitments` and `proofs` to that object and prints `VALID` or `INVALID`. See the [Fulu conformance report](docs/conformance.md#sprint-z7-fusaka-peerdas-cell-kzg).
 
 ### Beacon Chain BLS signatures
 

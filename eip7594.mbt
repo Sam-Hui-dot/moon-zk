@@ -218,7 +218,8 @@ fn cell_recover_evaluations(
 
 ///|
 /// Reconstruct Fulu cells and their proofs from 64 to 128 cells with strictly
-/// increasing indices. Verify untrusted cells before using them for recovery.
+/// increasing indices. Verify every untrusted cell against the same expected
+/// blob commitment first. Recovery does not authenticate the supplied cells.
 pub fn eip7594_recover_cells_and_kzg_proofs(
   setup : BlsKzgSetup,
   cell_indices : Array[UInt64],

@@ -257,17 +257,21 @@ fn bls_json_bytes(value : Json) -> Bytes raise @moon-zk.ZkError {
 
 ///|
 fn bls_json_cell_index(value : Json) -> UInt64 raise @moon-zk.ZkError {
-  guard value is Number(_, ..) else {
+  // A Double can round a fractional JSON token to an in-range integer.
+  guard value is Number(_, repr=Some(raw)) &&
+    raw.length() <= 3 &&
+    raw.iter().all(c => c >= '0' && c <= '9') else {
     raise @moon-zk.ZkError::InvalidInput(
       "expected an unsigned integer cell index",
     )
   }
-  @string.parse_uint64(value.stringify()) catch {
-    _ =>
-      raise @moon-zk.ZkError::InvalidInput(
-        "expected an unsigned integer cell index",
-      )
+  let index = @string.parse_uint64(raw) catch {
+    _ => raise @moon-zk.ZkError::InvalidInput("invalid cell index")
   }
+  guard index < @moon-zk.eip7594_cells_per_ext_blob.to_uint64() else {
+    raise @moon-zk.ZkError::InvalidInput("cell index out of range")
+  }
+  index
 }
 
 ///|
@@ -327,6 +331,14 @@ fn bls_cli_cells(
 }
 
 ///|
+fn bls_parse_requests(
+  input : String,
+  reject_duplicate_keys~ : Bool,
+) -> Json raise {
+  @json.parse(input, reject_duplicate_keys~, preserve_number_repr=true)
+}
+
+///|
 async fn cmd_eip7594(args : Array[String], command : String) -> Int32 {
   let flags : Map[String, String] = Map([])
   let input_key = if command == "eip7594-cells" { "--blob" } else { "--input" }
@@ -366,7 +378,10 @@ async fn cmd_eip7594(args : Array[String], command : String) -> Int32 {
     }
     return 0
   }
-  guard @json.parse(@fs.read_file(path).text(), reject_duplicate_keys=true)
+  guard bls_parse_requests(
+      @fs.read_file(path).text(),
+      reject_duplicate_keys=true,
+    )
     is Object(fields) else {
     raise @moon-zk.ZkError::InvalidInput(
       "expected a JSON object with PeerDAS inputs",
@@ -551,7 +566,11 @@ async fn cmd_bls_vectors(args : Array[String]) -> Int32 {
         "bls-vectors INPUT.json [--setup PATH]",
       )
   }
-  guard @json.parse(@fs.read_file(path).text()) is Array(cases) else {
+  guard bls_parse_requests(
+      @fs.read_file(path).text(),
+      reject_duplicate_keys=false,
+    )
+    is Array(cases) else {
     raise @moon-zk.ZkError::InvalidInput(
       "expected a JSON array of vector requests",
     )

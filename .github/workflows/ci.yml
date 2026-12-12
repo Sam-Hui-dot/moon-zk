@@ -133,6 +133,42 @@ jobs:
           EOF
           MOON_WORK="" moon -C "$WS/consumer" run --target js --deny-warn .
           MOON_WORK="" moon -C "$WS/consumer" run --target wasm --deny-warn .
+          # Check the public API with the pinned ceremony on Wasm. Loading all
+          # 8,257 points under JS adds several minutes to this smoke test.
+          setup=$(PYTHONPATH=demo python3 -c 'from verify_bls import trusted_setup; print(trusted_setup())')
+          moon tool embed --text --name ceremony -i "$setup" -o "$WS/consumer/setup_wbtest.mbt"
+          cat > "$WS/consumer/fulu_wbtest.mbt" << 'EOF'
+          test "PeerDAS generation and verification" {
+            // Evaluate X^64 in blob order. Each of the first 64 cells is
+            // constant, and every quotient is 1, avoiding FK20 setup here.
+            let fulu = @zk.BlsKzgSetup::from_text(ceremony)
+            let root = @zk.BlsFr::root_of_unity(6)
+            let buffer = Buffer()
+            for i in 0..<64 {
+              let mut reversed = 0
+              for bit in 0..<6 {
+                reversed = 2 * reversed + ((i >> bit) & 1)
+              }
+              let field = root.pow(@zk.U256::from_u64(reversed.to_uint64())).to_be_bytes()
+              for _ in 0..<64 {
+                buffer.write_bytesview(field[:])
+              }
+            }
+            let blob = buffer.to_bytes()
+            let (cells, proofs) = @zk.eip7594_compute_cells_and_kzg_proofs(fulu, blob[:])
+            let commitment = @zk.eip4844_blob_to_kzg_commitment(fulu, blob[:])
+            guard cells.length() == 128 && proofs.length() == 128 &&
+              proofs[97] == @zk.BlsG1::generator().to_compressed() &&
+              @zk.eip7594_verify_cell_kzg_proof_batch(fulu, [commitment], [97UL], [cells[97]], [proofs[97]]) else {
+              abort("PeerDAS proof verification failed")
+            }
+            // Substitute another well-formed cell while keeping the claim at index 97.
+            guard !@zk.eip7594_verify_cell_kzg_proof_batch(fulu, [commitment], [97UL], [cells[96]], [proofs[97]]) else {
+              abort("PeerDAS accepted a cell from the wrong index")
+            }
+          }
+          EOF
+          MOON_WORK="" moon -C "$WS/consumer" test --target wasm --deny-warn .
       - name: Build and smoke-test zero-upload browser studio
         if: matrix.check == 'studio'
         run: |

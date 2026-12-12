@@ -18,9 +18,15 @@
 
 ## Sprint Z7 Fusaka PeerDAS cell KZG
 
-The Fulu extended domain uses 8,192 roots of unity. Bit reversal groups the evaluations into 128 cosets, each carrying 64 canonical big-endian scalars. Recovery uses the missing-coset vanishing polynomial $Z(X)=z(X^{64})$ and recovers erased evaluations as $(PZ)'/Z'$. The caller can provide any subset of 64–128 valid cells in strictly ascending index order. [Fulu polynomial commitments sampling](https://github.com/ethereum/consensus-specs/blob/v1.6.0/specs/fulu/polynomial-commitments-sampling.md)
+The Fulu extended domain uses 8,192 roots of unity. Bit reversal groups the evaluations into 128 cosets, each carrying 64 canonical big-endian scalars. Recovery uses the missing-coset vanishing polynomial $Z(X)=z(X^{64})$ and recovers erased evaluations as $(PZ)'/Z'$. The caller can provide any subset of 64–128 valid cells in strictly ascending index order after verifying them against the same expected blob commitment. Batch verification alone can succeed across different commitments. Inconsistent cells fall outside the recovery guarantee. [Fulu polynomial commitments sampling](https://github.com/ethereum/consensus-specs/blob/v1.6.0/specs/fulu/polynomial-commitments-sampling.md)
 
 The first dense blob proof request precomputes the G1 transforms for FK20 and reuses them for later requests with the same setup. Batch verification deduplicates commitments in first-seen order, derives the challenge using `RCKZGCBATCH__V1_`, aggregates interpolations per coset and verifies a two-pairing equation with the G2 power at index 64. White-box tests check the challenge against the official empty and single-cell digests. [c-kzg FK20 implementation](https://github.com/ethereum/c-kzg-4844/blob/7043f4d4dd7cedf510294d1336a24522c423d09d/src/eip7594/fk20.c)
+
+The cross-target recovery tests compare all cells and proofs after retaining 64 odd indices or irregular subsets of 65, 96 and 127 indices. The following tests exercise different proof generation paths.
+
+- **Cross-target white-box test.** For $P(X)=X^{128}$ and cell shift $h$, the quotient is $X^{64}+h^{64}$. The test checks all 128 proofs against $[1+h^{64}]G_1$ at $\tau=1$. Since all 64 FK20 columns coincide at this value of $\tau$, the test transforms one padded column and manually populates the cache with 64 copies. This bypasses full FK20 precomputation.
+- **Independent Wasm consumer.** Using the pinned ceremony setup and the public API, the consumer generates all 128 cells and proofs for $P(X)=X^{64}$. The quotient is always 1, so generation takes the low-degree shortcut and skips FK20. The consumer checks that proof 97 is the compressed generator, verifies cell 97 against the blob commitment and checks that substituting cell 96 fails.
+- **Native release vectors.** The 72 c-kzg Fulu cases below cover the four operations, including dense inputs that exercise full FK20 precomputation with distinct ceremony powers.
 
 | Official c-kzg Fulu operation | Success output | False claim | Rejected input | Total |
 | --- | ---: | ---: | ---: | ---: |
