@@ -346,7 +346,7 @@ pub fn BlsFp6::square(self : BlsFp6) -> BlsFp6 {
 pub fn BlsFp6::mul_by_01(self : BlsFp6, b0 : BlsFp2, b1 : BlsFp2) -> BlsFp6 {
   let a_a = self.c0.mul(b0)
   let b_b = self.c1.mul(b1)
-  let t1 = self.c1.add(self.c2).mul(b1).sub(b_b).mul_by_nonresidue().add(a_a)
+  let t1 = self.c2.mul(b1).mul_by_nonresidue().add(a_a)
   let t2 = self.c0.add(self.c1).mul(b0.add(b1)).sub(a_a).sub(b_b)
   let t3 = self.c2.mul(b0).add(b_b)
   { c0: t1, c1: t2, c2: t3, }

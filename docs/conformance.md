@@ -16,6 +16,55 @@
 | **BN254 Poseidon Sponge & Merkle Gadgets** | Grain-LFSR `t=3, R_F=8, R_P=57, alpha=5`, Cauchy MDS, `CircuitBuilder::poseidon2`, arbitrary-depth `circuit_merkle_poseidon` | `v020_test.mbt` + CLI `prove poseidon_merkle` |
 | **EVM Solidity Verifier Export** | `export_solidity_verifier` (`Solidity ^0.8.20` using `0x06`/`0x07`/`0x08`) & `export_solidity_calldata` (EIP-197 `G2 [c1, c0]` order) | `v020_test.mbt` and `demo/verify_zk.py` (8 local deployments) |
 
+## Sprint Z10 BLS12-381 performance
+
+Measured on 2026-12-13 on one Windows 11 x64 host (build 26200, Intel Core Ultra 9 275HX, MoonBit `0.1.20261126` / `ccd306a`, Python 3.13.12). Each release median follows one warm-up and uses three timed samples. Speedup divides the baseline median by the Z10 median.
+
+The first 11 rows use native `bench-bls` with cached FK20 bases. The last four use the independent PeerDAS consumer in fresh processes. Its positive path includes the first FK20 precomputation and the timed recovery, excluding setup loading, compilation and negative cases. Wasm runs under MoonRun.
+
+| Operation | 70ef86a (ms) | Z10 (ms) | Speedup |
+| --- | ---: | ---: | ---: |
+| BLS12-381 single pairing | 6.5999 | 2.5796 | 2.56× |
+| EIP-2537 G1 MSM, 128 records | 65.6270 | 25.5631 | 2.57× |
+| Deneb blob commitment | 277.2501 | 181.6195 | 1.53× |
+| Deneb `compute_blob_kzg_proof` | 283.6267 | 175.3998 | 1.62× |
+| Deneb `verify_blob_kzg_proof` | 48.6806 | 8.6514 | 5.63× |
+| PeerDAS 128 cells and proofs | 1,763.9145 | 914.2702 | 1.93× |
+| PeerDAS 64 → 128 with proofs | 1,897.5613 | 946.2871 | 2.01× |
+| PeerDAS batch verify, 64 cells | 81.6176 | 43.0671 | 1.90× |
+| `bls_sign` | 5.7468 | 2.3119 | 2.49× |
+| `bls_verify` | 23.6153 | 5.5161 | 4.28× |
+| `bls_fast_aggregate_verify`, 128 signers | 83.5112 | 29.9630 | 2.79× |
+| Native demo, positive path | 17,612.6011 | 5,193.0602 | 3.39× |
+| Native demo, 65 → 128 recovery | 1,829.2180 | 854.1100 | 2.14× |
+| Wasm demo, positive path | 47,114.1925 | 21,139.4566 | 2.23× |
+| Wasm demo, 65 → 128 recovery | 5,107.7109 | 3,396.0115 | 1.50× |
+
+These are short local runs. For instance, baseline blob verification ranged from 27.5875 to 49.6659 ms. The ratios describe these samples and include host variability.
+
+### How to reproduce
+
+Run the following Python from the repository root at each revision. The existing benchmark helper builds the release CLI, generates a deterministic dense 4,096-element blob and 128 MSM records, and invokes `cmd/main bench-bls`. File reads, setup parsing, key generation and signature aggregation precede timing. The EIP-2537 measurement includes decoding and subgroup checks. The 64-cell benchmark uses even indices.
+
+```python
+import json
+import sys
+sys.path.insert(0, "demo")
+from benchmark import DEMO_OUT, benchmark_bls, ensure_native_cli
+
+DEMO_OUT.mkdir(parents=True, exist_ok=True)
+print(json.dumps(benchmark_bls(ensure_native_cli(), 3)["samples_ms"]))
+```
+
+Run each [consumer command](#sprint-z9-authenticated-peerdas-recovery) four times, discard its first execution and take separate medians of `Positive path` and `including recovery`. The 65-cell consumer authenticates all odd indices plus index 64. Recovery regenerates every proof. The script's separate `Build and run` timer also includes compilation, setup loading and rejection tests. Its medians fell from 25.84 to 11.47 seconds on native and from 62.89 to 32.32 seconds on Wasm.
+
+### Arithmetic and validation
+
+- **Fp and Fp²**. A square needs 15 cross products and six diagonal products before Montgomery reduction. The full multiplier and squarer share that reduction. The Karatsuba sums stay below twice the modulus, with $4p^2 < p\cdot 2^{384}$ bounding their product.
+- **Subgroup operations**. For the negative curve seed $x$, write $k=a+x^2b$ with $a,b<x^2$. G1 uses $[a]P-[b]\phi(P)$ with a shared odd-multiple table. G2 splits once more in radix $|x|$ using $-\psi$. Signed Pippenger chooses the window from the expanded point count. General MSM still supports curve points outside the subgroup. EIP decoding and subgroup checks remain in place. Arithmetic is variable-time.
+- **FK20 and pairing**. Split radix replaces some general rotations by quarter turns via $\phi([x]P)$ or its negative. The Miller loop precomputes $3P_x$ and $-P_y$ per pair, starts with the first sparse line and shares the accumulator across pairs.
+- **White-box checks**. `bls_perf_wbtest.mbt` compares against shift-and-add multiplication, schoolbook Fp² arithmetic, naive point multiplication and MSM, both directions of the scalar FFT and dense extension-field multiplication. The older sprint tables below record separate historical runs.
+
 ## Sprint Z9 Authenticated PeerDAS recovery
 
 From the repository root with MoonBit and Python 3.11+ installed, run either command.

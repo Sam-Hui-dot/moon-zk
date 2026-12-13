@@ -9,14 +9,16 @@ priv struct BlsMillerPoint {
 ///|
 fn BlsMillerPoint::double_line(
   self : BlsMillerPoint,
-  p : BlsG1,
+  triple_x : BlsFp,
+  minus_y : BlsFp,
 ) -> (BlsFp2, BlsFp2, BlsFp2) {
-  let a = self.x.mul(self.y).mul_fp(bls_fp_half_plus_one)
+  let a = self.x.mul(self.y).half()
   let b = self.y.square()
   let c = self.z.square()
-  let e = bls_g2_b.mul(c.double().add(c))
+  // e = 3b'Z² with b' = 4(1+u).
+  let e = c.double().add(c).mul_by_nonresidue().double().double()
   let f = e.double().add(e)
-  let g = b.add(f).mul_fp(bls_fp_half_plus_one)
+  let g = b.add(f).half()
   let h = self.y.add(self.z).square().sub(b).sub(c)
   let i = e.sub(b)
   let j = self.x.square()
@@ -24,7 +26,7 @@ fn BlsMillerPoint::double_line(
   self.x = a.mul(b.sub(f))
   self.y = g.square().sub(e2.double().add(e2))
   self.z = b.mul(h)
-  (i, j.double().add(j).mul_fp(p.x), h.neg().mul_fp(p.y))
+  (i, j.mul_fp(triple_x), h.mul_fp(minus_y))
 }
 
 ///|
@@ -55,10 +57,18 @@ fn BlsMillerPoint::add_line(
 /// prime-order subgroups. The M-twist
 /// evaluates the line at (v*P.x, v*w*P.y), hence coefficients 0, 1 and 4.
 pub fn bls_miller_loop(pairs : Array[(BlsG1, BlsG2)]) -> BlsFp12 {
-  let active : Array[(BlsG1, BlsG2, BlsMillerPoint)] = []
+  let active : Array[(BlsG1, BlsG2, BlsMillerPoint, BlsFp, BlsFp)] = []
   for (p, q) in pairs {
     if !p.infinity && !q.infinity {
-      active.push((p, q, { x: q.x, y: q.y, z: BlsFp2::one(), }))
+      active.push(
+        (
+          p,
+          q,
+          { x: q.x, y: q.y, z: BlsFp2::one(), },
+          p.x.double().add(p.x),
+          p.y.neg(),
+        ),
+      )
     }
   }
   if active.is_empty() {
@@ -66,11 +76,20 @@ pub fn bls_miller_loop(pairs : Array[(BlsG1, BlsG2)]) -> BlsFp12 {
   }
   let mut f = BlsFp12::one()
   for bit = 62; bit >= 0; bit = bit - 1 {
-    f = f.square()
-    for (p, q, t) in active {
-      let (c0, c1, c4) = t.double_line(p)
-      f = f.mul_by_014(c0, c1, c4)
-      if ((bls_seed_abs >> bit) & 1UL) != 0UL {
+    if bit != 62 {
+      f = f.square()
+    }
+    let add = ((bls_seed_abs >> bit) & 1UL) != 0UL
+    for index, item in active {
+      let (p, q, t, triple_x, minus_y) = item
+      let (c0, c1, c4) = t.double_line(triple_x, minus_y)
+      if bit == 62 && index == 0 {
+        let zero = BlsFp2::zero()
+        f = { c0: BlsFp6::new(c0, c1, zero), c1: BlsFp6::new(zero, c4, zero), }
+      } else {
+        f = f.mul_by_014(c0, c1, c4)
+      }
+      if add {
         let (c0, c1, c4) = t.add_line(q, p)
         f = f.mul_by_014(c0, c1, c4)
       }

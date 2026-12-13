@@ -53,6 +53,11 @@ pub fn BlsFp2::neg(self : BlsFp2) -> BlsFp2 {
 }
 
 ///|
+fn BlsFp2::half(self : BlsFp2) -> BlsFp2 {
+  { c0: self.c0.half(), c1: self.c1.half(), }
+}
+
+///|
 pub fn BlsFp2::double(self : BlsFp2) -> BlsFp2 {
   { c0: self.c0.double(), c1: self.c1.double(), }
 }
@@ -63,7 +68,10 @@ pub fn BlsFp2::mul(self : BlsFp2, other : BlsFp2) -> BlsFp2 {
   let aa = self.c0.mul(other.c0)
   let bb = self.c1.mul(other.c1)
   let c0 = aa.sub(bb)
-  let c1 = self.c0.add(self.c1).mul(other.c0.add(other.c1)).sub(aa).sub(bb)
+  // Delay reduction of both sums until the Montgomery product.
+  let a = self.c0.v.add_low(self.c1.v)
+  let b = other.c0.v.add_low(other.c1.v)
+  let c1 = BlsFp::from_montgomery(bls_fp_mont(a, b)).sub(aa).sub(bb)
   { c0, c1, }
 }
 
@@ -71,7 +79,8 @@ pub fn BlsFp2::mul(self : BlsFp2, other : BlsFp2) -> BlsFp2 {
 /// Optimized squaring in F_{p^2}: (a0 + a1*u)^2 = (a0+a1)(a0-a1) + (2*a0*a1)*u.
 pub fn BlsFp2::square(self : BlsFp2) -> BlsFp2 {
   let ab = self.c0.mul(self.c1)
-  let c0 = self.c0.add(self.c1).mul(self.c0.sub(self.c1))
+  let sum = self.c0.v.add_low(self.c1.v)
+  let c0 = BlsFp::from_montgomery(bls_fp_mont(sum, self.c0.sub(self.c1).v))
   let c1 = ab.double()
   { c0, c1, }
 }

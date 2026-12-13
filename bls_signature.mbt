@@ -85,7 +85,11 @@ fn bls_require_secret_key(sk : BlsFr) -> Unit raise ZkError {
 /// Derive the canonical 48-byte G1 public key using variable-time arithmetic.
 pub fn bls_sk_to_pk(sk : BlsFr) -> Bytes raise ZkError {
   bls_require_secret_key(sk)
-  BlsG1::generator().scalar_mul(sk).to_affine().to_compressed()
+  BlsG1::generator()
+  .to_projective()
+  .mul_subgroup(sk.to_u256())
+  .to_affine()
+  .to_compressed()
 }
 
 ///|
@@ -110,7 +114,11 @@ fn bls_sign_with_dst(
   message : BytesView,
   dst : BytesView,
 ) -> Bytes raise ZkError {
-  bls_hash_to_g2(message, dst).scalar_mul(sk).to_affine().to_compressed()
+  bls_hash_to_g2(message, dst)
+  .to_projective()
+  .mul_subgroup(sk.to_u256())
+  .to_affine()
+  .to_compressed()
 }
 
 ///|
@@ -312,8 +320,10 @@ fn bls_batch_verify_inner(
     let sig = BlsG2::from_compressed(signatures[i][:])
     let hash = bls_hash_to_g2(messages[i][:], bls_signature_dst[:])
     let scalar = bls_batch_coefficient(seed, i)
-    pairs.push((key.scalar_mul(scalar).to_affine(), hash))
-    sum = sum.add(sig.scalar_mul(scalar))
+    pairs.push(
+      (key.to_projective().mul_subgroup(scalar.to_u256()).to_affine(), hash),
+    )
+    sum = sum.add(sig.to_projective().mul_subgroup(scalar.to_u256()))
   }
   pairs.push((BlsG1::generator().neg(), sum.to_affine()))
   bls_multi_pairing(pairs).is_one()

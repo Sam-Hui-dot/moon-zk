@@ -182,7 +182,7 @@ pub fn eip2537_g1_msm(input : BytesView) -> Bytes raise ZkError {
       ),
     )
   }
-  bls_g1_msm(points, scalars).to_affine().to_eip2537_bytes()
+  bls_g1_msm_raw(points, scalars, subgroup=true).to_affine().to_eip2537_bytes()
 }
 
 ///|
@@ -279,7 +279,7 @@ pub fn eip2537_g2_msm(input : BytesView) -> Bytes raise ZkError {
       ),
     )
   }
-  bls_g2_msm(points, scalars).to_affine().to_eip2537_bytes()
+  bls_g2_msm_raw(points, scalars, subgroup=true).to_affine().to_eip2537_bytes()
 }
 
 ///|

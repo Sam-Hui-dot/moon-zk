@@ -94,7 +94,9 @@ fn BlsKzgSetup::commit_evaluations(
   self : BlsKzgSetup,
   values : Array[BlsFr],
 ) -> Bytes raise ZkError {
-  bls_g1_msm(self.g1_lagrange, values).to_affine().to_compressed()
+  bls_g1_msm_raw(self.g1_lagrange, values, subgroup=true)
+  .to_affine()
+  .to_compressed()
 }
 
 ///|
@@ -128,10 +130,10 @@ fn BlsKzgSetup::verify_evaluation(
 ) -> Bool {
   let tau_minus_z = self.g2_monomial[1]
     .to_projective()
-    .sub(BlsG2::generator().scalar_mul(z))
+    .sub(BlsG2::generator().to_projective().mul_subgroup(z.to_u256()))
   let c_minus_y = commitment
     .to_projective()
-    .sub(BlsG1::generator().scalar_mul(y))
+    .sub(BlsG1::generator().to_projective().mul_subgroup(y.to_u256()))
   bls_pairing_check([
     (c_minus_y.to_affine(), BlsG2::generator()),
     (proof.neg(), tau_minus_z.to_affine()),
@@ -254,10 +256,10 @@ pub fn eip4844_verify_blob_kzg_proof_batch(
   for i in 0..<count {
     weighted_y = weighted_y.add(weights[i].mul(ys[i]))
   }
-  let left = bls_g1_msm(openings, weights).to_affine()
-  let right = bls_g1_msm(points, weights)
-    .add(bls_g1_msm(openings, weighted_zs))
-    .sub(BlsG1::generator().scalar_mul(weighted_y))
+  let left = bls_g1_msm_raw(openings, weights, subgroup=true).to_affine()
+  let right = bls_g1_msm_raw(points, weights, subgroup=true)
+    .add(bls_g1_msm_raw(openings, weighted_zs, subgroup=true))
+    .sub(BlsG1::generator().to_projective().mul_subgroup(weighted_y.to_u256()))
     .to_affine()
   bls_pairing_check([
     (left.neg(), setup.g2_monomial[1]),

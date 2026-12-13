@@ -13,7 +13,7 @@ Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, wi
 | 256-bit Montgomery Field Arithmetic | `u256.mbt`, `fp.mbt`, `fr.mbt` | 4-limb `UInt64` CIOS Montgomery multiplication, canonical `< p` / `< r` validation, $2^{28}$-th primitive roots of unity in $\mathbb{F}_r$ |
 | Tower Extensions | `fq2.mbt`, `fq6.mbt`, `fq12.mbt` | $\mathbb{F}_{p^2} \to \mathbb{F}_{p^6} \to \mathbb{F}_{p^{12}}$ Karatsuba arithmetic, sparse `mul_by_034`, Granger-Scott `cyclotomic_square`, Frobenius maps |
 | BN254 Groups & Pairing | `g1.mbt`, `g2.mbt`, `pairing.mbt` | Jacobian projective arithmetic, Pippenger MSM (`g1_msm`, `g2_msm`), strict $G_2$ prime-order subgroup check, Optimal Ate pairing with shared final exponentiation, EIP-196/197 wire codecs |
-| BLS12-381 fields, groups and pairing | bls_fp*.mbt, bls_fr.mbt, bls_fft.mbt, bls_g*.mbt, bls_pairing.mbt | 6- and 4-limb CIOS Montgomery fields, 2³²-order root, signed Pippenger MSM, endomorphism-based subgroup checks and shared final exponentiation |
+| BLS12-381 fields, groups and pairing | bls_fp*.mbt, bls_fr.mbt, bls_fft.mbt, bls_g*.mbt, bls_pairing.mbt | 6-limb Fp and 4-limb Fr Montgomery fields, 2³²-order root, signed Pippenger MSM, endomorphism-based subgroup checks and shared final exponentiation |
 | Ethereum BLS precompiles and blobs | bls_map.mbt, eip2537.mbt, bls_kzg_setup.mbt, eip4844.mbt, eip7594.mbt, bls_fk20.mbt, sha256.mbt | Pectra byte ABI, Deneb blob KZG, Fulu Reed–Solomon cell extension and recovery, FK20 cell proofs, and batch verification |
 | Beacon Chain BLS signatures | `bls_hash_to_curve.mbt`, `bls_signature.mbt` | RFC 9380 SHA-256 XMD and G2 hashing, draft-04 POP signatures, Altair wrappers and randomized batch verification |
 | R1CS / QAP / Groth16 | `r1cs.mbt`, `circuit_builder.mbt`, `poseidon.mbt`, `fft.mbt`, `groth16.mbt` | Composable `CircuitBuilder` DSL (`is_zero`, `is_equal`, `mux`, `num2bits`, `less_than`), BN254 Poseidon sponge & arbitrary-depth Merkle circuits (~980+ constraints), $O(n \log n)$ Coset FFT quotient $H(X)$, full Groth16 `setup` / `prove` / `verify` / randomized `groth16_verify_batch` |
@@ -42,7 +42,7 @@ PROOF=$("$CLI" eip4844-prove --setup trusted_setup.txt --blob blob.bin --commitm
 
 Use `--z` instead of `--commitment` to compute a point opening. The CLI prints a JSON array containing the proof and y. Verify a point opening with `--z` and `--y` in place of `--blob`. The library also supports `eip4844_verify_blob_kzg_proof_batch`.
 
-The native oracle passed 928 Geth Pectra vectors and all 253 c-kzg Deneb vectors for the six core blob functions. It also passed 681 Python arithmetic and encoding cases and a repeat commitment using the JSON setup. Run `python3 demo/verify_bls.py` for the pinned vectors and `python3 demo/benchmark.py` for same-machine native timings. On the recorded Windows native release run, a BLS12-381 pairing took 6.806 ms, 128-record G1 MSM took 69.083 ms, and Deneb commitment, blob proof and verification took 312.479, 449.148 and 16.594 ms. [Conformance results and benchmark](docs/conformance.md#sprint-z5-bls12-381-and-ethereum-blob-kzg)
+The native oracle passed 928 Geth Pectra vectors and all 253 c-kzg Deneb vectors for the six core blob functions. It also passed 681 Python arithmetic and encoding cases and a repeat commitment using the JSON setup. Run `python3 demo/verify_bls.py` for the pinned vectors and `python3 demo/benchmark.py` for same-machine native timings. [Conformance results and benchmark](docs/conformance.md#sprint-z5-bls12-381-and-ethereum-blob-kzg)
 
 ### Fusaka PeerDAS cell KZG
 
@@ -83,9 +83,37 @@ For application-supplied DSTs, `sha256_expand_message_xmd` and `bls_hash_to_g2` 
 "$CLI" bls-fast-aggregate-verify "$MESSAGE_HEX" "$AGGREGATE_HEX" "$PK1_HEX" "$PK2_HEX"
 ```
 
-The native oracle passed 80/80 Phase 0 and Altair cases from `consensus-spec-tests` v1.5.0, 1/1 official signature-set case from `ethereum/bls12-381-tests` v0.1.0, and 25/25 RFC 9380 cases. The full BLS oracle, including Pectra and Deneb, passed 1,973/1,973 in 50.4 seconds on Windows with cached vectors. On the same machine, native release medians were 6.194 ms to sign, 13.130 ms to verify, and 69.730 ms to verify a same-message aggregate from 128 signers. [Conformance details](docs/conformance.md#sprint-z6-beacon-chain-bls-signatures)
+The native oracle passed 80/80 Phase 0 and Altair cases from `consensus-spec-tests` v1.5.0, 1/1 official signature-set case from `ethereum/bls12-381-tests` v0.1.0, and 25/25 RFC 9380 cases. [Conformance details](docs/conformance.md#sprint-z6-beacon-chain-bls-signatures)
 
 CLI secret keys use canonical 32-byte big-endian hex. Command-line signing is for local fixtures because arguments may appear in shell history or process listings. The library's secret-key operations use variable-time arithmetic. [Vector coverage and timings](docs/conformance.md#sprint-z6-beacon-chain-bls-signatures)
+
+### BLS12-381 release performance
+
+Z10 uses symmetric six-limb squaring, GLV on G1 and four-way Frobenius decomposition on G2 for known subgroup points. Signed Pippenger uses the shorter scalars. The FK20 split-radix FFT skips infinity inputs and uses the curve seed for quarter turns. Miller loops reuse line factors across rounds.
+
+Measured on 2026-12-13 on one Windows 11 x64 host (build 26200, Intel Core Ultra 9 275HX, MoonBit `0.1.20261126` / `ccd306a`, Python 3.13.12). Each release median follows one warm-up and uses three timed samples. Speedup divides the baseline median by the Z10 median.
+
+The first 11 rows use native `bench-bls` with cached FK20 bases. The last four use the independent PeerDAS consumer in fresh processes. Its positive path includes the first FK20 precomputation and the timed recovery, excluding setup loading, compilation and negative cases. Wasm runs under MoonRun.
+
+| Operation | 70ef86a (ms) | Z10 (ms) | Speedup |
+| --- | ---: | ---: | ---: |
+| BLS12-381 single pairing | 6.5999 | 2.5796 | 2.56× |
+| EIP-2537 G1 MSM, 128 records | 65.6270 | 25.5631 | 2.57× |
+| Deneb blob commitment | 277.2501 | 181.6195 | 1.53× |
+| Deneb `compute_blob_kzg_proof` | 283.6267 | 175.3998 | 1.62× |
+| Deneb `verify_blob_kzg_proof` | 48.6806 | 8.6514 | 5.63× |
+| PeerDAS 128 cells and proofs | 1,763.9145 | 914.2702 | 1.93× |
+| PeerDAS 64 → 128 with proofs | 1,897.5613 | 946.2871 | 2.01× |
+| PeerDAS batch verify, 64 cells | 81.6176 | 43.0671 | 1.90× |
+| `bls_sign` | 5.7468 | 2.3119 | 2.49× |
+| `bls_verify` | 23.6153 | 5.5161 | 4.28× |
+| `bls_fast_aggregate_verify`, 128 signers | 83.5112 | 29.9630 | 2.79× |
+| Native demo, positive path | 17,612.6011 | 5,193.0602 | 3.39× |
+| Native demo, 65 → 128 recovery | 1,829.2180 | 854.1100 | 2.14× |
+| Wasm demo, positive path | 47,114.1925 | 21,139.4566 | 2.23× |
+| Wasm demo, 65 → 128 recovery | 5,107.7109 | 3,396.0115 | 1.50× |
+
+These are short local runs. For instance, baseline blob verification ranged from 27.5875 to 49.6659 ms. The ratios describe these samples and include host variability. [Reproduction and algorithm details](docs/conformance.md#sprint-z10-bls12-381-performance)
 
 ## Library
 

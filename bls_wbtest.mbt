@@ -22,6 +22,10 @@ test "BLS12-381 fast subgroup checks agree with full order" {
   }
   assert_false(torsion_g1.is_in_subgroup())
   assert_false(torsion_g2.is_in_subgroup())
+  let large = BlsFr::one().neg()
+  let want = perf_reference_g2(torsion_g2.to_projective(), large.to_u256())
+  assert_true(torsion_g2.scalar_mul(large).same_point(want))
+  assert_true(bls_g2_msm([torsion_g2], [large]).same_point(want))
   assert_true(
     (Ok(bls_pairing_checked(torsion_g1, g2)) catch { e => Err(e) })
     is Err(InvalidSubgroup(_)),

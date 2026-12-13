@@ -53,33 +53,36 @@ fn BlsFpLimbs::is_zero(self : BlsFpLimbs) -> Bool {
 }
 
 ///|
+// All callers use the low 384 bits (including wraparound after a borrow).
 #inline
-fn BlsFpLimbs::add_carry(
-  a : BlsFpLimbs,
-  b : BlsFpLimbs,
-) -> (BlsFpLimbs, UInt64) {
+fn BlsFpLimbs::add_low(a : BlsFpLimbs, b : BlsFpLimbs) -> BlsFpLimbs {
   let { lo: l0, hi: carry, } = adc(a.l0, b.l0, 0UL)
   let { lo: l1, hi: carry, } = adc(a.l1, b.l1, carry)
   let { lo: l2, hi: carry, } = adc(a.l2, b.l2, carry)
   let { lo: l3, hi: carry, } = adc(a.l3, b.l3, carry)
   let { lo: l4, hi: carry, } = adc(a.l4, b.l4, carry)
-  let { lo: l5, hi: carry, } = adc(a.l5, b.l5, carry)
-  ({ l0, l1, l2, l3, l4, l5, }, carry)
+  let { lo: l5, hi: _, } = adc(a.l5, b.l5, carry)
+  { l0, l1, l2, l3, l4, l5, }
+}
+
+///|
+// A value result avoids allocating a tuple per field subtraction.
+#valtype
+priv struct BlsFpDiff {
+  borrow : UInt64
+  low : BlsFpLimbs
 }
 
 ///|
 #inline
-fn BlsFpLimbs::sub_borrow(
-  a : BlsFpLimbs,
-  b : BlsFpLimbs,
-) -> (UInt64, BlsFpLimbs) {
+fn BlsFpLimbs::sub_borrow(a : BlsFpLimbs, b : BlsFpLimbs) -> BlsFpDiff {
   let { lo: l0, hi: borrow, } = sbb(a.l0, b.l0, 0UL)
   let { lo: l1, hi: borrow, } = sbb(a.l1, b.l1, borrow)
   let { lo: l2, hi: borrow, } = sbb(a.l2, b.l2, borrow)
   let { lo: l3, hi: borrow, } = sbb(a.l3, b.l3, borrow)
   let { lo: l4, hi: borrow, } = sbb(a.l4, b.l4, borrow)
   let { lo: l5, hi: borrow, } = sbb(a.l5, b.l5, borrow)
-  (borrow, { l0, l1, l2, l3, l4, l5, })
+  { borrow, low: { l0, l1, l2, l3, l4, l5, }, }
 }
 
 ///|
@@ -143,17 +146,16 @@ let bls_fp_half : BlsFpLimbs = {
 }
 
 ///|
-/// One CIOS round for bls_fp_mont. The reduced inputs and 2m < R bound
-/// the shifted accumulator to n limbs.
+// Add q*p and drop the cancelled low word.
 #inline
-fn bls_fp_mont_round(t : BlsFpLimbs, a : BlsFpLimbs, b : UInt64) -> BlsFpLimbs {
-  let { lo: t0, hi: carry, } = mac(t.l0, a.l0, b, 0UL)
-  let { lo: t1, hi: carry, } = mac(t.l1, a.l1, b, carry)
-  let { lo: t2, hi: carry, } = mac(t.l2, a.l2, b, carry)
-  let { lo: t3, hi: carry, } = mac(t.l3, a.l3, b, carry)
-  let { lo: t4, hi: carry, } = mac(t.l4, a.l4, b, carry)
-  let { lo: t5, hi: carry, } = mac(t.l5, a.l5, b, carry)
-  let top = carry
+fn bls_fp_cancel(
+  t0 : UInt64,
+  t1 : UInt64,
+  t2 : UInt64,
+  t3 : UInt64,
+  t4 : UInt64,
+  t5 : UInt64,
+) -> BlsFpLimbs {
   let q = t0 * 0x89f3fffcfffcfffdUL
   let { lo: _, hi: carry, } = mac(t0, q, 0xb9feffffffffaaabUL, 0UL)
   let { lo: l0, hi: carry, } = mac(t1, q, 0x1eabfffeb153ffffUL, carry)
@@ -161,22 +163,77 @@ fn bls_fp_mont_round(t : BlsFpLimbs, a : BlsFpLimbs, b : UInt64) -> BlsFpLimbs {
   let { lo: l2, hi: carry, } = mac(t3, q, 0x64774b84f38512bfUL, carry)
   let { lo: l3, hi: carry, } = mac(t4, q, 0x4b1ba7b6434bacd7UL, carry)
   let { lo: l4, hi: carry, } = mac(t5, q, 0x1a0111ea397fe69aUL, carry)
-  { l0, l1, l2, l3, l4, l5: top + carry, }
+  { l0, l1, l2, l3, l4, l5: carry, }
 }
 
 ///|
+// Fp2 also uses operands below 2p. The full product fits in 12
+// words and is below 4p² < pR, so one final subtraction suffices.
 fn bls_fp_mont(a : BlsFpLimbs, b : BlsFpLimbs) -> BlsFpLimbs {
-  let t = bls_fp_mont_round(BlsFpLimbs::zero(), a, b.l0)
-  let t = bls_fp_mont_round(t, a, b.l1)
-  let t = bls_fp_mont_round(t, a, b.l2)
-  let t = bls_fp_mont_round(t, a, b.l3)
-  let t = bls_fp_mont_round(t, a, b.l4)
-  let t = bls_fp_mont_round(t, a, b.l5)
-  let (borrow, reduced) = t.sub_borrow(bls_fp_modulus)
-  if borrow == 0UL {
-    reduced
+  let { lo: l0, hi: c, } = mac(0UL, a.l0, b.l0, 0UL)
+  let { lo: l1, hi: c, } = mac(0UL, a.l0, b.l1, c)
+  let { lo: l2, hi: c, } = mac(0UL, a.l0, b.l2, c)
+  let { lo: l3, hi: c, } = mac(0UL, a.l0, b.l3, c)
+  let { lo: l4, hi: c, } = mac(0UL, a.l0, b.l4, c)
+  let { lo: l5, hi: l6, } = mac(0UL, a.l0, b.l5, c)
+  let { lo: l1, hi: c, } = mac(l1, a.l1, b.l0, 0UL)
+  let { lo: l2, hi: c, } = mac(l2, a.l1, b.l1, c)
+  let { lo: l3, hi: c, } = mac(l3, a.l1, b.l2, c)
+  let { lo: l4, hi: c, } = mac(l4, a.l1, b.l3, c)
+  let { lo: l5, hi: c, } = mac(l5, a.l1, b.l4, c)
+  let { lo: l6, hi: l7, } = mac(l6, a.l1, b.l5, c)
+  let { lo: l2, hi: c, } = mac(l2, a.l2, b.l0, 0UL)
+  let { lo: l3, hi: c, } = mac(l3, a.l2, b.l1, c)
+  let { lo: l4, hi: c, } = mac(l4, a.l2, b.l2, c)
+  let { lo: l5, hi: c, } = mac(l5, a.l2, b.l3, c)
+  let { lo: l6, hi: c, } = mac(l6, a.l2, b.l4, c)
+  let { lo: l7, hi: l8, } = mac(l7, a.l2, b.l5, c)
+  let { lo: l3, hi: c, } = mac(l3, a.l3, b.l0, 0UL)
+  let { lo: l4, hi: c, } = mac(l4, a.l3, b.l1, c)
+  let { lo: l5, hi: c, } = mac(l5, a.l3, b.l2, c)
+  let { lo: l6, hi: c, } = mac(l6, a.l3, b.l3, c)
+  let { lo: l7, hi: c, } = mac(l7, a.l3, b.l4, c)
+  let { lo: l8, hi: l9, } = mac(l8, a.l3, b.l5, c)
+  let { lo: l4, hi: c, } = mac(l4, a.l4, b.l0, 0UL)
+  let { lo: l5, hi: c, } = mac(l5, a.l4, b.l1, c)
+  let { lo: l6, hi: c, } = mac(l6, a.l4, b.l2, c)
+  let { lo: l7, hi: c, } = mac(l7, a.l4, b.l3, c)
+  let { lo: l8, hi: c, } = mac(l8, a.l4, b.l4, c)
+  let { lo: l9, hi: l10, } = mac(l9, a.l4, b.l5, c)
+  let { lo: l5, hi: c, } = mac(l5, a.l5, b.l0, 0UL)
+  let { lo: l6, hi: c, } = mac(l6, a.l5, b.l1, c)
+  let { lo: l7, hi: c, } = mac(l7, a.l5, b.l2, c)
+  let { lo: l8, hi: c, } = mac(l8, a.l5, b.l3, c)
+  let { lo: l9, hi: c, } = mac(l9, a.l5, b.l4, c)
+  let { lo: l10, hi: l11, } = mac(l10, a.l5, b.l5, c)
+  bls_fp_reduce(
+    BlsFpLimbs::new(l0, l1, l2, l3, l4, l5),
+    BlsFpLimbs::new(l6, l7, l8, l9, l10, l11),
+  )
+}
+
+///|
+fn bls_fp_reduce(low : BlsFpLimbs, high : BlsFpLimbs) -> BlsFpLimbs {
+  // REDC(low + high*R) = REDC(low) + high. Cancelling just the
+  // low half keeps each round in six words. The sum is below 2p.
+  let mut t = low
+  for _ in 0..<6 {
+    t = bls_fp_cancel(t.l0, t.l1, t.l2, t.l3, t.l4, t.l5)
+  }
+  t.add_low(high).reduce_once()
+}
+
+///|
+// Input < 2p. Most Montgomery products need no subtraction.
+fn BlsFpLimbs::reduce_once(self : BlsFpLimbs) -> BlsFpLimbs {
+  if self.l5 < bls_fp_modulus.l5 {
+    return self
+  }
+  let d = self.sub_borrow(bls_fp_modulus)
+  if d.borrow == 0UL {
+    d.low
   } else {
-    t
+    self
   }
 }
 
@@ -221,7 +278,7 @@ pub fn BlsFp::is_zero(self : BlsFp) -> Bool {
 ///|
 /// Convert a canonical integer u < p into BlsFp. Raises InvalidFieldElement if u >= p.
 pub fn BlsFp::from_limbs(u : BlsFpLimbs) -> BlsFp raise ZkError {
-  if u.sub_borrow(bls_fp_modulus).0 == 0UL {
+  if u.sub_borrow(bls_fp_modulus).borrow == 0UL {
     raise ZkError::InvalidFieldElement("BLS12-381 field element >= p")
   }
   { v: bls_fp_mont(u, bls_fp_r2), }
@@ -285,7 +342,7 @@ pub fn BlsFp::to_be_bytes(self : BlsFp) -> Bytes {
 /// Sign for compressed BLS point encodings.
 pub fn BlsFp::lexicographically_largest(self : BlsFp) -> Bool {
   let value = self.to_limbs()
-  value.sub_borrow(bls_fp_half).0 == 0UL && value != bls_fp_half
+  value.sub_borrow(bls_fp_half).borrow == 0UL && value != bls_fp_half
 }
 
 ///|
@@ -296,23 +353,16 @@ fn BlsFp::sgn0(self : BlsFp) -> Bool {
 
 ///|
 pub fn BlsFp::add(self : BlsFp, other : BlsFp) -> BlsFp {
-  let (sum, _) = self.v.add_carry(other.v)
-  let (borrow, sub) = sum.sub_borrow(bls_fp_modulus)
-  if borrow == 0UL {
-    { v: sub, }
-  } else {
-    { v: sum, }
-  }
+  { v: self.v.add_low(other.v).reduce_once(), }
 }
 
 ///|
 pub fn BlsFp::sub(self : BlsFp, other : BlsFp) -> BlsFp {
-  let (borrow, diff) = self.v.sub_borrow(other.v)
-  if borrow == 0UL {
-    { v: diff, }
+  let d = self.v.sub_borrow(other.v)
+  if d.borrow == 0UL {
+    { v: d.low, }
   } else {
-    let (wrapped, _) = diff.add_carry(bls_fp_modulus)
-    { v: wrapped, }
+    { v: d.low.add_low(bls_fp_modulus), }
   }
 }
 
@@ -321,8 +371,7 @@ pub fn BlsFp::neg(self : BlsFp) -> BlsFp {
   if self.is_zero() {
     self
   } else {
-    let (_, diff) = bls_fp_modulus.sub_borrow(self.v)
-    { v: diff, }
+    { v: bls_fp_modulus.sub_borrow(self.v).low, }
   }
 }
 
@@ -332,13 +381,70 @@ pub fn BlsFp::double(self : BlsFp) -> BlsFp {
 }
 
 ///|
+// Modular halving also works on Montgomery representatives (2p < R).
+fn BlsFp::half(self : BlsFp) -> BlsFp {
+  let t = if (self.v.l0 & 1UL) == 0UL {
+    self.v
+  } else {
+    self.v.add_low(bls_fp_modulus)
+  }
+  {
+    v: BlsFpLimbs::new(
+      (t.l0 >> 1) | (t.l1 << 63),
+      (t.l1 >> 1) | (t.l2 << 63),
+      (t.l2 >> 1) | (t.l3 << 63),
+      (t.l3 >> 1) | (t.l4 << 63),
+      (t.l4 >> 1) | (t.l5 << 63),
+      t.l5 >> 1,
+    ),
+  }
+}
+
+///|
 pub fn BlsFp::mul(self : BlsFp, other : BlsFp) -> BlsFp {
   { v: bls_fp_mont(self.v, other.v), }
 }
 
 ///|
 pub fn BlsFp::square(self : BlsFp) -> BlsFp {
-  { v: bls_fp_mont(self.v, self.v), }
+  // Compute the 15 cross products once, then double the whole triangle.
+  let a = self.v
+  let { lo: t1, hi: c, } = mac(0UL, a.l0, a.l1, 0UL)
+  let { lo: t2, hi: c, } = mac(0UL, a.l0, a.l2, c)
+  let { lo: t3, hi: c, } = mac(0UL, a.l0, a.l3, c)
+  let { lo: t4, hi: c, } = mac(0UL, a.l0, a.l4, c)
+  let { lo: t5, hi: t6, } = mac(0UL, a.l0, a.l5, c)
+  let { lo: t3, hi: c, } = mac(t3, a.l1, a.l2, 0UL)
+  let { lo: t4, hi: c, } = mac(t4, a.l1, a.l3, c)
+  let { lo: t5, hi: c, } = mac(t5, a.l1, a.l4, c)
+  let { lo: t6, hi: t7, } = mac(t6, a.l1, a.l5, c)
+  let { lo: t5, hi: c, } = mac(t5, a.l2, a.l3, 0UL)
+  let { lo: t6, hi: c, } = mac(t6, a.l2, a.l4, c)
+  let { lo: t7, hi: t8, } = mac(t7, a.l2, a.l5, c)
+  let { lo: t7, hi: c, } = mac(t7, a.l3, a.l4, 0UL)
+  let { lo: t8, hi: t9, } = mac(t8, a.l3, a.l5, c)
+  let { lo: t9, hi: t10, } = mac(t9, a.l4, a.l5, 0UL)
+  // Add the six diagonal products with a single carry chain.
+  let d0 = mul_u64_wide(a.l0, a.l0)
+  let { lo: l1, hi: c, } = adc(t1 << 1, d0.hi, 0UL)
+  let d1 = mul_u64_wide(a.l1, a.l1)
+  let { lo: l2, hi: c, } = adc((t2 << 1) | (t1 >> 63), d1.lo, c)
+  let { lo: l3, hi: c, } = adc((t3 << 1) | (t2 >> 63), d1.hi, c)
+  let d2 = mul_u64_wide(a.l2, a.l2)
+  let { lo: l4, hi: c, } = adc((t4 << 1) | (t3 >> 63), d2.lo, c)
+  let { lo: l5, hi: c, } = adc((t5 << 1) | (t4 >> 63), d2.hi, c)
+  let d3 = mul_u64_wide(a.l3, a.l3)
+  let { lo: l6, hi: c, } = adc((t6 << 1) | (t5 >> 63), d3.lo, c)
+  let { lo: l7, hi: c, } = adc((t7 << 1) | (t6 >> 63), d3.hi, c)
+  let d4 = mul_u64_wide(a.l4, a.l4)
+  let { lo: l8, hi: c, } = adc((t8 << 1) | (t7 >> 63), d4.lo, c)
+  let { lo: l9, hi: c, } = adc((t9 << 1) | (t8 >> 63), d4.hi, c)
+  let d5 = mul_u64_wide(a.l5, a.l5)
+  let { lo: l10, hi: c, } = adc((t10 << 1) | (t9 >> 63), d5.lo, c)
+  let l11 = (t10 >> 63) + d5.hi + c
+  let low = BlsFpLimbs::new(d0.lo, l1, l2, l3, l4, l5)
+  let high = BlsFpLimbs::new(l6, l7, l8, l9, l10, l11)
+  { v: bls_fp_reduce(low, high), }
 }
 
 ///|
@@ -351,12 +457,18 @@ pub fn BlsFp::pow(self : BlsFp, exp : BlsFpLimbs) -> BlsFp {
     exp.l4,
     exp.l5,
   ]
+  // Four-bit windows amortize the table over 96 digits for sqrt/inv.
+  let table = FixedArray::make(16, self)
+  for i in 2..<16 {
+    table[i] = table[i - 1].mul(self)
+  }
   let mut result = BlsFp::one()
   for i = 5; i >= 0; i = i - 1 {
-    for bit = 63; bit >= 0; bit = bit - 1 {
-      result = result.square()
-      if ((words[i] >> bit) & 1UL) != 0UL {
-        result = result.mul(self)
+    for bit = 60; bit >= 0; bit = bit - 4 {
+      result = result.square().square().square().square()
+      let digit = ((words[i] >> bit) & 15UL).to_int()
+      if digit != 0 {
+        result = result.mul(table[digit])
       }
     }
   }

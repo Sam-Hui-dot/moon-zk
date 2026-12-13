@@ -250,31 +250,93 @@ pub fn BlsG1Projective::sub(
 }
 
 ///|
-/// Scalar multiplication [s]P using 4-bit fixed window.
+// Both projective and affine phi leave y and z alone.
+fn BlsG1Projective::phi(self : BlsG1Projective) -> BlsG1Projective {
+  { ..self, x: self.x.mul(bls_g1_beta), }
+}
+
+///|
+fn BlsG1Projective::odd_multiples(
+  self : BlsG1Projective,
+) -> FixedArray[BlsG1Projective] {
+  let table = FixedArray::make(8, self)
+  let twice = self.double()
+  for i in 1..<8 {
+    table[i] = table[i - 1].add(twice)
+  }
+  table
+}
+
+///|
+fn bls_g1_digit(
+  table : FixedArray[BlsG1Projective],
+  digit : Int32,
+) -> BlsG1Projective {
+  if digit < 0 {
+    table[-digit >> 1].neg()
+  } else {
+    table[digit >> 1]
+  }
+}
+
+///|
+// Variable-time Shamir multiplication on G1[r]. Reuse one odd-multiple
+// table for both streams since phi commutes with scalar multiplication.
+fn BlsG1Projective::mul_subgroup(
+  self : BlsG1Projective,
+  k : U256,
+) -> BlsG1Projective {
+  if self.is_identity() || k.is_zero() {
+    return BlsG1Projective::identity()
+  }
+  let (a, b) = bls_glv_split(k)
+  if b.is_zero() {
+    return self.scalar_mul_u256(a)
+  }
+  let bits = a.bit_length().max(b.bit_length())
+  let lo = bls_wnaf(a, bits)
+  let hi = bls_wnaf(b, bits)
+  let table = self.odd_multiples()
+  let mut acc = BlsG1Projective::identity()
+  for i = bits; i >= 0; i = i - 1 {
+    acc = acc.double()
+    if lo[i] != 0 {
+      acc = acc.add(bls_g1_digit(table, lo[i]))
+    }
+    if hi[i] != 0 {
+      acc = acc.add(bls_g1_digit(table, -hi[i]).phi())
+    }
+  }
+  acc
+}
+
+///|
+/// Integer multiplication on the full curve, including cofactor points.
 pub fn BlsG1Projective::scalar_mul_u256(
   self : BlsG1Projective,
   s : U256,
 ) -> BlsG1Projective {
-  if self.is_identity() || s.is_zero() {
+  let bits = s.bit_length()
+  if self.is_identity() || bits == 0 {
     return BlsG1Projective::identity()
   }
-  let table : FixedArray[BlsG1Projective] = FixedArray::make(
-    16,
-    BlsG1Projective::identity(),
-  )
-  table[1] = self
-  for i = 2; i < 16; i = i + 1 {
-    table[i] = table[i - 1].add(self)
-  }
-  let mut acc = BlsG1Projective::identity()
-  let top = (s.bit_length() - 1) & -4
-  for offset = top; offset >= 0; offset = offset - 4 {
-    if offset != top {
-      acc = acc.double().double().double().double()
+  if bits <= 16 {
+    let mut acc = self
+    for i = bits - 2; i >= 0; i = i - 1 {
+      acc = acc.double()
+      if s.bit(i) {
+        acc = acc.add(self)
+      }
     }
-    let digit = s.window(offset, 4)
-    if digit != 0 {
-      acc = acc.add(table[digit])
+    return acc
+  }
+  let table = self.odd_multiples()
+  let digits = bls_wnaf(s, bits)
+  let mut acc = BlsG1Projective::identity()
+  for i = bits; i >= 0; i = i - 1 {
+    acc = acc.double()
+    if digits[i] != 0 {
+      acc = acc.add(bls_g1_digit(table, digits[i]))
     }
   }
   acc
@@ -285,7 +347,13 @@ pub fn BlsG1Projective::scalar_mul(
   self : BlsG1Projective,
   s : BlsFr,
 ) -> BlsG1Projective {
-  self.scalar_mul_u256(s.to_u256())
+  let k = s.to_u256()
+  // Public constructors also admit non-subgroup points.
+  if k.bit_length() > 128 && self.same_point(BlsG1Projective::generator()) {
+    self.mul_subgroup(k)
+  } else {
+    self.scalar_mul_u256(k)
+  }
 }
 
 ///|
@@ -299,55 +367,93 @@ pub fn bls_g1_msm(
   bases : Array[BlsG1],
   scalars : Array[BlsFr],
 ) -> BlsG1Projective raise ZkError {
+  bls_g1_msm_raw(bases, scalars, subgroup=false)
+}
+
+///|
+// Only callers with subgroup-checked bases may enable decomposition.
+// Keep full integer semantics for arbitrary points accepted by from_xy.
+fn bls_g1_msm_raw(
+  bases : Array[BlsG1],
+  scalars : Array[BlsFr],
+  subgroup~ : Bool,
+) -> BlsG1Projective raise ZkError {
   if bases.length() != scalars.length() {
     raise ZkError::InvalidInput(
       "bls_g1_msm length mismatch: \{bases.length()} bases vs \{scalars.length()} scalars",
     )
   }
-  let raw = scalars.map(s => s.to_u256())
-  bls_g1_msm_raw(bases, raw[:])
-}
-
-///|
-fn bls_g1_msm_raw(
-  bases : Array[BlsG1],
-  scalars : ArrayView[U256],
-) -> BlsG1Projective {
-  let active : Array[(BlsG1, U256)] = []
-  let mut bits = 0
+  let identity = BlsG1Projective::identity()
+  // Select the small-input path by nonzero terms, including padded MSMs.
+  let mut count = 0
   for i, base in bases {
-    let s = scalars[i]
-    if !base.infinity && !s.is_zero() {
-      active.push((base, s))
-      bits = bits.max(s.bit_length())
+    if !base.infinity && !scalars[i].is_zero() {
+      count += 1
     }
   }
-  let identity = BlsG1Projective::identity()
-  if active.length() < 8 {
+  if count < 8 {
     let mut acc = identity
-    for (base, s) in active {
-      acc = acc.add(base.to_projective().scalar_mul_u256(s))
+    for i, base in bases {
+      if base.infinity || scalars[i].is_zero() {
+        continue
+      }
+      let t = base.to_projective()
+      let k = scalars[i].to_u256()
+      let term = if subgroup { t.mul_subgroup(k) } else { t.scalar_mul_u256(k) }
+      acc = acc.add(term)
     }
     return acc
   }
-
-  let width = msm_window_width(active.length())
+  // Bound the expanded array length as well as its initial capacity.
+  let split = subgroup && count <= 0x7fffffff / 2
+  let capacity = if split { count * 2 } else { count }
+  let points : Array[BlsG1] = Array(capacity~)
+  let digits : Array[U256] = Array(capacity~)
+  let mut bits = 0
+  for i, base in bases {
+    if base.infinity || scalars[i].is_zero() {
+      continue
+    }
+    let k = scalars[i].to_u256()
+    if split && k.bit_length() > 128 {
+      let (a, b) = bls_glv_split(k)
+      if !a.is_zero() {
+        points.push(base)
+        digits.push(a)
+      }
+      if !b.is_zero() {
+        points.push({
+          x: base.x.mul(bls_g1_beta),
+          y: base.y.neg(),
+          infinity: false,
+        })
+        digits.push(b)
+      }
+      bits = bits.max(a.bit_length()).max(b.bit_length())
+    } else {
+      points.push(base)
+      digits.push(k)
+      bits = bits.max(k.bit_length())
+    }
+  }
+  let width = msm_window_width(points.length())
   let bucket_count = 1 << (width - 1)
   let buckets = FixedArray::make(bucket_count, identity)
-  let negatives = active.map(pair => pair.0.neg())
+  let negatives = points.map(BlsG1::neg)
   // The extra bit allows the highest signed digit to carry.
   let top = bits / width * width
   let mut total = identity
   for offset = top; offset >= 0; offset = offset - width {
-    for _ in 0..<width {
-      total = total.double()
+    if offset != top {
+      for _ in 0..<width {
+        total = total.double()
+      }
     }
     let mut highest = 0
-    for i, pair in active {
-      let (base, scalar) = pair
+    for i, scalar in digits {
       let digit = scalar.signed_window(offset, width)
       if digit > 0 {
-        buckets[digit - 1] = buckets[digit - 1].add_mixed(base)
+        buckets[digit - 1] = buckets[digit - 1].add_mixed(points[i])
         highest = highest.max(digit)
       } else if digit < 0 {
         buckets[-digit - 1] = buckets[-digit - 1].add_mixed(negatives[i])
@@ -401,7 +507,15 @@ pub fn BlsG1Projective::same_point(
 
 ///|
 fn BlsG1Projective::mul_seed(self : BlsG1Projective) -> BlsG1Projective {
-  self.scalar_mul_u256(U256::from_u64(bls_seed_abs)).neg()
+  // The seed has just six set bits. Avoid a full window table.
+  let mut acc = self
+  for i = 62; i >= 0; i = i - 1 {
+    acc = acc.double()
+    if ((bls_seed_abs >> i) & 1UL) != 0UL {
+      acc = acc.add(self)
+    }
+  }
+  acc.neg()
 }
 
 ///|

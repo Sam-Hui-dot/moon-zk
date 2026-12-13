@@ -345,10 +345,10 @@ pub fn eip7594_verify_cell_kzg_proof_batch(
     }
   }
   let low_bases = setup.g1_monomial[:cell_width].to_owned()
-  let lhs = bls_g1_msm(proof_points, weights).to_affine()
-  let rhs = bls_g1_msm(commitment_points, commitment_weights)
-    .sub(bls_g1_msm(low_bases, interpolation))
-    .add(bls_g1_msm(proof_points, shifted_proof_weights))
+  let lhs = bls_g1_msm_raw(proof_points, weights, subgroup=true).to_affine()
+  let rhs = bls_g1_msm_raw(commitment_points, commitment_weights, subgroup=true)
+    .sub(bls_g1_msm_raw(low_bases, interpolation, subgroup=true))
+    .add(bls_g1_msm_raw(proof_points, shifted_proof_weights, subgroup=true))
     .to_affine()
   bls_pairing_check([
     (lhs.neg(), setup.g2_monomial[cell_width]),

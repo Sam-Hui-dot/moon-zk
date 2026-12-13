@@ -62,6 +62,9 @@ fn bls_fr_mont(a : U256, b : U256) -> U256 {
   let t = bls_fr_mont_round(t, a, b.l1)
   let t = bls_fr_mont_round(t, a, b.l2)
   let t = bls_fr_mont_round(t, a, b.l3)
+  if t.l3 < bls_fr_modulus.l3 {
+    return t
+  }
   let (borrow, reduced) = t.sub_borrow(bls_fr_modulus)
   if borrow == 0UL {
     reduced
