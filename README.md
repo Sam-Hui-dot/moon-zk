@@ -65,6 +65,8 @@ The verifier accepts one commitment, index, cell and proof per claim. A batch ma
 
 Cell generation and recovery print `[cells, proofs]` as a pair of hex arrays. Pass `--cells-only` to generation to print just the cell array. Recovery reads only `cell_indices` and `cells` from the JSON object. **`eip7594-recover` ignores `commitments` and `proofs` even when present.** Passing a batch file directly to recovery skips verification. Write each index as a JSON integer from 0 through 127 using digits only. The CLI rejects signs, fractions, exponents and quoted numbers. Verification adds `commitments` and `proofs` to that object and prints `VALID` or `INVALID`. See the [Fulu conformance report](docs/conformance.md#sprint-z7-fusaka-peerdas-cell-kzg).
 
+Run `python3 demo/verify_peerdas_demo.py` for the [end-to-end recovery demo](docs/conformance.md#sprint-z9-authenticated-peerdas-recovery) (native release, add `--target wasm` for MoonRun). The independent consumer keeps 65 of 128 cells, authenticates every claim against **one trusted commitment**, and checks the recovered bytes and SHA-256. A valid proof for a different blob can pass a multi-commitment batch. Obtain the expected commitment independently of the packets before calling recovery.
+
 ### Beacon Chain BLS signatures
 
 `bls_key_gen` derives a nonzero key from at least 32 secret random bytes and optional `key_info`. The POP ciphersuite consumes message bytes and encodes public keys as 48-byte compressed G1 and signatures as 96-byte compressed G2. A consensus application passes the signing root it computed for the relevant fork and domain. [Beacon Chain BLS signatures](https://ethereum.github.io/consensus-specs/specs/phase0/beacon-chain/#bls-signatures)

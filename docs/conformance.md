@@ -16,6 +16,28 @@
 | **BN254 Poseidon Sponge & Merkle Gadgets** | Grain-LFSR `t=3, R_F=8, R_P=57, alpha=5`, Cauchy MDS, `CircuitBuilder::poseidon2`, arbitrary-depth `circuit_merkle_poseidon` | `v020_test.mbt` + CLI `prove poseidon_merkle` |
 | **EVM Solidity Verifier Export** | `export_solidity_verifier` (`Solidity ^0.8.20` using `0x06`/`0x07`/`0x08`) & `export_solidity_calldata` (EIP-197 `G2 [c1, c0]` order) | `v020_test.mbt` and `demo/verify_zk.py` (8 local deployments) |
 
+## Sprint Z9 Authenticated PeerDAS recovery
+
+From the repository root with MoonBit and Python 3.11+ installed, run either command.
+
+```bash
+python3 demo/verify_peerdas_demo.py                 # native release, also in bls-oracle CI
+python3 demo/verify_peerdas_demo.py --target wasm   # Wasm release via MoonRun
+```
+
+The driver uses `verify_bls.trusted_setup()` to download or reuse the SHA-256-pinned Fulu setup. It stages the independent [consumer](../demo/peerdas_recovery_demo/) and embeds the inputs in a temporary workspace under `demo/out/` against the local library. The application prefixes the raw `LICENSE` bytes with a four-byte big-endian length, zero-pads to 4,096 groups of 31 bytes and prepends a zero byte to each group. Every scalar is below $2^{248}$, so the frame holds up to 126,972 bytes without modular reduction.
+
+The receiver keeps the 64 odd indices plus index 64 in ascending order, losing even the length header. It supplies the producer's commitment A for every claim in one batch before recovery. In an application, obtain A from an authenticated source. Recovery checks the index structure but cannot establish provenance. The demo compares all 128 recovered cells and proofs with the originals, decodes the first 64 cells and checks length, SHA-256 and byte equality.
+
+| Input | Required outcome |
+| --- | --- |
+| 63 cells | Recovery raises `InvalidInput` |
+| 65 cells with a duplicate index | Recovery raises `InvalidInput` |
+| One low bit flipped in a canonical scalar | Verification returns `false` before recovery |
+| Cell 127 and its proof from a second blob B built from the snarkjs `proof.json` fixture | B alone and the mixed A/B batch verify under their respective commitments. Binding all 65 claims to A returns `false` before recovery |
+
+The positive-path timer includes initial FK20 precomputation and excludes setup loading and negative cases. The recovery timer covers the recovery API including proof regeneration. Neither command uses a browser.
+
 ## Sprint Z7 Fusaka PeerDAS cell KZG
 
 The Fulu extended domain uses 8,192 roots of unity. Bit reversal groups the evaluations into 128 cosets, each carrying 64 canonical big-endian scalars. Recovery uses the missing-coset vanishing polynomial $Z(X)=z(X^{64})$ and recovers erased evaluations as $(PZ)'/Z'$. The caller can provide any subset of 64–128 valid cells in strictly ascending index order after verifying them against the same expected blob commitment. Batch verification alone can succeed across different commitments. Inconsistent cells fall outside the recovery guarantee. [Fulu polynomial commitments sampling](https://github.com/ethereum/consensus-specs/blob/v1.6.0/specs/fulu/polynomial-commitments-sampling.md)

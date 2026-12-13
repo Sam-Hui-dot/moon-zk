@@ -1,0 +1,6 @@
+import {
+  "Sam-Hui-dot/moon-zk" @zk,
+  "moonbitlang/core/bench",
+}
+
+pkgtype(kind: "executable")

@@ -183,6 +183,11 @@ jobs:
         run: |
           python3 demo/verify_bls.py
           cat demo/out/bls-oracle-summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Recover an authenticated PeerDAS blob from 65 cells (native release)
+        if: matrix.check == 'bls-oracle'
+        run: |
+          moon -C demo/peerdas_recovery_demo fmt --check
+          python3 demo/verify_peerdas_demo.py
 
   verify:
     needs: checks
