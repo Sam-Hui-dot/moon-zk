@@ -1,5 +1,7 @@
 # moon-zk Standards Conformance & Interoperability Matrix
 
+[December review guide](JUDGING.md) · Source version **0.4.0** · [BLS12-381 totals](#bls12-381-oracle-totals) · [Scope boundaries](#known-scope-boundaries)
+
 | Standard / Ecosystem Target | Implemented Scope | Verification Oracle |
 | --- | --- | --- |
 | **BN254 (`alt_bn128`) Arithmetic** | 4-limb `UInt64` Montgomery fields, extension tower, G1/G2 Jacobian group arithmetic, and signed Pippenger MSM | `demo/verify_arith_fuzz.py`, field and group unit tests, EIP-197, and `snarkjs` |
@@ -14,11 +16,25 @@
 | **`iden3` Binary `.r1cs` (v1) & `.wtns` (v2)** | BN254 rank-1 constraints with no custom gate definitions or uses (`encode_iden3_r1cs`, `decode_iden3_r1cs`, `encode_iden3_wtns`, `decode_iden3_wtns`) | `v020_test.mbt` round-trip, `correctness_test.mbt` malformed formats, and `demo/verify_zk.py` (1-, 96-, and 132-constraint fixtures) |
 | **snarkjs Groth16 `.zkey` v1** | Ten-section BN254 decoder with lossless round-trip, canonical field and subgroup checks, and direct Groth16 proving with external `.wtns` v2 | `zkey_test.mbt` and `demo/verify_zk.py` with contributed keys at 96, 132 and 989 constraints |
 | **BN254 Poseidon Sponge & Merkle Gadgets** | Grain-LFSR `t=3, R_F=8, R_P=57, alpha=5`, Cauchy MDS, `CircuitBuilder::poseidon2`, arbitrary-depth `circuit_merkle_poseidon` | `v020_test.mbt` + CLI `prove poseidon_merkle` |
-| **EVM Solidity Verifier Export** | `export_solidity_verifier` (`Solidity ^0.8.20` using `0x06`/`0x07`/`0x08`) & `export_solidity_calldata` (EIP-197 `G2 [c1, c0]` order) | `v020_test.mbt` and `demo/verify_zk.py` (8 local deployments) |
+| **EVM Solidity Verifier Export** | `export_solidity_verifier` (`Solidity ^0.8.20` using `0x06`/`0x07`/`0x08`) & `export_solidity_calldata` (EIP-197 `G2 [c1, c0]` order) | `v020_test.mbt` and `demo/verify_zk.py` (4 iden3 fixtures, Poseidon commitment, 3 contributed keys and EdDSA for Groth16, plus 8 presets and an external circuit for PLONK) |
+
+## BLS12-381 oracle totals
+
+The native release [oracle](../demo/verify_bls.py) passed **2,048/2,048** cases. The 1,367 standards and compatibility checks comprise 1,359 upstream vectors and eight local checks. The other 681 use an independent Python reference.
+
+| Source | Passed |
+| --- | ---: |
+| [Geth Pectra and c-kzg Deneb](#sprint-z5-bls12-381-and-ethereum-blob-kzg) | 928 + 253 |
+| [c-kzg Fulu](#sprint-z7-fusaka-peerdas-cell-kzg) | 72 |
+| [Ethereum consensus-spec-tests, bls12-381-tests and RFC 9380](#sprint-z6-beacon-chain-bls-signatures) | 80 + 1 + 25 |
+| Local setup compatibility (JSON and legacy Deneb) and batch negatives | 4 + 4 |
+| Python arithmetic and encoding | 681 |
+
+The Z5–Z7 totals, timings and test counts below describe those individual runs. Use Z10 for the latest same-host comparison.
 
 ## Sprint Z10 BLS12-381 performance
 
-Measured on 2026-12-13 on one Windows 11 x64 host (build 26200, Intel Core Ultra 9 275HX, MoonBit `0.1.20261126` / `ccd306a`, Python 3.13.12). Each release median follows one warm-up and uses three timed samples. Speedup divides the baseline median by the Z10 median.
+Measured on 2026-12-13 on one Windows 11 x64 host (build 26200, Intel Core Ultra 9 275HX, MoonBit `0.1.20261126` / `ccd306a`, Python 3.13.12). Each release median follows one warm-up and uses three timed samples. All 15 medians improved by 1.50×–5.63× (baseline divided by Z10).
 
 The first 11 rows use native `bench-bls` with cached FK20 bases. The last four use the independent PeerDAS consumer in fresh processes. Its positive path includes the first FK20 precomputation and the timed recovery, excluding setup loading, compilation and negative cases. Wasm runs under MoonRun.
 
@@ -109,7 +125,7 @@ The cross-target recovery tests compare all cells and proofs after retaining 64 
 
 `demo/verify_bls.py` verifies the pinned c-kzg archive and ceremony setup with SHA-256, runs the Fulu vectors with a single reusable setup, and records totals in `demo/out/bls-oracle-summary.md` and `demo/out/bls-oracle.json`. It also exercises the JSON ceremony format and Deneb compatibility with legacy text setups. [Pinned c-kzg vector archive](https://github.com/ethereum/c-kzg-4844/tree/7043f4d4dd7cedf510294d1336a24522c423d09d/tests)
 
-The full BLS oracle passed **2,048 / 2,048** cases in 62.0 seconds on Windows with a warm download cache. MoonBit checks and tests passed with `--deny-warn` on Wasm, Wasm GC, JS and native. The independent consumer ran on JS and Wasm.
+The Z7 BLS oracle passed **2,048 / 2,048** cases in 62.0 seconds on Windows with a warm download cache. MoonBit checks and tests passed with `--deny-warn` on Wasm, Wasm GC, JS and native. The independent consumer ran on JS and Wasm.
 
 ### Native PeerDAS benchmark
 
@@ -145,7 +161,7 @@ The v1.5.0 `general.tar.gz` release covers 34 positive and 46 negative Phase 0 a
 | RFC 9380 K.1 and K.2 | SHA-256 XMD, including long DST | 20 / 20 |
 | RFC 9380 J.10.1 | BLS12381G2 random-oracle hash-to-curve | 5 / 5 |
 
-The full BLS oracle passed **1,973 / 1,973** in 50.4 seconds with a warm download cache on 2026-12-11. The script verifies SHA-256 for the consensus, batch and RFC bundles and writes `demo/out/bls-oracle-summary.md` and `demo/out/bls-oracle.json`. [RFC 9380 hash-to-G2 vectors](https://www.rfc-editor.org/rfc/rfc9380.html#appendix-J.10.1) · [RFC 9380 expander vectors](https://www.rfc-editor.org/rfc/rfc9380.html#appendix-K)
+The Z6 BLS oracle passed **1,973 / 1,973** in 50.4 seconds with a warm download cache on 2026-12-11. The script verifies SHA-256 for the consensus, batch and RFC bundles and writes `demo/out/bls-oracle-summary.md` and `demo/out/bls-oracle.json`. [RFC 9380 hash-to-G2 vectors](https://www.rfc-editor.org/rfc/rfc9380.html#appendix-J.10.1) · [RFC 9380 expander vectors](https://www.rfc-editor.org/rfc/rfc9380.html#appendix-K)
 
 `moon check` and `moon test` passed with `--deny-warn` on all four targets. Wasm and native passed 71 tests each. Wasm GC and JS passed 68 each. Both CLI builds passed, and the independent JS and Wasm consumer exercised signing and both single and fast aggregate verification. Headless Edge 158.0.4370.61 verified the Studio's two-key aggregate and rejected a changed message. The browser recorded zero console errors, warnings, page errors and external requests.
 
@@ -289,8 +305,8 @@ On 2026-12-10, `node demo/studio_browser.js` passed against the locally served G
 
 ## Known Scope Boundaries
 
-- The zk-SNARK, Baby Jubjub, and snarkjs paths use **BN254 (`alt_bn128`)**. Ethereum KZG uses BLS12-381 for Deneb blobs and Fusaka PeerDAS cells.
+- The zk-SNARK, Baby Jubjub, and snarkjs paths use **BN254 (`alt_bn128`)**. Ethereum KZG uses BLS12-381 for Deneb blobs and Fusaka PeerDAS cells. BLS12-381 Groth16 and PLONK are unimplemented.
 - `groth16_setup`, `groth16_prove` and `groth16_prove_zkey` require fresh, independently drawn CSPRNG bytes. Deterministic seed APIs are explicitly named for testing.
 - Local setup assumes a trusted operator who protects and discards the trapdoor. For distributed trust, use snarkjs to run and verify both ceremony phases and distribute the authenticated key. Import validates the binary format and points. The verifier pins the VK from the verified ceremony.
-- Proving holds the key and working tables in memory. The largest interoperable case in the suite has a 1,024-point FFT domain. The library provides no constant-time side-channel or secret-memory erasure guarantee.
+- Proving holds the key and working tables in memory. The largest contributed Groth16 `.zkey` fixture uses a 1,024-point FFT domain. The largest PLONK preset uses a 32,768-point domain. The library provides no constant-time side-channel or secret-memory erasure guarantee.
 - snarkjs 0.7.4 verification of zero-public proofs hits an empty MSM error. Native unit tests cover zero-public direct proving and verification. The EVM suite exercises zero-public verification with the separate `prove-r1cs` flow.

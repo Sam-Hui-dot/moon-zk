@@ -1,9 +1,11 @@
 # moon-zk
 
+**[12 月验收评审导览 · 3 分钟核验架构、对拍与性能数据](docs/JUDGING.md)**
+
 Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, with a dependency-free root library. BN254 powers R1CS, Groth16, universal PLONK/KZG, snarkjs interoperability and Ethereum EIP-196/197. BLS12-381 provides the seven Ethereum Pectra **EIP-2537** precompiles, Deneb **EIP-4844** blob KZG, Fusaka **EIP-7594** PeerDAS cell KZG, RFC 9380 hash-to-G2, and Beacon Chain BLS aggregate signatures with proof of possession. The zero-upload Browser Studio runs proof operations, the EIP-2537 byte ABI, and a BLS signature demo locally.
 
 - **Live Browser Studio**: https://sam-hui-dot.github.io/moon-zk/
-- **Package version**: `Sam-Hui-dot/moon-zk@0.3.0`
+- **Source version**: `Sam-Hui-dot/moon-zk@0.4.0`
 - **License**: Apache-2.0
 
 ## Architecture
@@ -42,7 +44,7 @@ PROOF=$("$CLI" eip4844-prove --setup trusted_setup.txt --blob blob.bin --commitm
 
 Use `--z` instead of `--commitment` to compute a point opening. The CLI prints a JSON array containing the proof and y. Verify a point opening with `--z` and `--y` in place of `--blob`. The library also supports `eip4844_verify_blob_kzg_proof_batch`.
 
-The native oracle passed 928 Geth Pectra vectors and all 253 c-kzg Deneb vectors for the six core blob functions. It also passed 681 Python arithmetic and encoding cases and a repeat commitment using the JSON setup. Run `python3 demo/verify_bls.py` for the pinned vectors and `python3 demo/benchmark.py` for same-machine native timings. [Conformance results and benchmark](docs/conformance.md#sprint-z5-bls12-381-and-ethereum-blob-kzg)
+The [full BLS12-381 oracle](docs/conformance.md#bls12-381-oracle-totals) passed **2,048/2,048** cases, including 928 Geth Pectra vectors and all 253 c-kzg Deneb vectors for the six core blob functions. Run `python3 demo/verify_bls.py` for the pinned vectors and `python3 demo/benchmark.py` for same-machine native timings. [Conformance results and benchmark](docs/conformance.md#sprint-z5-bls12-381-and-ethereum-blob-kzg)
 
 ### Fusaka PeerDAS cell KZG
 
@@ -91,7 +93,7 @@ CLI secret keys use canonical 32-byte big-endian hex. Command-line signing is fo
 
 Z10 uses symmetric six-limb squaring, GLV on G1 and four-way Frobenius decomposition on G2 for known subgroup points. Signed Pippenger uses the shorter scalars. The FK20 split-radix FFT skips infinity inputs and uses the curve seed for quarter turns. Miller loops reuse line factors across rounds.
 
-Measured on 2026-12-13 on one Windows 11 x64 host (build 26200, Intel Core Ultra 9 275HX, MoonBit `0.1.20261126` / `ccd306a`, Python 3.13.12). Each release median follows one warm-up and uses three timed samples. Speedup divides the baseline median by the Z10 median.
+Measured on 2026-12-13 on one Windows 11 x64 host (build 26200, Intel Core Ultra 9 275HX, MoonBit `0.1.20261126` / `ccd306a`, Python 3.13.12). Each release median follows one warm-up and uses three timed samples. All 15 medians improved by 1.50×–5.63× (baseline divided by Z10).
 
 The first 11 rows use native `bench-bls` with cached FK20 bases. The last four use the independent PeerDAS consumer in fresh processes. Its positive path includes the first FK20 precomputation and the timed recovery, excluding setup loading, compilation and negative cases. Wasm runs under MoonRun.
 
@@ -192,7 +194,7 @@ These commands use the fixed sample signature. To supply a signature, give `--in
 
 Windows 11, Intel Core Ultra 9 275HX and MoonBit native release. Each time is the median of three runs after warm-up. The protocols ran in alternating order on the same R1CS and witness while other verification jobs were active. Groth16 setup measures local key generation. PLONK setup measures circuit compilation and commitments using the shared SRS. The universal ceremony, SRS import, circuit and witness construction, and file I/O are outside the timings.
 
-Columns show Groth16 / PLONK. The ABI proof is 256 / 768 bytes, excluding public signals. EVM measurements use solc 0.8.30 and EthereumJS VM 8.1.1 with Shanghai and optimizer runs 200.
+Columns show Groth16 / PLONK. The ABI proof is 256 / 768 bytes, excluding public signals. EVM measurements use solc 0.8.30 and EthereumJS VM 8.1.1 with Shanghai and optimizer runs 200. CREATE gas depends on the sampled key, so the separate conformance run can differ.
 
 | Circuit | PLONK domain | Setup ms | Prove ms | Verify ms | CREATE gas | Verify gas |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -302,7 +304,7 @@ Use fresh output directories. External setup writes the moon-zk proving key and 
 
 ## Verification and external oracles
 
-The suite checks all seven built-in circuits with `snarkjs@0.7.4`, verifies a proof produced by snarkjs in moon-zk, and exercises seven EIP-197 vectors. The Python fixture writer independently encodes these four BN254 iden3 circuits and witnesses.
+The Groth16 cross-check covers seven built-in circuits with `snarkjs@0.7.4`, verifies a proof produced by snarkjs in moon-zk, and exercises seven EIP-197 vectors. The Python fixture writer independently encodes these four BN254 iden3 circuits and witnesses.
 
 | External fixture | Constraints | Wires | Public outputs + inputs |
 | --- | ---: | ---: | ---: |
