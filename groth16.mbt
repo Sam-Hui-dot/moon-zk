@@ -148,7 +148,7 @@ fn[P, A] fixed_generator_mul(
   normalize : (Array[P]) -> Array[A],
   width : Int32,
 ) -> (U256) -> P {
-  let window_count = (254 + width - 1) / width
+  let window_count = (255 + width - 1) / width
   let row_size = (1 << width) - 1
   let mut base = generator
   let windows = Array::makei(window_count, _ => {

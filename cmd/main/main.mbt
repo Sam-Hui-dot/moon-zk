@@ -16,6 +16,9 @@ let usage : String =
   #|moon-zk bench-dual CIRCUIT --srs FILE --iters N
   #|moon-zk bench-kzg SRS --degree N --iters N
   #|moon-zk eip197 <hex_input>
+  #|moon-zk bls-groth16-prove CIRCUIT.r1cs --witness INPUT.wtns --out-dir NEW_DIR [--check-roundtrip]
+  #|moon-zk bls-groth16-prove-zkey CIRCUIT.zkey --witness INPUT.wtns --out-dir NEW_DIR [--check-roundtrip]
+  #|moon-zk bls-groth16-verify VK.json PUBLIC.json PROOF.json
   #|moon-zk bls-pubkey SK_HEX
   #|moon-zk bls-sign SK_HEX MESSAGE_HEX
   #|moon-zk bls-verify PK_HEX MESSAGE_HEX SIGNATURE_HEX
@@ -881,6 +884,9 @@ async fn run(args : Array[String]) -> Int32 {
     Some("inspect-zkey") => cmd_inspect_zkey(args)
     Some("prove-zkey") => cmd_prove_zkey(args)
     Some("verify") => cmd_verify(args)
+    Some("bls-groth16-prove") => cmd_bls_groth16_prove(args, false)
+    Some("bls-groth16-prove-zkey") => cmd_bls_groth16_prove(args, true)
+    Some("bls-groth16-verify") => cmd_bls_groth16_verify(args)
     Some("eip197") => cmd_eip197(args)
     Some(
       "bls-pubkey"

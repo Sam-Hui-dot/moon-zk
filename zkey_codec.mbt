@@ -5,7 +5,7 @@ pub struct Zkey {
   priv source : BytesView
   priv info : ZkeyInfo
   priv pk : ProvingKey
-  priv coeffs : Array[ZkeyCoefficient]
+  priv coeffs : Array[ZkeyCoefficient[Fr]]
 }
 
 ///|
@@ -20,11 +20,11 @@ pub struct ZkeyInfo {
 }
 
 ///|
-priv struct ZkeyCoefficient {
+priv struct ZkeyCoefficient[T] {
   matrix : Int32
   row : Int32
   wire : Int32
-  value : Fr
+  value : T
 }
 
 ///|
@@ -87,7 +87,7 @@ fn[T] zkey_points(
         )
       InvalidSubgroup(_) =>
         raise ZkError::InvalidSubgroup(
-          "zkey section \{id} point \{i} is outside the G2 subgroup",
+          "zkey section \{id} point \{i} is outside the prime-order subgroup",
         )
       error => raise error
     }
@@ -97,11 +97,13 @@ fn[T] zkey_points(
 }
 
 ///|
-fn zkey_coefficients(
+fn[T] zkey_coefficients(
   data : BytesView,
   vars : UInt32,
   domain : UInt32,
-) -> Array[ZkeyCoefficient] raise ZkError {
+  prime : U256,
+  decode : (U256) -> T,
+) -> Array[ZkeyCoefficient[T]] raise ZkError {
   if data.length() < 4 || (data.length() - 4) % 44 != 0 {
     raise ZkError::InvalidZkey("incorrect coefficient section length")
   }
@@ -109,7 +111,7 @@ fn zkey_coefficients(
   if read_u32_le(data, 0) != count.reinterpret_as_uint() {
     raise ZkError::InvalidZkey("coefficient count does not match section 4")
   }
-  let coeffs = []
+  let coeffs : Array[ZkeyCoefficient[T]] = []
   for i in 0..<count {
     let offset = 4 + 44 * i
     let matrix = read_u32_le(data, offset)
@@ -121,11 +123,11 @@ fn zkey_coefficients(
       )
     }
     let raw = read_u256_le(data, offset + 12)
-    if raw.cmp(fr_modulus) >= 0 {
+    if raw.cmp(prime) >= 0 {
       raise ZkError::InvalidFieldElement("noncanonical zkey coefficient \{i}")
     }
     // zkey stores c*R^2. Remove one R to obtain the library's Fr representation.
-    let value : Fr = { v: mont_to_canonical(raw, fr_modulus, fr_inv), }
+    let value = decode(raw)
     coeffs.push({
       matrix: matrix.reinterpret_as_int(),
       row: row.reinterpret_as_int(),
@@ -179,36 +181,38 @@ fn zkey_contribution_params(
 }
 
 ///|
-fn zkey_contributions(data : BytesView) -> Int32 raise ZkError {
+fn zkey_contributions(
+  data : BytesView,
+  g1_size : Int32,
+  check_points : (BytesView, Int32) -> Unit raise ZkError,
+) -> Int32 raise ZkError {
   // Section 10 begins with the 64-byte circuit hash and a uint32 count.
   if data.length() < 68 {
     raise ZkError::InvalidZkey("truncated Phase-2 contribution header")
   }
+  let fixed = 5 * g1_size + 72
   let count = read_u32_le(data, 64)
-  if count > ((data.length() - 68) / 392).reinterpret_as_uint() {
+  if count > ((data.length() - 68) / fixed).reinterpret_as_uint() {
     raise ZkError::InvalidZkey(
       "Phase-2 contribution count exceeds section length",
     )
   }
   let mut offset = 68
   for i in 0..<count.reinterpret_as_int() {
-    if data.length() - offset < 392 {
+    if data.length() - offset < fixed {
       raise ZkError::InvalidZkey("truncated Phase-2 contribution \{i}")
     }
     // deltaAfter, g1_s, g1_sx, g2_spx, 64-byte transcript, type and TLV length.
-    let kind = read_u32_le(data, offset + 384)
-    let length = read_u32_le(data, offset + 388)
+    let kind = read_u32_le(data, offset + fixed - 8)
+    let length = read_u32_le(data, offset + fixed - 4)
     if kind > 1U ||
-      length > (data.length() - offset - 392).reinterpret_as_uint() {
+      length > (data.length() - offset - fixed).reinterpret_as_uint() {
       raise ZkError::InvalidZkey(
         "invalid Phase-2 contribution \{i} type or length",
       )
     }
-    let _ = zkey_g1(data, offset)
-    let _ = zkey_g1(data, offset + 64)
-    let _ = zkey_g1(data, offset + 128)
-    let _ = zkey_g2(data, offset + 192)
-    let start = offset + 392
+    check_points(data, offset)
+    let start = offset + fixed
     offset = start + length.reinterpret_as_int()
     zkey_contribution_params(data[start:offset], kind)
   }
@@ -259,8 +263,22 @@ pub fn zkey_from_bytes(data : BytesView) -> Zkey raise ZkError {
   let num_variables = vars.reinterpret_as_int()
   let num_public = public_count.reinterpret_as_int()
   let domain_size = domain.reinterpret_as_int()
-  let num_contributions = zkey_contributions(zkey_section(sections, 10U))
-  let coeffs = zkey_coefficients(zkey_section(sections, 4U), vars, domain)
+  let num_contributions = zkey_contributions(zkey_section(sections, 10U), 64, (
+    data,
+    offset,
+  ) => {
+    let _ = zkey_g1(data, offset)
+    let _ = zkey_g1(data, offset + 64)
+    let _ = zkey_g1(data, offset + 128)
+    let _ = zkey_g2(data, offset + 192)
+  })
+  let coeffs : Array[ZkeyCoefficient[Fr]] = zkey_coefficients(
+    zkey_section(sections, 4U),
+    vars,
+    domain,
+    fr_modulus,
+    raw => { v: mont_to_canonical(raw, fr_modulus, fr_inv), },
+  )
   let vk : VerifyingKey = {
     alpha_g1: zkey_g1(header, 84),
     beta_g2: zkey_g2(header, 212),

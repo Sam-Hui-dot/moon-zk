@@ -9,6 +9,7 @@ import tempfile
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
+from statistics import median
 
 ROOT = Path(__file__).resolve().parent.parent
 DEMO_OUT = ROOT / "demo" / "out"
@@ -19,6 +20,7 @@ ORACLE_PACKAGES = {
     "snarkjs": SNARKJS_VERSION, "solc": "0.8.30", "@ethereumjs/vm": "8.1.1", "ethers": "6.15.0",
 }
 FP_MODULUS = 21888242871839275222246405745257275088696311157297823662689037894645226208583
+BLS_FR = 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001
 FR_MODULUS = 21888242871839275222246405745257275088548364400416034343698204186575808495617
 # The demo registry pins this depth-4 Poseidon root before the prover runs.
 # Its sample path is leaf 1234567, siblings [11, 22, 33, 44], and directions [1, 0, 1, 0].
@@ -244,11 +246,11 @@ class Iden3Fixture:
         count = self.public_outputs + self.public_inputs
         return [str(value) for value in self.witness[1:1 + count]]
 
-    def write(self, directory: Path) -> tuple[Path, Path]:
+    def write(self, directory: Path, prime: int = FR_MODULUS) -> tuple[Path, Path]:
         """Encode external iden3 binaries without invoking moon-zk."""
         directory.mkdir()
         num_wires = len(self.witness)
-        field_header = struct.pack("<I", 32) + FR_MODULUS.to_bytes(32, "little")
+        field_header = struct.pack("<I", 32) + prime.to_bytes(32, "little")
 
         def binary(magic: bytes, version: int, *sections: bytes) -> bytes:
             return magic + struct.pack("<II", version, len(sections)) + b"".join(
@@ -257,7 +259,7 @@ class Iden3Fixture:
 
         def encode_lc(terms: LinearCombination) -> bytes:
             return struct.pack("<I", len(terms)) + b"".join(
-                struct.pack("<I", wire) + (coefficient % FR_MODULUS).to_bytes(32, "little")
+                struct.pack("<I", wire) + (coefficient % prime).to_bytes(32, "little")
                 for wire, coefficient in terms
             )
 
@@ -289,22 +291,21 @@ def mul_fixture(n_public: int, rhs: int = 91) -> Iden3Fixture:
                         len(private), witness, [constraint])
 
 
-def multiplication_chain_fixture() -> Iden3Fixture:
+def multiplication_chain_fixture(rounds: int = 96, prime: int = FR_MODULUS) -> Iden3Fixture:
     # Public result, multiplier and offset, followed by a private seed.
     witness = [1, 0, 13, 17, 7]
     constraints = []
     current = 4
-    rounds = 96
     for step in range(1, rounds + 1):
         value = witness[current] * (witness[current] + witness[2] + step * witness[3])
         output = 1 if step == rounds else len(witness)
         constraints.append(([(current, 1)], [(current, 1), (2, 1), (3, step)], [(output, 1)]))
         if output == 1:
-            witness[1] = value % FR_MODULUS
+            witness[1] = value % prime
         else:
-            witness.append(value % FR_MODULUS)
+            witness.append(value % prime)
         current = output
-    return Iden3Fixture("mul-chain-96", 1, 2, 1, witness, constraints)
+    return Iden3Fixture(f"mul-chain-{rounds}", 1, 2, 1, witness, constraints)
 
 
 def range_fixture() -> Iden3Fixture:
@@ -617,7 +618,7 @@ class CeremonyCircuit:
         return self.r1cs.parent / "final.zkey"
 
 
-def run_node(cache: Path, script: str, *args: Path, timeout: int = 300) -> None:
+def run_node(cache: Path, script: str, *args: Path | str, timeout: int = 300) -> None:
     subprocess.run(["node", "-e", script, *(str(arg) for arg in args)],
                    cwd=cache, check=True, timeout=timeout)
 
@@ -640,6 +641,11 @@ def prepare_zkey_ceremony(cli: Path, cache: Path, scratch: Path) -> list[Ceremon
     cases.append(CeremonyCircuit("poseidon_merkle", 989, summary["num_wires"],
                                  public, poseidon / "circuit.r1cs", wtns))
 
+    run_ceremony(cache, scratch, cases, "bn128", 10)
+    return cases
+
+
+def run_ceremony(cache: Path, scratch: Path, cases: list[CeremonyCircuit], curve_name: str, power: int) -> None:
     # The exported .r1cs and .wtns are the only moon-zk artifacts used in setup.
     # Each contributor draws independent demo entropy from the OS.
     ceremony = r"""
@@ -648,18 +654,18 @@ const { randomBytes } = require('node:crypto');
 const path = require('node:path');
 const snarkjs = require('snarkjs');
 const ff = require('ffjavascript');
-const [base, ...files] = process.argv.slice(1);
+const [base, curveName, power, ...files] = process.argv.slice(1);
 const entropy = () => randomBytes(64).toString('hex');
 (async () => {
-    const curve = await ff.getCurveFromName('bn128');
+    const curve = await ff.getCurveFromName(curveName);
     const [initial, alice, bob, prepared] = ['initial', 'alice', 'bob', 'prepared']
         .map(name => path.join(base, name + '.ptau'));
-    await snarkjs.powersOfTau.newAccumulator(curve, 10, initial);
+    await snarkjs.powersOfTau.newAccumulator(curve, Number(power), initial);
     await snarkjs.powersOfTau.contribute(initial, alice, 'Phase 1 Alice', entropy());
     await snarkjs.powersOfTau.contribute(alice, bob, 'Phase 1 Bob', entropy());
     await snarkjs.powersOfTau.preparePhase2(bob, prepared);
     assert.equal(await snarkjs.powersOfTau.verify(prepared), true);
-    console.log('  [PASS] Powers of Tau: power 10, two verified contributions');
+    console.log('  [PASS] Powers of Tau: power ' + power + ', two verified contributions');
 
     for (let i = 0; i < files.length; i += 2) {
         const [r1cs, wtns] = files.slice(i, i + 2);
@@ -676,8 +682,7 @@ const entropy = () => randomBytes(64).toString('hex');
     process.exit(0);
 })().catch(error => { console.error(error); process.exit(1); });
 """
-    run_node(cache, ceremony, scratch, *(p for case in cases for p in (case.r1cs, case.witness)))
-    return cases
+    run_node(cache, ceremony, scratch, curve_name, str(power), *(p for case in cases for p in (case.r1cs, case.witness)))
 
 
 ZKEY_PROOF_FILES = {"verification_key.json", "proof.json", "public.json",
@@ -907,6 +912,77 @@ def verify_plonk(cli: Path, cache: Path, scratch: Path, ceremony: list[CeremonyC
             "eddsa_groth16": evm[eddsa_groth], "external_range": evm[range_out]}
 
 
+def verify_bls_groth16(cli: Path, cache: Path, scratch: Path) -> list[dict]:
+    print("=== BLS12-381 Groth16 / snarkjs@0.7.4 ===")
+    scratch.mkdir()
+    cases = []
+    for fixture in (mul_fixture(1), multiplication_chain_fixture(120, BLS_FR)):
+        r1cs, wtns = fixture.write(scratch / fixture.name, BLS_FR)
+        cases.append(CeremonyCircuit(fixture.name, len(fixture.constraints), len(fixture.witness),
+                                     fixture.public, r1cs, wtns))
+    run_ceremony(cache, scratch, cases, "bls12381", 7)
+    oracle = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const snarkjs = require('snarkjs');
+const [zkey, wtns] = process.argv.slice(1);
+const base = path.dirname(zkey);
+const read = (dir, file) => JSON.parse(fs.readFileSync(path.join(base, dir, file + '.json')));
+const write = (file, value) => fs.writeFileSync(path.join(base, file + '.json'), JSON.stringify(value));
+const tamper = proof => ({ ...proof, pi_a: proof.pi_c });
+const change = signals => [(BigInt(signals[0]) + 1n).toString(), ...signals.slice(1)];
+(async () => {
+  const vk = await snarkjs.zKey.exportVerificationKey(zkey);
+  assert.equal(vk.curve, 'bls12381');
+  const {proof, publicSignals} = await snarkjs.groth16.prove(zkey, wtns);
+  assert.equal(await snarkjs.groth16.verify(vk, publicSignals, proof), true);
+  for (const dir of ['contributed', 'local']) {
+    const key = read(dir, 'verification_key');
+    if (dir === 'contributed') assert.deepEqual(key, vk);
+    const signals = read(dir, 'public'), candidate = read(dir, 'proof');
+    assert.deepEqual(signals, publicSignals);
+    assert.equal(candidate.curve, 'bls12381');
+    assert.equal(await snarkjs.groth16.verify(key, signals, candidate), true);
+    assert.equal(await snarkjs.groth16.verify(key, change(signals), candidate), false);
+    assert.equal(await snarkjs.groth16.verify(key, signals, tamper(candidate)), false);
+  }
+  write('vk', vk);
+  write('proof', proof);
+  write('public', publicSignals);
+  write('changed', change(publicSignals));
+  write('tampered', tamper(proof));
+  process.exit(0);
+})().catch(error => { console.error(error); process.exit(1); });
+"""
+    rows = []
+    for case in cases:
+        base = case.r1cs.parent
+        times = {}
+        for mode, command, source in (("contributed", "bls-groth16-prove-zkey", case.zkey),
+                                      ("local", "bls-groth16-prove", case.r1cs)):
+            out = base / mode
+            samples = []
+            for trial in range(3):
+                dest = out if not trial else base / f"{mode}-{trial}"
+                timing = json.loads(run_cli(cli, command, str(source), "--witness", str(case.witness),
+                                            "--out-dir", str(dest), "--check-roundtrip"))
+                assert timing["contributions"] == (2 if mode == "contributed" else 0)
+                samples.append(timing)
+            times[mode] = {field: median(sample[field] for sample in samples)
+                           for field in ("prove_ms", "verify_ms")}
+            assert {p.name for p in out.iterdir()} == {"proof.json", "verification_key.json", "public.json"}
+            assert json.loads((out / "public.json").read_text()) == case.public
+        run_node(cache, oracle, case.zkey, case.witness)
+        for signals, proof, code in (("public", "proof", 0), ("changed", "proof", 1), ("public", "tampered", 1)):
+            result = run_cli(cli, "bls-groth16-verify", str(base / "vk.json"), str(base / f"{signals}.json"),
+                             str(base / f"{proof}.json"), expected=code)
+            assert result == ("REJECTED" if code else "VERIFIED")
+        print(f"  [PASS] {case.name} A/B/C, full VK, binary round trips, proof and public tamper rejected. Native median ms {times}")
+        rows.append({"name": case.name, "constraints": case.constraints, **times})
+    return rows
+
+
 def main() -> None:
     DEMO_OUT.mkdir(parents=True, exist_ok=True)
     cli = ensure_native_cli()
@@ -915,6 +991,7 @@ def main() -> None:
     eip_res = verify_eip197_vectors(cli)
     with tempfile.TemporaryDirectory(prefix="verify-", dir=DEMO_OUT) as temp:
         scratch = Path(temp)
+        bls_rows = verify_bls_groth16(cli, cache, scratch / "bls12381")
         dir_a = verify_snarkjs_direction_a(cli, cache, scratch)
         verify_independent_membership(cli, cache, scratch)
         evm_inputs = verify_external_r1cs(cli, cache, scratch)
@@ -1022,6 +1099,18 @@ def main() -> None:
     lines.append(f"\nEdDSA Groth16 EVM CREATE {eddsa_gas['createGas']} gas, verify {eddsa_gas['verifyGas']} gas.")
     (DEMO_OUT / "plonk-oracle.json").write_text(json.dumps(plonk_results, indent=2) + "\n", encoding="utf-8")
 
+    lines.extend([
+        "", "## 7. BLS12-381 Groth16 with snarkjs@0.7.4", "",
+        "Verified power-7 Powers of Tau and both final zkeys with two contributions per phase. "
+        "Each direction rejected changed public signals and changed proof points. "
+        "Native Release medians in ms cover three runs per path, excluding setup, key import, round trips and file I/O.",
+        "", "| Circuit | Constraints | Contributed prove / verify | Local prove / verify | A / B / C |",
+        "|---|---:|---:|---:|---|",
+    ])
+    for row in bls_rows:
+        a, c = row["contributed"], row["local"]
+        lines.append(f"| {row['name']} | {row['constraints']} | {a['prove_ms']:.2f} / {a['verify_ms']:.2f} | "
+                     f"{c['prove_ms']:.2f} / {c['verify_ms']:.2f} | PASS / PASS / PASS |")
     summary_path = DEMO_OUT / "zk-oracle-summary.md"
     summary_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"\nALL ORACLES PASSED! Summary written to {summary_path}")

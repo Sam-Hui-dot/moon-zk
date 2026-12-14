@@ -2,7 +2,7 @@
 
 **[12 月验收评审导览 · 3 分钟核验架构、对拍与性能数据](docs/JUDGING.md)**
 
-Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, with a dependency-free root library. BN254 powers R1CS, Groth16, universal PLONK/KZG, snarkjs interoperability and Ethereum EIP-196/197. BLS12-381 provides the seven Ethereum Pectra **EIP-2537** precompiles, Deneb **EIP-4844** blob KZG, Fusaka **EIP-7594** PeerDAS cell KZG, RFC 9380 hash-to-G2, and Beacon Chain BLS aggregate signatures with proof of possession. The zero-upload Browser Studio runs proof operations, the EIP-2537 byte ABI, and a BLS signature demo locally.
+Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, with a dependency-free root library. Both curves support R1CS, Groth16 and bidirectional snarkjs interoperability. BN254 also supports universal PLONK/KZG and Ethereum EIP-196/197. BLS12-381 provides the seven Ethereum Pectra **EIP-2537** precompiles, Deneb **EIP-4844** blob KZG, Fusaka **EIP-7594** PeerDAS cell KZG, RFC 9380 hash-to-G2, and Beacon Chain BLS aggregate signatures with proof of possession. The zero-upload Browser Studio runs proof operations, the EIP-2537 byte ABI, and a BLS signature demo locally.
 
 - **Live Browser Studio**: https://sam-hui-dot.github.io/moon-zk/
 - **Package version**: `Sam-Hui-dot/moon-zk@0.4.0` · [Mooncakes](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk) · [Release receipt](docs/release-verification.json)
@@ -18,10 +18,33 @@ Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, wi
 | BLS12-381 fields, groups and pairing | bls_fp*.mbt, bls_fr.mbt, bls_fft.mbt, bls_g*.mbt, bls_pairing.mbt | 6-limb Fp and 4-limb Fr Montgomery fields, 2³²-order root, signed Pippenger MSM, endomorphism-based subgroup checks and shared final exponentiation |
 | Ethereum BLS precompiles and blobs | bls_map.mbt, eip2537.mbt, bls_kzg_setup.mbt, eip4844.mbt, eip7594.mbt, bls_fk20.mbt, sha256.mbt | Pectra byte ABI, Deneb blob KZG, Fulu Reed–Solomon cell extension and recovery, FK20 cell proofs, and batch verification |
 | Beacon Chain BLS signatures | `bls_hash_to_curve.mbt`, `bls_signature.mbt` | RFC 9380 SHA-256 XMD and G2 hashing, draft-04 POP signatures, Altair wrappers and randomized batch verification |
-| R1CS / QAP / Groth16 | `r1cs.mbt`, `circuit_builder.mbt`, `poseidon.mbt`, `fft.mbt`, `groth16.mbt` | Composable `CircuitBuilder` DSL (`is_zero`, `is_equal`, `mux`, `num2bits`, `less_than`), BN254 Poseidon sponge & arbitrary-depth Merkle circuits (~980+ constraints), $O(n \log n)$ Coset FFT quotient $H(X)$, full Groth16 `setup` / `prove` / `verify` / randomized `groth16_verify_batch` |
+| BLS12-381 Groth16 | `bls_r1cs.mbt`, `bls_qap.mbt`, `bls_groth16.mbt`, `bls_*_codec.mbt` | Witness propagation, setup, randomized proving, single and batch verification, iden3 binaries and snarkjs JSON |
+| BN254 R1CS / QAP / Groth16 | `r1cs.mbt`, `circuit_builder.mbt`, `poseidon.mbt`, `fft.mbt`, `groth16.mbt` | Composable `CircuitBuilder` DSL (`is_zero`, `is_equal`, `mux`, `num2bits`, `less_than`), BN254 Poseidon sponge & arbitrary-depth Merkle circuits (~980+ constraints), $O(n \log n)$ Coset FFT quotient $H(X)$, full Groth16 `setup` / `prove` / `verify` / randomized `groth16_verify_batch` |
 | Universal KZG / PLONK | `kzg.mbt`, `plonk.mbt`, `plonk_circuit.mbt`, `keccak.mbt` | Monomial Powers of Tau import, KZG openings, Fiat–Shamir batched verification, three-wire PLONK gates and five-round proving |
 | Baby Jubjub / EdDSA | `jubjub.mbt`, `eddsa.mbt` | ERC-2494 group arithmetic and circuit gadgets, a private-signature Poseidon verification circuit for both proof systems |
 | Interop & Visualization | `snarkjs_codec.mbt`, `iden3_codec.mbt`, `zkey_codec.mbt`, `solidity.mbt`, `viz.mbt`, `report.mbt` | Standard `snarkjs` JSON, binary `.r1cs` v1 and `.wtns` v2, direct proving from Groth16 `.zkey` v1, Solidity verifier and calldata export, R1CS and pairing SVGs |
+
+## BLS12-381 Groth16
+
+The source tree supports snarkjs 0.7.4 on `bls12381`. Use a matching private witness and a fresh output directory. For a ceremony key, verify both phases with snarkjs and pin the independently authenticated VK before accepting proofs.
+
+```bash
+moon build --target native --release --deny-warn cmd/main
+CLI=./_build/native/release/build/cmd/main/main  # main.exe on Windows
+
+"$CLI" bls-groth16-prove-zkey final.zkey --witness private.wtns --out-dir proof
+"$CLI" bls-groth16-verify pinned-vk.json proof/public.json proof/proof.json
+
+# Single-party demo with fresh setup and proof randomness
+"$CLI" bls-groth16-prove circuit.r1cs --witness private.wtns --out-dir local
+snarkjs groth16 verify local/verification_key.json local/public.json local/proof.json
+```
+
+Both proving commands self-verify before writing `verification_key.json`, `proof.json` and `public.json`. Append `--check-roundtrip` to compare the re-encoded inputs byte for byte in memory. The CLI reports library prove and verify times in milliseconds. The local setup creates a new VK each run. Keep the witness and setup secrets private.
+
+`BlsR1csBuilder` allocates public wires before private wires. `BlsR1cs::solve_witness` fills missing wires when successive constraints are linear in one unknown, then checks the full witness. Try `bls_circuit_cubic`, `bls_circuit_factor` (field multiplication with both factors different from one) or `bls_circuit_private_product` (zero public signals). Supply fresh independent CSPRNG bytes to `bls_groth16_setup`, `bls_groth16_prove` and `bls_groth16_prove_zkey` (2048 bytes recommended per call). Seeded variants ending in `_for_test` are reproducible and reveal their randomness.
+
+Run `python3 demo/verify_zk.py` for [three-way cross-checks and Native Release timings](docs/conformance.md#sprint-z11-bls12-381-groth16). BLS12-381 PLONK remains unimplemented. Solidity export and the Studio proof presets use BN254.
 
 ## BLS12-381 Ethereum APIs
 
@@ -216,7 +239,7 @@ Run `python -u demo/benchmark.py` to regenerate measurements and raw samples in 
 - Setup is circuit-specific. It consumes independent secret bytes for the trapdoor scalars. The CLI draws them from the OS through `@env.rand` (native) or the WASI host (Wasm) and persists only group parameters. Anyone who learns the setup trapdoor can forge proofs. A verifier independently authenticates the matching verification key, and a prover obtains the matching proving key.
 - Each proof consumes fresh independent blinding randomness. The CLI draws it from the same platform source in a separate call. The browser Studio's prover worker calls Web Crypto `getRandomValues` separately for setup and proof and fails if Web Crypto is unavailable.
 - The Studio and CLI `--local-setup` are single-party demonstrations. They create a key under the prover's control. The Studio's R1CS diagram exposes witness-derived values locally, so use sample inputs there. A separate single-party setup assumes trust in the operator and system, including disposal of setup secrets. The local implementation has no guaranteed erasure of setup secrets or side-channel hardening for production secrets.
-- A deployment with mutually distrustful participants needs a verified multi-party setup, including the circuit-specific phase, and a way to distribute the authenticated verification key and root. With a correctly verified ceremony, security relies on at least one honest contributor destroying their secret in each phase. moon-zk accepts the resulting BN254 Groth16 `.zkey`. Ceremony execution and transcript authentication happen separately. [snarkjs ceremony documentation](https://github.com/iden3/snarkjs#15-set-up).
+- A deployment with mutually distrustful participants needs a verified multi-party setup, including the circuit-specific phase, and a way to distribute the authenticated verification key and root. With a correctly verified ceremony, security relies on at least one honest contributor destroying their secret in each phase. moon-zk accepts the resulting BN254 or BLS12-381 Groth16 `.zkey`. Ceremony execution and transcript authentication happen separately. [snarkjs ceremony documentation](https://github.com/iden3/snarkjs#15-set-up).
 
 ## Prove with a multi-party ceremony key
 
@@ -245,7 +268,7 @@ Use a fresh output directory. It contains `proof.json`, `public.json`, `verifica
 
 The root library exposes `zkey_from_bytes`, `zkey_to_bytes`, `zkey_info`, `zkey_verification_key` and `groth16_prove_zkey`. Pass `decode_iden3_wtns` output and fresh secret CSPRNG bytes to the prover, then verify the proof before use. The `.zkey` coefficient table carries A and B terms. Proof verification detects an unsatisfied witness or an incompatible key. Binary decoding checks the format and group membership. Use snarkjs to verify the ceremony transcript.
 
-The importer handles standard ten-section Groth16 v1 keys over BN254. The library retains the input and decoded tables in memory and gives no constant-time side-channel guarantee. See the [ceremony interoperability results](docs/conformance.md#sprint-z3-multi-party-zkey-interoperability).
+The BN254 commands above handle standard ten-section Groth16 v1 keys. For BLS12-381, use [bls-groth16-prove-zkey](#bls12-381-groth16). The library retains the input and decoded tables in memory and gives no constant-time side-channel guarantee. See the [ceremony interoperability results](docs/conformance.md#sprint-z3-multi-party-zkey-interoperability).
 
 ### Same-machine zkey proving
 
@@ -291,7 +314,7 @@ The `factor` preset constrains `a * b = n mod r` in the BN254 scalar field and e
 
 ## Prove with external iden3 files
 
-The CLI accepts BN254 `.r1cs` v1 and `.wtns` v2 files. The wire order is constant one, public outputs, public inputs, then private and intermediate wires. The Groth16 path supports rank-1 constraints. Custom-gate sections may be absent or contain exactly one little-endian zero count. Malformed sections and nonzero counts are rejected. [iden3 binary format](https://github.com/iden3/r1csfile/blob/master/doc/r1cs_bin_format.md)
+The following BN254 commands accept `.r1cs` v1 and `.wtns` v2 files. The wire order is constant one, public outputs, public inputs, then private and intermediate wires. The Groth16 path supports rank-1 constraints. Custom-gate sections may be absent or contain exactly one little-endian zero count. Malformed sections and nonzero counts are rejected. [iden3 binary format](https://github.com/iden3/r1csfile/blob/master/doc/r1cs_bin_format.md)
 
 ```bash
 "$CLI" setup-r1cs circuit.r1cs --out-dir setup-keys
@@ -317,7 +340,7 @@ The Groth16 cross-check covers seven built-in circuits with `snarkjs@0.7.4`, ver
 
 The EVM check compiles all four fixture contracts and the built-in Poseidon commitment verifier with `solc@0.8.30` targeting Shanghai. It deploys each contract in `@ethereumjs/vm@8.1.1` and uses `ethers@6.15.0` to ABI-encode the exported arguments. It checks valid calldata, independent changes to A, B and C, each public signal, values outside the field, and unexpected signals on the zero-public contract. Oracle dependencies are cached in the ignored `demo/.snarkjs-cache/`. The script removes its temporary fixture and key directories after the run.
 
-The snarkjs JSON codecs require unsigned decimal strings for coordinates and public signals. Zero is encoded as `"0"`. Leading zeros, whitespace, signs, hexadecimal, and JSON number literals raise a structured error with the offending field. Binary decoders reject truncated files, inconsistent counts or section lengths, incorrect BN254 scalar moduli, and out-of-range wire IDs.
+The snarkjs JSON codecs require unsigned decimal strings for coordinates and public signals. Zero is encoded as `"0"`. Leading zeros, whitespace, signs, hexadecimal, and JSON number literals raise a structured error with the offending field. Binary decoders reject truncated files, inconsistent counts or section lengths, incorrect curve-specific scalar moduli, and out-of-range wire IDs.
 
 | Circuit | Constraints | Wires | `snarkjs@0.7.4` Verify | Tampered Input/Proof |
 | --- | ---: | ---: | --- | --- |

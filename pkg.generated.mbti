@@ -15,9 +15,23 @@ pub fn bls_aggregate_verify(Array[Bytes], Array[Bytes], BytesView) -> Bool
 
 pub fn bls_batch_verify(Array[Bytes], Array[Bytes], Array[Bytes], BytesView) -> Bool raise ZkError
 
+pub fn bls_circuit_cubic(BlsFr) -> (BlsR1cs, Array[BlsFr]) raise ZkError
+
+pub fn bls_circuit_factor(BlsFr, BlsFr) -> (BlsR1cs, Array[BlsFr]) raise ZkError
+
+pub fn bls_circuit_private_product(BlsFr, BlsFr) -> (BlsR1cs, Array[BlsFr])
+
 pub fn bls_decode_hex(String) -> Bytes raise ZkError
 
+pub fn bls_decode_iden3_r1cs(BytesView, name? : String) -> BlsR1cs raise ZkError
+
+pub fn bls_decode_iden3_wtns(BytesView) -> Array[BlsFr] raise ZkError
+
 pub fn bls_encode_hex(BytesView) -> String
+
+pub fn bls_encode_iden3_r1cs(BlsR1cs) -> Bytes
+
+pub fn bls_encode_iden3_wtns(Array[BlsFr]) -> Bytes
 
 pub fn bls_eth_aggregate_pubkeys(Array[Bytes]) -> Bytes raise ZkError
 
@@ -35,7 +49,25 @@ pub let bls_fr_modulus : U256
 
 pub fn bls_g1_msm(Array[BlsG1], Array[BlsFr]) -> BlsG1Projective raise ZkError
 
+pub fn bls_g1_to_snarkjs_json(BlsG1) -> @json.Json
+
 pub fn bls_g2_msm(Array[BlsG2], Array[BlsFr]) -> BlsG2Projective raise ZkError
+
+pub fn bls_g2_to_snarkjs_json(BlsG2) -> @json.Json
+
+pub fn bls_groth16_prove(BlsProvingKey, BlsR1cs, Array[BlsFr], BytesView) -> BlsProof raise ZkError
+
+pub fn bls_groth16_prove_deterministic_for_test(BlsProvingKey, BlsR1cs, Array[BlsFr], blinding_seed~ : UInt64) -> BlsProof raise ZkError
+
+pub fn bls_groth16_prove_zkey(BlsZkey, Array[BlsFr], BytesView) -> BlsProof raise ZkError
+
+pub fn bls_groth16_setup(BlsR1cs, BytesView) -> (BlsProvingKey, BlsVerifyingKey) raise ZkError
+
+pub fn bls_groth16_setup_deterministic_for_test(BlsR1cs, seed~ : UInt64) -> (BlsProvingKey, BlsVerifyingKey) raise ZkError
+
+pub fn bls_groth16_verify(BlsVerifyingKey, Array[BlsFr], BlsProof) -> Bool raise ZkError
+
+pub fn bls_groth16_verify_batch(BlsVerifyingKey, Array[Array[BlsFr]], Array[BlsProof]) -> Bool raise ZkError
 
 pub fn bls_hash_to_g2(BytesView, BytesView) -> BlsG2 raise ZkError
 
@@ -65,11 +97,33 @@ pub fn bls_pop_prove(BlsFr) -> Bytes raise ZkError
 
 pub fn bls_pop_verify(BytesView, BytesView) -> Bool
 
+pub fn bls_proof_from_snarkjs_str(String) -> BlsProof raise ZkError
+
+pub fn bls_proof_to_snarkjs_json(BlsProof) -> @json.Json
+
+pub fn bls_public_inputs_from_snarkjs_str(String) -> Array[BlsFr] raise ZkError
+
+pub fn bls_public_inputs_to_snarkjs_json(Array[BlsFr]) -> @json.Json
+
 pub fn bls_sign(BlsFr, BytesView) -> Bytes raise ZkError
 
 pub fn bls_sk_to_pk(BlsFr) -> Bytes raise ZkError
 
 pub fn bls_verify(BytesView, BytesView, BytesView) -> Bool
+
+pub fn bls_verify_snarkjs_json(String, String, String) -> Bool raise ZkError
+
+pub fn bls_vk_from_snarkjs_str(String) -> BlsVerifyingKey raise ZkError
+
+pub fn bls_vk_to_snarkjs_json(BlsVerifyingKey) -> @json.Json raise ZkError
+
+pub fn bls_zkey_from_bytes(BytesView) -> BlsZkey raise ZkError
+
+pub fn bls_zkey_info(BlsZkey) -> ZkeyInfo
+
+pub fn bls_zkey_to_bytes(BlsZkey) -> BytesView
+
+pub fn bls_zkey_verification_key(BlsZkey) -> BlsVerifyingKey
 
 pub fn build_run_summary(R1cs, Array[Fr], Bool) -> ZkRunSummary
 
@@ -349,6 +403,17 @@ pub(all) struct BabyJubWires {
   x : Wire
   y : Wire
 }
+
+#derive(Eq, @debug.Debug)
+pub struct BlsConstraint {
+  a : BlsLinearCombination
+  b : BlsLinearCombination
+  c : BlsLinearCombination
+  label : String
+}
+pub fn BlsConstraint::equal(Self, Self) -> Bool
+pub fn BlsConstraint::not_equal(Self, Self) -> Bool
+pub fn BlsConstraint::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, Hash, @debug.Debug)
 pub struct BlsFp {
@@ -643,6 +708,88 @@ pub struct BlsKzgSetup {
 }
 pub fn BlsKzgSetup::from_json(String) -> Self raise ZkError
 pub fn BlsKzgSetup::from_text(String) -> Self raise ZkError
+
+#derive(Eq, @debug.Debug)
+pub struct BlsLinearCombination {
+  terms : Array[(Int32, BlsFr)]
+}
+pub fn BlsLinearCombination::add_lc(Self, Self) -> Self
+pub fn BlsLinearCombination::add_term(Self, Int32, BlsFr) -> Self
+pub fn BlsLinearCombination::equal(Self, Self) -> Bool
+pub fn BlsLinearCombination::eval(Self, Array[BlsFr]) -> BlsFr
+pub fn BlsLinearCombination::from_const(BlsFr) -> Self
+pub fn BlsLinearCombination::from_wire(Int32) -> Self
+pub fn BlsLinearCombination::not_equal(Self, Self) -> Bool
+pub fn BlsLinearCombination::scale(Self, BlsFr) -> Self
+pub fn BlsLinearCombination::sub_lc(Self, Self) -> Self
+pub fn BlsLinearCombination::to_repr(Self) -> @debug.Repr
+pub fn BlsLinearCombination::zero() -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct BlsProof {
+  a : BlsG1
+  b : BlsG2
+  c : BlsG1
+}
+pub fn BlsProof::equal(Self, Self) -> Bool
+pub fn BlsProof::new(BlsG1, BlsG2, BlsG1) -> Self
+pub fn BlsProof::not_equal(Self, Self) -> Bool
+pub fn BlsProof::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub struct BlsProvingKey {
+  // private fields
+}
+pub fn BlsProvingKey::equal(Self, Self) -> Bool
+pub fn BlsProvingKey::not_equal(Self, Self) -> Bool
+pub fn BlsProvingKey::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub struct BlsR1cs {
+  name : String
+  num_public : Int32
+  num_wires : Int32
+  wire_names : Array[String]
+  constraints : Array[BlsConstraint]
+  // private fields
+}
+pub fn BlsR1cs::check_witness(Self, Array[BlsFr]) -> Unit raise ZkError
+pub fn BlsR1cs::equal(Self, Self) -> Bool
+pub fn BlsR1cs::is_satisfied(Self, Array[BlsFr]) -> Bool
+pub fn BlsR1cs::not_equal(Self, Self) -> Bool
+pub fn BlsR1cs::public_inputs(Self, Array[BlsFr]) -> Array[BlsFr]
+pub fn BlsR1cs::solve_witness(Self, Array[BlsFr?]) -> Array[BlsFr] raise ZkError
+pub fn BlsR1cs::to_repr(Self) -> @debug.Repr
+
+pub struct BlsR1csBuilder {
+  name : String
+  mut num_public : Int32
+  mut has_private : Bool
+  wire_names : Array[String]
+  witness : Array[BlsFr]
+  constraints : Array[BlsConstraint]
+}
+pub fn BlsR1csBuilder::alloc_private(Self, String, BlsFr) -> Int32
+pub fn BlsR1csBuilder::alloc_public(Self, String, BlsFr) -> Int32 raise ZkError
+pub fn BlsR1csBuilder::build(Self) -> (BlsR1cs, Array[BlsFr])
+pub fn BlsR1csBuilder::enforce(Self, BlsLinearCombination, BlsLinearCombination, BlsLinearCombination, label? : String) -> Unit
+pub fn BlsR1csBuilder::new(String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct BlsVerifyingKey {
+  alpha_g1 : BlsG1
+  beta_g2 : BlsG2
+  gamma_g2 : BlsG2
+  delta_g2 : BlsG2
+  ic : Array[BlsG1]
+}
+pub fn BlsVerifyingKey::equal(Self, Self) -> Bool
+pub fn BlsVerifyingKey::not_equal(Self, Self) -> Bool
+pub fn BlsVerifyingKey::to_repr(Self) -> @debug.Repr
+
+pub struct BlsZkey {
+  // private fields
+}
 
 pub struct CircuitBuilder {
   name : String

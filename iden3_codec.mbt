@@ -116,23 +116,12 @@ fn read_iden3_sections(
 ///|
 /// Encode an `R1cs` into the official `iden3/r1csfile` v1 binary format (`.r1cs`).
 pub fn encode_iden3_r1cs(r1cs : R1cs) -> Bytes {
-  // Build Section 1 (Header): 4 + 32 + 5*4 + 8 = 64 bytes
-  let sec1 = Buffer()
-  write_u32_le(sec1, 32U) // field_size = 32 bytes (BN254 Fr)
-  write_u256_le(sec1, fr_modulus)
-  write_u32_le(sec1, r1cs.num_wires.reinterpret_as_uint())
-  write_u32_le(sec1, r1cs.num_public.reinterpret_as_uint()) // nPubOut
-  write_u32_le(sec1, 0U) // nPubIn (public signals total = nPubOut + nPubIn)
-  let n_prv = if r1cs.num_wires > 1 + r1cs.num_public {
-    r1cs.num_wires - 1 - r1cs.num_public
-  } else {
-    0
-  }
-  write_u32_le(sec1, n_prv.reinterpret_as_uint())
-  write_u64_le(sec1, r1cs.num_wires.to_uint64()) // nLabels
-  write_u32_le(sec1, r1cs.constraints.length().reinterpret_as_uint())
-  let sec1_bytes = sec1.to_bytes()
-
+  let sec1_bytes = iden3_header(
+    r1cs.num_wires,
+    r1cs.num_public,
+    r1cs.constraints.length(),
+    fr_modulus,
+  )
   // Build Section 2 (Constraints)
   let sec2 = Buffer()
   fn write_lc(lc : LinearCombination) -> Unit {
@@ -158,9 +147,43 @@ pub fn encode_iden3_r1cs(r1cs : R1cs) -> Bytes {
   }
   let sec2_bytes = sec2.to_bytes()
 
+  iden3_r1cs_file(sec1_bytes, sec2_bytes, r1cs.num_wires)
+}
+
+///|
+fn iden3_header(
+  wires : Int32,
+  public_count : Int32,
+  count : Int32,
+  prime : U256,
+) -> Bytes {
+  // Build Section 1 (Header): 4 + 32 + 5*4 + 8 = 64 bytes
+  let sec1 = Buffer()
+  write_u32_le(sec1, 32U) // field_size = 32 bytes
+  write_u256_le(sec1, prime)
+  write_u32_le(sec1, wires.reinterpret_as_uint())
+  write_u32_le(sec1, public_count.reinterpret_as_uint()) // nPubOut
+  write_u32_le(sec1, 0U) // nPubIn (public signals total = nPubOut + nPubIn)
+  let n_prv = if wires > 1 + public_count {
+    wires - 1 - public_count
+  } else {
+    0
+  }
+  write_u32_le(sec1, n_prv.reinterpret_as_uint())
+  write_u64_le(sec1, wires.to_uint64()) // nLabels
+  write_u32_le(sec1, count.reinterpret_as_uint())
+  sec1.to_bytes()
+}
+
+///|
+fn iden3_r1cs_file(
+  sec1_bytes : Bytes,
+  sec2_bytes : Bytes,
+  wires : Int32,
+) -> Bytes {
   // Build Section 3 (Wire2Label identity map)
   let sec3 = Buffer()
-  for i = 0; i < r1cs.num_wires; i = i + 1 {
+  for i = 0; i < wires; i = i + 1 {
     write_u64_le(sec3, i.to_uint64())
   }
   let sec3_bytes = sec3.to_bytes()
@@ -183,11 +206,11 @@ pub fn encode_iden3_r1cs(r1cs : R1cs) -> Bytes {
 }
 
 ///|
-/// Decode an official `iden3/r1csfile` v1 binary (`.r1cs`) into a `moon-zk` `R1cs`.
-pub fn decode_iden3_r1cs(
+fn iden3_r1cs_sections(
   data : BytesView,
-  name~ : String = "iden3_r1cs",
-) -> R1cs raise ZkError {
+  prime : U256,
+  curve : String,
+) -> (BytesView, Int32, Int32, UInt64, Map[UInt32, BytesView]) raise ZkError {
   let sections = read_iden3_sections(data, b"r1cs", 1U, 5U)
   for kind in [4U, 5U] {
     if sections.get(kind) is Some(section) {
@@ -214,10 +237,10 @@ pub fn decode_iden3_r1cs(
     raise ZkError::InvalidR1cs("missing .r1cs header, constraints or wire map")
   }
   if header.length() != 64 || read_u32_le(header, 0) != 32U {
-    raise ZkError::InvalidR1cs("expected a 64-byte BN254 .r1cs header")
+    raise ZkError::InvalidR1cs("expected a 64-byte \{curve} .r1cs header")
   }
-  if read_u256_le(header, 4) != fr_modulus {
-    raise ZkError::InvalidR1cs("prime modulus does not match BN254 Fr")
+  if read_u256_le(header, 4) != prime {
+    raise ZkError::InvalidR1cs("prime modulus does not match \{curve} Fr")
   }
   let wires = read_u32_le(header, 36).to_uint64()
   let public_count = read_u32_le(header, 40).to_uint64() +
@@ -245,35 +268,21 @@ pub fn decode_iden3_r1cs(
     raise ZkError::InvalidR1cs("constraint count exceeds .r1cs section length")
   }
 
-  let mut cur = 0
+  (body, num_wires, num_public, count, sections)
+}
+
+///|
+/// Decode an official `iden3/r1csfile` v1 binary (`.r1cs`) into a `moon-zk` `R1cs`.
+pub fn decode_iden3_r1cs(
+  data : BytesView,
+  name~ : String = "iden3_r1cs",
+) -> R1cs raise ZkError {
+  let (body, num_wires, num_public, count, _) = iden3_r1cs_sections(
+    data, fr_modulus, "BN254",
+  )
+  let reader : Iden3Reader = { pos: 0, }
   fn read_lc() -> LinearCombination raise ZkError {
-    let n_terms = read_u32_le(body, cur)
-    cur += 4
-    if n_terms.to_uint64() > ((body.length() - cur) / 36).to_uint64() {
-      raise ZkError::InvalidR1cs(
-        "linear combination exceeds constraints section",
-      )
-    }
-    let terms : Array[(Int32, Fr)] = []
-    let seen : Set[UInt32] = Set([])
-    for _ in 0..<n_terms.reinterpret_as_int() {
-      let wid = read_u32_le(body, cur)
-      if wid.to_uint64() >= wires {
-        raise ZkError::InvalidR1cs(
-          "wire id \{wid} out of range 0..<\{num_wires}",
-        )
-      }
-      if seen.contains(wid) {
-        raise ZkError::InvalidR1cs(
-          "duplicate wire id \{wid} in linear combination",
-        )
-      }
-      seen.insert(wid)
-      let coeff = Fr::from_u256(read_u256_le(body, cur + 4))
-      cur += 36
-      terms.push((wid.reinterpret_as_int(), coeff))
-    }
-    { terms, }
+    { terms: reader.terms(body, num_wires, Fr::from_u256), }
   }
   let constraints : Array[Constraint] = []
   for i in 0..<count.to_int() {
@@ -282,7 +291,7 @@ pub fn decode_iden3_r1cs(
     let c = read_lc()
     constraints.push({ a, b, c, label: "c\{i}", })
   }
-  if cur != body.length() {
+  if reader.pos != body.length() {
     raise ZkError::InvalidR1cs("unexpected data after .r1cs constraints")
   }
   let wire_names : Array[String] = []
@@ -295,15 +304,24 @@ pub fn decode_iden3_r1cs(
 ///|
 /// Encode a witness array into the official `iden3/wtns` v2 binary format (`.wtns`).
 pub fn encode_iden3_wtns(witness : Array[Fr]) -> Bytes {
+  iden3_wtns_file(witness, fr_modulus, x => x.to_u256())
+}
+
+///|
+fn[T] iden3_wtns_file(
+  witness : Array[T],
+  prime : U256,
+  encode : (T) -> U256,
+) -> Bytes {
   let sec1 = Buffer()
   write_u32_le(sec1, 32U)
-  write_u256_le(sec1, fr_modulus)
+  write_u256_le(sec1, prime)
   write_u32_le(sec1, witness.length().reinterpret_as_uint())
   let sec1_bytes = sec1.to_bytes()
 
   let sec2 = Buffer()
   for w in witness {
-    write_u256_le(sec2, w.to_u256())
+    write_u256_le(sec2, encode(w))
   }
   let sec2_bytes = sec2.to_bytes()
 
@@ -323,15 +341,26 @@ pub fn encode_iden3_wtns(witness : Array[Fr]) -> Bytes {
 ///|
 /// Decode an official `iden3/wtns` v2 binary file (`.wtns`) into a `Fr` witness vector.
 pub fn decode_iden3_wtns(data : BytesView) -> Array[Fr] raise ZkError {
+  iden3_read_wtns(data, fr_modulus, "BN254", Fr::from_u256, Fr::one())
+}
+
+///|
+fn[T : Eq] iden3_read_wtns(
+  data : BytesView,
+  prime : U256,
+  curve : String,
+  decode : (U256) -> T raise ZkError,
+  one : T,
+) -> Array[T] raise ZkError {
   let sections = read_iden3_sections(data, b"wtns", 2U, 2U)
   guard sections.get(1U) is Some(header) && sections.get(2U) is Some(body) else {
     raise ZkError::InvalidInput("missing .wtns header or witness data")
   }
   if header.length() != 40 || read_u32_le(header, 0) != 32U {
-    raise ZkError::InvalidInput("expected a 40-byte BN254 .wtns header")
+    raise ZkError::InvalidInput("expected a 40-byte \{curve} .wtns header")
   }
-  if read_u256_le(header, 4) != fr_modulus {
-    raise ZkError::InvalidInput("wtns prime does not match BN254 Fr")
+  if read_u256_le(header, 4) != prime {
+    raise ZkError::InvalidInput("wtns prime does not match \{curve} Fr")
   }
   let count = read_u32_le(header, 36).to_uint64()
   if count == 0UL ||
@@ -341,12 +370,49 @@ pub fn decode_iden3_wtns(data : BytesView) -> Array[Fr] raise ZkError {
       "wtns section 2 length does not match witness count",
     )
   }
-  let out : Array[Fr] = []
+  let out : Array[T] = []
   for i in 0..<count.to_int() {
-    out.push(Fr::from_u256(read_u256_le(body, i * 32)))
+    out.push(decode(read_u256_le(body, i * 32)))
   }
-  if out[0] != Fr::one() {
+  if out[0] != one {
     raise ZkError::InvalidInput("wtns wire 0 must equal 1")
   }
   out
+}
+
+///|
+priv struct Iden3Reader {
+  mut pos : Int32
+}
+
+///|
+fn[T] Iden3Reader::terms(
+  reader : Iden3Reader,
+  body : BytesView,
+  num_wires : Int32,
+  decode : (U256) -> T raise ZkError,
+) -> Array[(Int32, T)] raise ZkError {
+  let n_terms = read_u32_le(body, reader.pos)
+  reader.pos += 4
+  if n_terms.to_uint64() > ((body.length() - reader.pos) / 36).to_uint64() {
+    raise ZkError::InvalidR1cs("linear combination exceeds constraints section")
+  }
+  let terms : Array[(Int32, T)] = []
+  let seen : Set[UInt32] = Set([])
+  for _ in 0..<n_terms.reinterpret_as_int() {
+    let wid = read_u32_le(body, reader.pos)
+    if wid.to_uint64() >= num_wires.to_uint64() {
+      raise ZkError::InvalidR1cs("wire id \{wid} out of range 0..<\{num_wires}")
+    }
+    if seen.contains(wid) {
+      raise ZkError::InvalidR1cs(
+        "duplicate wire id \{wid} in linear combination",
+      )
+    }
+    seen.insert(wid)
+    let coeff = decode(read_u256_le(body, reader.pos + 4))
+    reader.pos += 36
+    terms.push((wid.reinterpret_as_int(), coeff))
+  }
+  terms
 }

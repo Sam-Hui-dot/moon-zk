@@ -12,7 +12,8 @@
 | **Ethereum EIP-7594 PeerDAS (Fusaka/Fulu)** | 128-cell Reed–Solomon extension, FK20 cell proofs, recovery and batch verification | All 72 official c-kzg vectors for the four public APIs |
 | **RFC 9380 SHA-256 XMD and BLS12381G2 RO** | SHA-256 XMD with oversized DST handling, hash-to-field and two cofactor-cleared SWU maps | RFC 9380 Appendices J.10.1, K.1 and K.2 |
 | **Ethereum consensus BLS12-381 POP** | Draft-04 key generation, G1 public keys, G2 signatures, proof of possession, Altair wrappers and randomized batch verification | Ethereum Phase 0 and Altair fixtures and BLS batch extension |
-| **Groth16 zk-SNARK & Batch Verify** | `groth16_setup`, `groth16_prove` (signed Pippenger MSM + Coset FFT), `groth16_verify`, Fiat-Shamir randomized `groth16_verify_batch` | `groth16_test.mbt`, `v020_test.mbt`, bidirectional `snarkjs@0.7.4` |
+| **BLS12-381 Groth16** | R1CS and witness propagation, FFT/QAP, subgroup MSM, setup, proving, single and batch verification, binary iden3 and snarkjs JSON | [Z11](#sprint-z11-bls12-381-groth16), `bls_groth16_test.mbt`, `bls_groth16_wbtest.mbt` and `bls_zkey_test.mbt` |
+| **BN254 Groth16 zk-SNARK & Batch Verify** | `groth16_setup`, `groth16_prove` (signed Pippenger MSM + Coset FFT), `groth16_verify`, Fiat-Shamir randomized `groth16_verify_batch` | `groth16_test.mbt`, `v020_test.mbt`, bidirectional `snarkjs@0.7.4` |
 | **`iden3` Binary `.r1cs` (v1) & `.wtns` (v2)** | BN254 rank-1 constraints with no custom gate definitions or uses (`encode_iden3_r1cs`, `decode_iden3_r1cs`, `encode_iden3_wtns`, `decode_iden3_wtns`) | `v020_test.mbt` round-trip, `correctness_test.mbt` malformed formats, and `demo/verify_zk.py` (1-, 96-, and 132-constraint fixtures) |
 | **snarkjs Groth16 `.zkey` v1** | Ten-section BN254 decoder with lossless round-trip, canonical field and subgroup checks, and direct Groth16 proving with external `.wtns` v2 | `zkey_test.mbt` and `demo/verify_zk.py` with contributed keys at 96, 132 and 989 constraints |
 | **BN254 Poseidon Sponge & Merkle Gadgets** | Grain-LFSR `t=3, R_F=8, R_P=57, alpha=5`, Cauchy MDS, `CircuitBuilder::poseidon2`, arbitrary-depth `circuit_merkle_poseidon` | `v020_test.mbt` + CLI `prove poseidon_merkle` |
@@ -31,6 +32,34 @@ The native release [oracle](../demo/verify_bls.py) passed **2,048/2,048** cases.
 | Python arithmetic and encoding | 681 |
 
 The Z5–Z7 totals, timings and test counts below describe those individual runs. Use Z10 for the latest same-host comparison.
+
+## Sprint Z11 BLS12-381 Groth16
+
+The [zk-oracle job](../.github/workflows/ci.yml) runs [verify_zk.py](../demo/verify_zk.py). A Python fixture writer encodes the multiplication statement `7 × 13 = 91` and a 120-step multiplication chain over BLS12-381 Fr. The chain has three public signals and uses a 128-point FFT domain. The script selects `bls12381` in ffjavascript and uses snarkjs 0.7.4 to generate a power-7 accumulator, make two independent local contributions, prepare Phase 2 and verify the result. It then checks each witness and verifies each final key against its circuit and the prepared accumulator after two more contributions. These local ceremonies exercise the formats and verification procedures. Deployment requires independent participants and an authenticated VK.
+
+| Direction | Prover | Verifier | Both circuits |
+| --- | --- | --- | --- |
+| A | MoonBit with contributed `.zkey` and `.wtns` | snarkjs with its own exported VK | PASS |
+| B | snarkjs with the same contributed key | MoonBit with snarkjs JSON | PASS |
+| C | MoonBit with fresh single-party setup and proving | snarkjs with MoonBit JSON | PASS |
+
+For each direction the verifier rejects replacing A with C and independently incrementing the first public signal. The two VK exports under each contributed key agree on all fields, including `vk_alphabeta_12`. The latter uses the cube of the library's exact pairing to match ffjavascript. The zero-public case runs separately in MoonBit tests.
+
+### Native Release timings
+
+Measured on 2026-12-15 on one Windows x64 host with MoonBit `0.1.20261126` and Python 3.13.12. The table gives the median of three fresh CLI processes per path, in milliseconds. The CLI measures the prover and its own verification separately, including verifier point validation. Setup, key decoding, entropy acquisition, binary round trips, JSON conversion and file I/O fall outside the timers. The JS unit suite was running concurrently, so these values describe the local oracle run under load.
+
+| Constraints | Public signals | Contributed prove | Verify | Local prove | Verify |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 2.69 | 6.95 | 2.53 | 7.35 |
+| 120 | 3 | 70.49 | 8.40 | 81.09 | 10.05 |
+
+### Encoding and verification
+
+- The BLS codecs check the 32-byte scalar prime in `.r1cs` v1 and `.wtns` v2. Both files and each contributed `.zkey` v1 round-trip byte for byte in the oracle. The ten-section zkey decoder checks both primes and parses 48-byte Montgomery Fp coordinates, 96-byte Fp2 values in c0/c1 order, coefficients scaled by R² and variable-length Phase-2 records. Re-encoding rebuilds the query tables and preserves section order and transcript bytes.
+- The native prover uses a monomial quotient. Imported keys require section 9's shifted Lagrange basis. The shift is `5^((r−1)/(2n))` in ffjavascript. The Deneb root derived from 7 orders those points differently. Both paths use the BLS radix-2 FFT and signed subgroup MSM.
+- Before subgroup multiplication or pairing, the verifier validates canonical field values, curve equations and prime-order membership in G1 and G2. Proof and setup points must be finite. IC entries can be canonical identities. Batch verification binds the VK, ordered proofs and public inputs in a domain-separated SHA-256 transcript, derives nonzero weights by HMAC-SHA-256 rejection sampling and shares one final exponentiation across `k + 3` terms.
+- Negative tests include cancelling errors in two proofs, invalid witness assignments, insufficient randomness, wrong input counts, malformed JSON, noncanonical decimals and projective triples, off-curve and non-subgroup points, cross-curve headers, malformed sections and out-of-range coefficients. Import checks encoding and group membership. Ceremony authentication remains a separate step.
 
 ## Sprint Z10 BLS12-381 performance
 
@@ -305,8 +334,8 @@ On 2026-12-10, `node demo/studio_browser.js` passed against the locally served G
 
 ## Known Scope Boundaries
 
-- The zk-SNARK, Baby Jubjub, and snarkjs paths use **BN254 (`alt_bn128`)**. Ethereum KZG uses BLS12-381 for Deneb blobs and Fusaka PeerDAS cells. BLS12-381 Groth16 and PLONK are unimplemented.
-- `groth16_setup`, `groth16_prove` and `groth16_prove_zkey` require fresh, independently drawn CSPRNG bytes. Deterministic seed APIs are explicitly named for testing.
+- Groth16 and snarkjs interoperability cover BN254 and BLS12-381. PLONK, Baby Jubjub and Solidity verifier export use BN254. BLS12-381 PLONK and binary PLONK `.zkey` interoperability are unimplemented.
+- `groth16_setup`, `groth16_prove`, `groth16_prove_zkey` and their `bls_` counterparts require fresh, independently drawn CSPRNG bytes. Deterministic seed APIs are explicitly named for testing.
 - Local setup assumes a trusted operator who protects and discards the trapdoor. For distributed trust, use snarkjs to run and verify both ceremony phases and distribute the authenticated key. Import validates the binary format and points. The verifier pins the VK from the verified ceremony.
 - Proving holds the key and working tables in memory. The largest contributed Groth16 `.zkey` fixture uses a 1,024-point FFT domain. The largest PLONK preset uses a 32,768-point domain. The library provides no constant-time side-channel or secret-memory erasure guarantee.
 - snarkjs 0.7.4 verification of zero-public proofs hits an empty MSM error. Native unit tests cover zero-public direct proving and verification. The EVM suite exercises zero-public verification with the separate `prove-r1cs` flow.
