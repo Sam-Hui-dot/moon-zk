@@ -101,7 +101,23 @@ pub fn eip7594_compute_cells(
   blob : BytesView,
 ) -> Array[Bytes] raise ZkError {
   setup.require_cell_setup()
+  eip7594_extend_blob(blob)
+}
+
+///|
+/// Reed–Solomon extension only. No trusted setup or KZG authentication.
+pub fn eip7594_extend_blob(blob : BytesView) -> Array[Bytes] raise ZkError {
   cell_extend(cell_blob_coefficients(blob))
+}
+
+///|
+/// Recover the 128 cells without generating FK20 proofs. Authenticate
+/// untrusted cells against one expected commitment before recovery.
+pub fn eip7594_recover_cells(
+  cell_indices : Array[UInt64],
+  cells : Array[Bytes],
+) -> Array[Bytes] raise ZkError {
+  cell_encode_extended(cell_recover_evaluations(cell_indices, cells))
 }
 
 ///|

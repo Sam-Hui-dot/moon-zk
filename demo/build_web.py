@@ -206,7 +206,50 @@ if (!Z.verifySnarkjs(plonk.vk, plonk.public, plonk.proof).verified) {
   throw new Error('PLONK browser bundle verification failed');
 }
 console.log('WEB_SMOKE_OK PLONK cubic/factor same_srs=true reblinded=true tamper=rejected');
+// Exercise the same dispatch script as the page, including its default BN254 path.
+globalThis.self = globalThis;
+globalThis.importScripts = file => require('./docs/' + file);
+require('./docs/prover-worker.js');
+function dispatch(data) {
+  let result;
+  self.postMessage = value => { result = value; };
+  const start = performance.now();
+  self.onmessage({ data });
+  if (!result) throw new Error('Worker returned no result');
+  if (data.demo && result.ok) console.log('WORKER_MS', data.demo, (performance.now() - start).toFixed(1));
+  return result;
+}
+if (!dispatch({ circuit: 'cubic', params: {}, options: {} }).verified) throw new Error('Worker fallback failed');
+const before = requests.length;
+const groth = dispatch({ demo: 'groth16' });
+if (!groth.ok || !groth.verified || !groth.tamperRejected || groth.proof.curve !== 'bls12381' ||
+    groth.public[0] !== '35') throw new Error('BLS Groth16 worker failed: ' + JSON.stringify(groth));
+console.log('WEB_SMOKE_OK BLS Groth16 cubic verified=true changed_pi_a=rejected');
+const shared = dispatch({ demo: 'plonk' });
+if (!shared.ok || shared.circuits.length !== 2 ||
+    shared.circuits.some(r => !r.verified || !r.tamperRejected || r.proof.curve !== 'bls12381' ||
+      !/^[0-9a-f]{192}$/.test(r.tauG2)) ||
+    shared.circuits.map(r => r.circuit).join() !== 'cubic,factor' ||
+    shared.circuits.map(r => r.public[0]).join() !== '35,91' ||
+    shared.circuits[0].tauG2 !== shared.circuits[1].tauG2) {
+  throw new Error('BLS PLONK worker failed: ' + JSON.stringify(shared));
+}
+const fresh = requests.slice(before);
+if (fresh.length !== 5 || fresh.some(b => b.length !== 2048) ||
+    new Set(fresh.map(b => b.toString('hex'))).size !== 5) throw new Error('BLS entropy reuse');
+console.log('WEB_SMOKE_OK BLS PLONK cubic/factor same_srs=true changed_Wxi=rejected');
+for (const count of [64, 96]) {
+  const cells = dispatch({ demo: 'peerdas', count });
+  if (!cells.ok || !cells.matched || !cells.shortRejected || cells.total !== 128 ||
+      cells.sample.length !== count || cells.sample.some((x, i, a) => x < 0 || x >= 128 || (i && a[i-1] >= x))) {
+    throw new Error('PeerDAS worker failed: ' + JSON.stringify(cells));
+  }
+  console.log('WEB_SMOKE_OK PeerDAS sampled=' + count, 'matched=128 short_63=rejected');
+}
+const short = dispatch({ demo: 'peerdas', count: 63 });
+if (short.ok || !short.error.includes('64 to 128')) throw new Error('PeerDAS threshold check failed');
 globalThis.window.crypto = undefined;
+if (Z.blsGroth16Demo().ok || Z.blsPlonkDemo().ok) throw new Error('BLS proving without Web Crypto');
 if (Z.proveCircuit('cubic').ok) throw new Error('proving succeeded without Web Crypto');
 console.log('WEB_SMOKE_OK missing_web_crypto rejected=true');
 const ext = globalThis.MOON_ZK_PRESETS.externalSnarkjs;

@@ -332,31 +332,160 @@ fn bls_signature_demo_json(message : String, signed_message : String) -> String 
 }
 
 ///|
+fn bls_groth_demo_json(setup : Bytes, entropy : Bytes) -> String {
+  try {
+    let (r, w) = @moon-zk.bls_circuit_cubic(@moon-zk.BlsFr::from_int(3))
+    let (pk, vk) = @moon-zk.bls_groth16_setup(r, setup[:])
+    let proof = @moon-zk.bls_groth16_prove(pk, r, w, entropy[:])
+    let changed = @moon-zk.BlsProof::new(proof.a.neg(), proof.b, proof.c)
+    let inputs = r.public_inputs(w)
+    Json::object({
+      "ok": Json::boolean(true),
+      "verified": Json::boolean(@moon-zk.bls_groth16_verify(vk, inputs, proof)),
+      "tamperRejected": Json::boolean(
+        !@moon-zk.bls_groth16_verify(vk, inputs, changed),
+      ),
+      "public": @moon-zk.bls_public_inputs_to_snarkjs_json(inputs),
+      "proof": @moon-zk.bls_proof_to_snarkjs_json(proof),
+    }).stringify()
+  } catch {
+    err => json_err(err)
+  }
+}
+
+///|
+fn bls_plonk_demo_json(setup : Bytes, first : Bytes, second : Bytes) -> String {
+  try {
+    let examples = [
+      @moon-zk.bls_circuit_cubic(@moon-zk.BlsFr::from_int(3)),
+      @moon-zk.bls_circuit_factor(
+        @moon-zk.BlsFr::from_int(7),
+        @moon-zk.BlsFr::from_int(13),
+      ),
+    ]
+    let entropy = [first, second]
+    let srs = @moon-zk.bls_kzg_local_setup(13, setup[:])
+    let rows = []
+    for i, (r, w) in examples {
+      let pk = @moon-zk.bls_plonk_preprocess(srs, @moon-zk.bls_plonk_compile(r))
+      let p = @moon-zk.bls_plonk_prove(srs, pk, w, entropy[i][:])
+      let inputs = r.public_inputs(w)
+      let changed = { ..p, wxi: p.wxi.neg(), }
+      rows.push(
+        Json::object({
+          "circuit": Json::string(r.name),
+          "verified": Json::boolean(@moon-zk.bls_plonk_verify(pk.vk, inputs, p)),
+          "tamperRejected": Json::boolean(
+            !@moon-zk.bls_plonk_verify(pk.vk, inputs, changed),
+          ),
+          "public": @moon-zk.bls_public_inputs_to_snarkjs_json(inputs),
+          "tauG2": Json::string(
+            @moon-zk.bls_encode_hex(pk.vk.tau_g2.to_compressed()[:]),
+          ),
+          "proof": @moon-zk.bls_plonk_proof_to_snarkjs_json(p),
+        }),
+      )
+    }
+    Json::object({ "ok": Json::boolean(true), "circuits": Json::array(rows) }).stringify()
+  } catch {
+    err => json_err(err)
+  }
+}
+
+///|
+// The sample blob contains field elements 1..4096. Cache only its public
+// extension so resampling needs just recovery and a byte-for-byte comparison.
+let demo_cells : Ref[Array[Bytes]?] = Ref(None)
+
+///|
+fn peerdas_demo_json(sample : Bytes) -> String {
+  try {
+    let cells = match demo_cells.val {
+      Some(existing) => existing
+      None => {
+        let data = Buffer()
+        for i in 1..<=4096 {
+          data.write_bytesview(@moon-zk.BlsFr::from_int(i).to_be_bytes()[:])
+        }
+        let extended = @moon-zk.eip7594_extend_blob(data.to_bytes()[:])
+        demo_cells.val = Some(extended)
+        extended
+      }
+    }
+    let indices = Array::makei(sample.length(), i => sample[i].to_uint64())
+    let available = []
+    for i in indices {
+      guard i < 128UL else {
+        raise @moon-zk.ZkError::InvalidInput("invalid sample index")
+      }
+      available.push(cells[i.to_int()])
+    }
+    let restored = @moon-zk.eip7594_recover_cells(indices, available)
+    let short_rejected = try {
+      ignore(
+        @moon-zk.eip7594_recover_cells(
+          indices[:63].to_owned(),
+          available[:63].to_owned(),
+        ),
+      )
+      false
+    } catch {
+      @moon-zk.ZkError::InvalidInput(_) => true
+      err => raise err
+    }
+    Json::object({
+      "ok": Json::boolean(true),
+      "matched": Json::boolean(restored == cells),
+      "total": Json::number(restored.length().to_double()),
+      "sample": Json::array(
+        indices.map(i => Json::number(i.to_int().to_double())),
+      ),
+      "shortRejected": Json::boolean(short_rejected),
+    }).stringify()
+  } catch {
+    err => json_err(err)
+  }
+}
+
+///|
 extern "js" fn register_browser_api(
   prove_fn : (String, String, Int32, Bytes, Bytes, String, Bytes) -> String,
   verify_fn : (String, String, String) -> String,
   eip2537_fn : (Int32, String) -> String,
   bls_demo_fn : (String, String) -> String,
+  groth_fn : (Bytes, Bytes) -> String,
+  plonk_fn : (Bytes, Bytes, Bytes) -> String,
+  cells_fn : (Bytes) -> String,
 ) -> Unit =
-  #|(proveFn, verifyFn, eip2537Fn, blsDemoFn) => {
+  #|(proveFn, verifyFn, eip2537Fn, blsDemoFn, grothFn, plonkFn, cellsFn) => {
+  #|  function withEntropy(count, run) {
+  #|    const crypto = typeof window === "undefined" ? globalThis.crypto : window.crypto;
+  #|    if (typeof crypto?.getRandomValues !== "function") {
+  #|      return { ok: false, error: "Web Crypto getRandomValues is unavailable" };
+  #|    }
+  #|    const buffers = Array.from({ length: count }, () => new Uint8Array(2048));
+  #|    try {
+  #|      for (const bytes of buffers) crypto.getRandomValues(bytes);
+  #|      return JSON.parse(run(...buffers));
+  #|    } catch (err) {
+  #|      return { ok: false, error: String(err) };
+  #|    } finally {
+  #|      for (const bytes of buffers) bytes.fill(0);
+  #|    }
+  #|  }
   #|  globalThis.MoonZk = {
-  #|    proveCircuit: (circuit, params = {}, opts = {}) => {
-  #|      const crypto = typeof window === "undefined" ? globalThis.crypto : window.crypto;
-  #|      if (typeof crypto?.getRandomValues !== "function") {
-  #|        return { ok: false, error: "Web Crypto getRandomValues is unavailable" };
+  #|    proveCircuit: (circuit, params = {}, opts = {}) => withEntropy(2, (setup, proof) =>
+  #|      proveFn(circuit, JSON.stringify(params || {}), opts.tamper ? 1 : 0, setup, proof, opts.protocol || 'groth16', opts.srs || new Uint8Array(0))),
+  #|    blsGroth16Demo: () => withEntropy(2, grothFn),
+  #|    blsPlonkDemo: () => withEntropy(3, plonkFn),
+  #|    peerDasDemo: (count = 64) => {
+  #|      if (!Number.isInteger(count) || count < 0 || count > 128) return { ok: false, error: 'Invalid sample size' };
+  #|      const indices = Uint8Array.from({length: 128}, (_, i) => i);
+  #|      for (let i = 127; i > 0; i--) {
+  #|        const j = Math.floor(Math.random() * (i + 1));
+  #|        [indices[i], indices[j]] = [indices[j], indices[i]];
   #|      }
-  #|      const setupEntropy = new Uint8Array(2048);
-  #|      const proofEntropy = new Uint8Array(2048);
-  #|      try {
-  #|        crypto.getRandomValues(setupEntropy);
-  #|        crypto.getRandomValues(proofEntropy);
-  #|        return JSON.parse(proveFn(circuit, JSON.stringify(params || {}), opts.tamper ? 1 : 0, setupEntropy, proofEntropy, opts.protocol || 'groth16', opts.srs || new Uint8Array(0)));
-  #|      } catch (err) {
-  #|        return { ok: false, error: String(err) };
-  #|      } finally {
-  #|        setupEntropy.fill(0);
-  #|        proofEntropy.fill(0);
-  #|      }
+  #|      return JSON.parse(cellsFn(indices.slice(0, count).sort()));
   #|    },
   #|    blsSignatureDemo: (message, signedMessage = message) => JSON.parse(blsDemoFn(message, signedMessage)),
   #|    eip2537: (address, hex) => JSON.parse(eip2537Fn(address, hex)),
@@ -373,5 +502,6 @@ extern "js" fn register_browser_api(
 fn main {
   register_browser_api(
     prove_circuit_json, verify_snarkjs_bundle_json, verify_eip2537_json, bls_signature_demo_json,
+    bls_groth_demo_json, bls_plonk_demo_json, peerdas_demo_json,
   )
 }

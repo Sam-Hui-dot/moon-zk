@@ -21,6 +21,8 @@ pub fn bls_circuit_factor(BlsFr, BlsFr) -> (BlsR1cs, Array[BlsFr]) raise ZkError
 
 pub fn bls_circuit_private_product(BlsFr, BlsFr) -> (BlsR1cs, Array[BlsFr])
 
+pub fn bls_circuit_range8(Int32) -> (BlsR1cs, Array[BlsFr]) raise ZkError
+
 pub fn bls_decode_hex(String) -> Bytes raise ZkError
 
 pub fn bls_decode_iden3_r1cs(BytesView, name? : String) -> BlsR1cs raise ZkError
@@ -77,6 +79,22 @@ pub fn bls_key_gen(BytesView, key_info? : BytesView) -> BlsFr raise ZkError
 
 pub fn bls_key_validate(BytesView) -> Bool
 
+pub fn bls_kzg_commit(BlsKzgSrs, Array[BlsFr]) -> BlsG1 raise ZkError
+
+pub fn bls_kzg_local_setup(Int32, BytesView) -> BlsKzgSrs raise ZkError
+
+pub fn bls_kzg_open(BlsKzgSrs, Array[BlsFr], BlsFr) -> BlsKzgOpening raise ZkError
+
+pub fn bls_kzg_setup_deterministic_for_test(Int32, seed~ : UInt64) -> BlsKzgSrs raise ZkError
+
+pub fn bls_kzg_srs_from_ptau(BytesView, Int32) -> BlsKzgSrs raise ZkError
+
+pub fn bls_kzg_srs_from_setup(BlsKzgSetup, Int32) -> BlsKzgSrs raise ZkError
+
+pub fn bls_kzg_validate_srs(BlsKzgSrs) -> Bool
+
+pub fn bls_kzg_verify(BlsG2, BlsG1, BlsFr, BlsKzgOpening) -> Bool
+
 pub fn bls_map_g1(BlsFp) -> BlsG1
 
 pub fn bls_map_g2(BlsFp2) -> BlsG2
@@ -92,6 +110,24 @@ pub fn bls_pairing(BlsG1, BlsG2) -> BlsFp12
 pub fn bls_pairing_check(Array[(BlsG1, BlsG2)]) -> Bool
 
 pub fn bls_pairing_checked(BlsG1, BlsG2) -> BlsFp12 raise ZkError
+
+pub fn bls_plonk_compile(BlsR1cs) -> BlsPlonkCircuit raise ZkError
+
+pub fn bls_plonk_preprocess(BlsKzgSrs, BlsPlonkCircuit) -> BlsPlonkProvingKey raise ZkError
+
+pub fn bls_plonk_proof_from_snarkjs_str(String) -> BlsPlonkProof raise ZkError
+
+pub fn bls_plonk_proof_to_snarkjs_json(BlsPlonkProof) -> @json.Json
+
+pub fn bls_plonk_prove(BlsKzgSrs, BlsPlonkProvingKey, Array[BlsFr], BytesView) -> BlsPlonkProof raise ZkError
+
+pub fn bls_plonk_verify(BlsPlonkVerificationKey, Array[BlsFr], BlsPlonkProof) -> Bool
+
+pub fn bls_plonk_vk_from_snarkjs_str(String) -> BlsPlonkVerificationKey raise ZkError
+
+pub fn bls_plonk_vk_to_snarkjs_json(BlsPlonkVerificationKey) -> @json.Json
+
+pub fn bls_polynomial_evaluate(Array[BlsFr], BlsFr) -> BlsFr
 
 pub fn bls_pop_prove(BlsFr) -> Bytes raise ZkError
 
@@ -207,9 +243,13 @@ pub fn eip7594_compute_cells(BlsKzgSetup, BytesView) -> Array[Bytes] raise ZkErr
 
 pub fn eip7594_compute_cells_and_kzg_proofs(BlsKzgSetup, BytesView) -> (Array[Bytes], Array[Bytes]) raise ZkError
 
+pub fn eip7594_extend_blob(BytesView) -> Array[Bytes] raise ZkError
+
 pub let eip7594_field_elements_per_cell : Int32
 
 pub let eip7594_field_elements_per_ext_blob : Int32
+
+pub fn eip7594_recover_cells(Array[UInt64], Array[Bytes]) -> Array[Bytes] raise ZkError
 
 pub fn eip7594_recover_cells_and_kzg_proofs(BlsKzgSetup, Array[UInt64], Array[Bytes]) -> (Array[Bytes], Array[Bytes]) raise ZkError
 
@@ -703,11 +743,24 @@ pub impl Add for BlsG2Projective
 pub impl Neg for BlsG2Projective
 pub impl Sub for BlsG2Projective
 
+#derive(Eq, @debug.Debug)
+pub(all) struct BlsKzgOpening {
+  value : BlsFr
+  proof : BlsG1
+}
+
 pub struct BlsKzgSetup {
   // private fields
 }
 pub fn BlsKzgSetup::from_json(String) -> Self raise ZkError
 pub fn BlsKzgSetup::from_text(String) -> Self raise ZkError
+
+pub struct BlsKzgSrs {
+  // private fields
+}
+pub fn BlsKzgSrs::from_points(Array[BlsG1], BlsG2) -> Self raise ZkError
+pub fn BlsKzgSrs::max_degree(Self) -> Int32
+pub fn BlsKzgSrs::verifier_point(Self) -> BlsG2
 
 #derive(Eq, @debug.Debug)
 pub struct BlsLinearCombination {
@@ -724,6 +777,45 @@ pub fn BlsLinearCombination::scale(Self, BlsFr) -> Self
 pub fn BlsLinearCombination::sub_lc(Self, Self) -> Self
 pub fn BlsLinearCombination::to_repr(Self) -> @debug.Repr
 pub fn BlsLinearCombination::zero() -> Self
+
+pub struct BlsPlonkCircuit {
+  // private fields
+}
+pub fn BlsPlonkCircuit::domain_size(Self) -> Int32
+pub fn BlsPlonkCircuit::gate_count(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) struct BlsPlonkProof {
+  a : BlsG1
+  b : BlsG1
+  c : BlsG1
+  z : BlsG1
+  t1 : BlsG1
+  t2 : BlsG1
+  t3 : BlsG1
+  wxi : BlsG1
+  wxiw : BlsG1
+  eval_a : BlsFr
+  eval_b : BlsFr
+  eval_c : BlsFr
+  eval_s1 : BlsFr
+  eval_s2 : BlsFr
+  eval_zw : BlsFr
+}
+
+pub struct BlsPlonkProvingKey {
+  vk : BlsPlonkVerificationKey
+  // private fields
+}
+
+pub struct BlsPlonkVerificationKey {
+  power : Int32
+  num_public : Int32
+  k1 : BlsFr
+  k2 : BlsFr
+  tau_g2 : BlsG2
+  // private fields
+}
 
 #derive(Eq, @debug.Debug)
 pub struct BlsProof {

@@ -464,3 +464,28 @@ pub fn bls_circuit_private_product(
   )
   builder.build()
 }
+
+///|
+/// Bind eight private boolean wires to a public unsigned byte.
+pub fn bls_circuit_range8(
+  value : Int32,
+) -> (BlsR1cs, Array[BlsFr]) raise ZkError {
+  if value < 0 || value > 255 {
+    raise ZkError::InvalidInput("expected a byte")
+  }
+  let b = BlsR1csBuilder::new("range8")
+  let output = b.alloc_public("value", BlsFr::from_int(value))
+  let mut sum = BlsLinearCombination::zero()
+  for i in 0..<8 {
+    let bit = b.alloc_private("bit\{i}", BlsFr::from_int((value >> i) & 1))
+    let x = BlsLinearCombination::from_wire(bit)
+    b.enforce(x, x.add_term(0, -BlsFr::one()), BlsLinearCombination::zero())
+    sum = sum.add_term(bit, BlsFr::from_int(1 << i))
+  }
+  b.enforce(
+    sum,
+    BlsLinearCombination::from_wire(0),
+    BlsLinearCombination::from_wire(output),
+  )
+  b.build()
+}

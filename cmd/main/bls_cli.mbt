@@ -34,7 +34,13 @@ async fn cmd_bls_eip2537(args : Array[String]) -> Int32 {
 
 ///|
 async fn load_bls_setup(path : String) -> @moon-zk.BlsKzgSetup {
-  let text = @fs.read_file(path).text()
+  parse_bls_setup(@fs.read_file(path).text())
+}
+
+///|
+fn parse_bls_setup(
+  text : String,
+) -> @moon-zk.BlsKzgSetup raise @moon-zk.ZkError {
   if text.trim().has_prefix("{") {
     @moon-zk.BlsKzgSetup::from_json(text)
   } else {

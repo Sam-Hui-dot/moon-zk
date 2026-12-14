@@ -303,7 +303,7 @@ pub fn bls_groth16_prove_zkey(
   let (_, log_n) = next_power_of_two(n)
   // Section 9 is already in the odd coset's Lagrange basis, including
   // division by the vanishing polynomial. Use the numerator directly.
-  let shift = bls_zkey_shift(log_n)
+  let shift = bls_snarkjs_root(log_n + 1)
   let _ = bls_qap_coset_numerator(a, b, c, shift.square(), shift)
   bls_prove_from_queries(key.pk, witness, a, r, s)
 }
@@ -311,10 +311,10 @@ pub fn bls_groth16_prove_zkey(
 ///|
 // ffjavascript uses the least non-square (5), whereas Deneb uses 7.
 // Section 9 depends on the exact ordering of the odd 2n-th roots.
-fn bls_zkey_shift(log_n : Int32) -> BlsFr {
+fn bls_snarkjs_root(log_n : Int32) -> BlsFr {
   let (_, exponent) = bls_fr_modulus.sub_borrow(U256::one())
   let mut e = exponent
-  for _ in 0..<(log_n + 1) {
+  for _ in 0..<log_n {
     e = e.shr1()
   }
   BlsFr::from_int(5).pow(e)

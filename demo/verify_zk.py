@@ -983,6 +983,115 @@ const change = signals => [(BigInt(signals[0]) + 1n).toString(), ...signals.slic
     return rows
 
 
+def verify_bls_plonk(cli: Path, cache: Path, scratch: Path) -> dict:
+    from verify_bls import trusted_setup
+
+    print("=== BLS12-381 universal PLONK / snarkjs@0.7.4 ===")
+    ptau = scratch / "prepared.ptau"  # Verified in run_ceremony, two Phase-1 contributors.
+    digest = hashlib.sha256(ptau.read_bytes()).hexdigest()
+    print("  power 7 SHA-256", digest)
+    chain = multiplication_chain_fixture(16, BLS_FR)
+    r1cs, wtns = chain.write(scratch / chain.name, BLS_FR)
+    fixtures = [("cubic", ["35"]), ("factor", ["91"]), ("range8", ["173"]),
+                ("private_product", []), (chain.name, chain.public)]
+    sources = [(name, public, ptau) for name, public in fixtures]
+    setup = trusted_setup()
+    sources.append(("ethereum", ["35"], setup))
+    rows, bundles = [], []
+    tau = None
+    for name, public, source in sources:
+        base = scratch / ("plonk-" + name)
+        circuit = "cubic" if source == setup else name
+        extra = []
+        if name == chain.name:
+            circuit, extra = str(r1cs), ["--witness", str(wtns)]
+        args = [circuit, "--srs", str(source)]
+        key = base / "key" / "verification_key.json"
+        if source == ptau:
+            run_cli(cli, "bls-plonk-preprocess", *args, "--out-dir", str(key.parent))
+        else:
+            # Also exercise the legacy Deneb Lagrange-only conversion.
+            n, m, *points = setup.read_text(encoding="ascii").split()
+            legacy = scratch / "deneb.json"
+            legacy.write_text(json.dumps({"g1_lagrange": points[:int(n)],
+                                          "g2_monomial": points[int(n):int(n)+int(m)]}))
+            run_cli(cli, "bls-plonk-preprocess", circuit, "--srs", str(legacy), "--out-dir", str(key.parent))
+        vk = json.loads(key.read_text())
+        assert vk["curve"] == "bls12381" and vk["nPublic"] == len(public)
+        if tau is None:
+            tau = vk["X_2"]
+        assert (vk["X_2"] == tau) == (source == ptau)
+        samples, proofs = [], []
+        for trial in range(3):
+            out = base / str(trial)
+            sample = json.loads(run_cli(cli, "bls-plonk-prove", *args, *extra, "--out-dir", str(out)))
+            assert {p.name for p in out.iterdir()} == {"verification_key.json", "proof.json", "public.json"}
+            assert json.loads((out / "verification_key.json").read_text()) == vk
+            assert json.loads((out / "public.json").read_text()) == public
+            samples.append(sample)
+            proofs.append((out / "proof.json").read_text())
+        assert len(set(proofs)) == 3
+        inputs, proof = out / "public.json", out / "proof.json"
+        assert run_cli(cli, "bls-plonk-verify", str(key), str(inputs), str(proof)) == "VERIFIED"
+        changed = json.loads(proofs[-1])
+        changed["Wxi"] = changed["A"]
+        bad = base / "changed.json"
+        bad.write_text(json.dumps(changed))
+        assert run_cli(cli, "bls-plonk-verify", str(key), str(inputs), str(bad), expected=1) == "REJECTED"
+        if public:
+            bad.write_text(json.dumps([str(int(public[0]) + 1), *public[1:]]))
+            assert run_cli(cli, "bls-plonk-verify", str(key), str(bad), str(proof), expected=1) == "REJECTED"
+        if name == "factor":
+            wrong = bundles[0].parent / "key" / key.name
+            assert run_cli(cli, "bls-plonk-verify", str(wrong), str(inputs), str(proof), expected=1) == "REJECTED"
+        bundles.append(out)
+        times = {k: median(s[k] for s in samples) for k in ("preprocess_ms", "prove_ms", "verify_ms")}
+        rows.append(dict(name=name, gates=sample["gates"], domain=sample["domain"], samples=samples, **times))
+        print(f"  [PASS] {name} native, public={len(public)}, gates={sample['gates']}, "
+              f"domain={sample['domain']}, median ms {times}")
+
+    run_node(cache, r"""
+const fs = require('node:fs'), path = require('node:path');
+const assert = require('node:assert/strict'), snarkjs = require('snarkjs');
+(async () => {
+  for (const dir of process.argv.slice(1)) {
+    const read = name => JSON.parse(fs.readFileSync(path.join(dir, name + '.json')));
+    const vk = read('verification_key'), proof = read('proof'), inputs = read('public');
+    assert.equal(await snarkjs.plonk.verify(vk, inputs, proof), true);
+    assert.equal(await snarkjs.plonk.verify(vk, inputs, {...proof, Wxi: proof.A}), false);
+    if (inputs.length) {
+      inputs[0] = (BigInt(inputs[0]) + 1n).toString();
+      assert.equal(await snarkjs.plonk.verify(vk, inputs, proof), false);
+    }
+    console.log('  [PASS] snarkjs.plonk.verify', path.basename(path.dirname(dir)));
+  }
+  process.exit(0);
+})().catch(e => {console.error(e); process.exit(1)});
+""", *bundles)
+    # Reverse direction: snarkjs owns its binary PLONK key. MoonBit receives only JSON.
+    official = scratch / "official-bls-plonk"
+    official.mkdir()
+    subprocess.run(["node", str(ROOT / "demo" / "verify_plonk.cjs"), str(cache), "prove",
+                    str(ptau), str(r1cs), str(wtns), str(official)], cwd=ROOT, check=True, timeout=120)
+    key, inputs, proof = (official / f"{name}.json" for name in ("verification_key", "public", "proof"))
+    assert json.loads(key.read_text())["X_2"] == tau
+    assert json.loads(inputs.read_text()) == chain.public
+    assert run_cli(cli, "bls-plonk-verify", str(key), str(inputs), str(proof)) == "VERIFIED"
+    bad = official / "changed.json"
+    changed = json.loads(proof.read_text())
+    changed["eval_s2"] = str((int(changed["eval_s2"]) + 1) % BLS_FR)
+    bad.write_text(json.dumps(changed))
+    assert run_cli(cli, "bls-plonk-verify", str(key), str(inputs), str(bad), expected=1) == "REJECTED"
+    for i, signal in enumerate(chain.public):
+        altered = chain.public.copy()
+        altered[i] = str((int(signal) + 1) % BLS_FR)
+        bad.write_text(json.dumps(altered))
+        assert run_cli(cli, "bls-plonk-verify", str(key), str(bad), str(proof), expected=1) == "REJECTED"
+    print(f"  [PASS] snarkjs PLONK -> MoonBit: {chain.name}, all signal and eval_s2 changes rejected")
+    return {"ptau_sha256": digest, "setup_sha256": hashlib.sha256(setup.read_bytes()).hexdigest(),
+            "reverse": chain.name, "rows": rows}
+
+
 def main() -> None:
     DEMO_OUT.mkdir(parents=True, exist_ok=True)
     cli = ensure_native_cli()
@@ -992,6 +1101,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="verify-", dir=DEMO_OUT) as temp:
         scratch = Path(temp)
         bls_rows = verify_bls_groth16(cli, cache, scratch / "bls12381")
+        bls_plonk = verify_bls_plonk(cli, cache, scratch / "bls12381")
         dir_a = verify_snarkjs_direction_a(cli, cache, scratch)
         verify_independent_membership(cli, cache, scratch)
         evm_inputs = verify_external_r1cs(cli, cache, scratch)
@@ -1111,6 +1221,20 @@ def main() -> None:
         a, c = row["contributed"], row["local"]
         lines.append(f"| {row['name']} | {row['constraints']} | {a['prove_ms']:.2f} / {a['verify_ms']:.2f} | "
                      f"{c['prove_ms']:.2f} / {c['verify_ms']:.2f} | PASS / PASS / PASS |")
+    lines.extend([
+        "", "## 8. BLS12-381 universal PLONK", "",
+        f"- Shared power-7 snarkjs ptau SHA-256 {bls_plonk['ptau_sha256']}",
+        f"- Ethereum setup SHA-256 {bls_plonk['setup_sha256']} (legacy and monomial VK match)",
+        f"- Official snarkjs PLONK verified by MoonBit on {bls_plonk['reverse']}, all public signals and eval_s2 tamper-tested.",
+        "- Native Release medians of three runs in ms, excluding SRS loading, entropy and I/O.",
+        "- Native and snarkjs rejected changed openings and changed public signals where present.",
+        "", "| Circuit | Gates | Domain | Preprocess | Prove | Verify | Native / snarkjs |",
+        "|---|---:|---:|---:|---:|---:|---|",
+    ])
+    for row in bls_plonk["rows"]:
+        lines.append(f"| {row['name']} | {row['gates']} | {row['domain']} | {row['preprocess_ms']:.2f} | "
+                     f"{row['prove_ms']:.2f} | {row['verify_ms']:.2f} | PASS / PASS |")
+    (DEMO_OUT / "bls-plonk-oracle.json").write_text(json.dumps(bls_plonk, indent=2) + "\n", encoding="utf-8")
     summary_path = DEMO_OUT / "zk-oracle-summary.md"
     summary_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"\nALL ORACLES PASSED! Summary written to {summary_path}")

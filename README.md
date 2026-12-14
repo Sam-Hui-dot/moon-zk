@@ -2,7 +2,7 @@
 
 **[12 月验收评审导览 · 3 分钟核验架构、对拍与性能数据](docs/JUDGING.md)**
 
-Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, with a dependency-free root library. Both curves support R1CS, Groth16 and bidirectional snarkjs interoperability. BN254 also supports universal PLONK/KZG and Ethereum EIP-196/197. BLS12-381 provides the seven Ethereum Pectra **EIP-2537** precompiles, Deneb **EIP-4844** blob KZG, Fusaka **EIP-7594** PeerDAS cell KZG, RFC 9380 hash-to-G2, and Beacon Chain BLS aggregate signatures with proof of possession. The zero-upload Browser Studio runs proof operations, the EIP-2537 byte ABI, and a BLS signature demo locally.
+Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, with a dependency-free root library. Both curves support R1CS, Groth16, universal PLONK/KZG and bidirectional proof verification with snarkjs. BN254 also supports Ethereum EIP-196/197. BLS12-381 provides the seven Ethereum Pectra **EIP-2537** precompiles, Deneb **EIP-4844** blob KZG, Fusaka **EIP-7594** PeerDAS cell KZG, RFC 9380 hash-to-G2, and Beacon Chain BLS aggregate signatures with proof of possession. The zero-upload Browser Studio runs proofs on both curves, PeerDAS recovery, the EIP-2537 byte ABI and BLS signatures locally.
 
 - **Live Browser Studio**: https://sam-hui-dot.github.io/moon-zk/
 - **Package version**: `Sam-Hui-dot/moon-zk@0.4.0` · [Mooncakes](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk) · [Release receipt](docs/release-verification.json)
@@ -20,7 +20,8 @@ Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, wi
 | Beacon Chain BLS signatures | `bls_hash_to_curve.mbt`, `bls_signature.mbt` | RFC 9380 SHA-256 XMD and G2 hashing, draft-04 POP signatures, Altair wrappers and randomized batch verification |
 | BLS12-381 Groth16 | `bls_r1cs.mbt`, `bls_qap.mbt`, `bls_groth16.mbt`, `bls_*_codec.mbt` | Witness propagation, setup, randomized proving, single and batch verification, iden3 binaries and snarkjs JSON |
 | BN254 R1CS / QAP / Groth16 | `r1cs.mbt`, `circuit_builder.mbt`, `poseidon.mbt`, `fft.mbt`, `groth16.mbt` | Composable `CircuitBuilder` DSL (`is_zero`, `is_equal`, `mux`, `num2bits`, `less_than`), BN254 Poseidon sponge & arbitrary-depth Merkle circuits (~980+ constraints), $O(n \log n)$ Coset FFT quotient $H(X)$, full Groth16 `setup` / `prove` / `verify` / randomized `groth16_verify_batch` |
-| Universal KZG / PLONK | `kzg.mbt`, `plonk.mbt`, `plonk_circuit.mbt`, `keccak.mbt` | Monomial Powers of Tau import, KZG openings, Fiat–Shamir batched verification, three-wire PLONK gates and five-round proving |
+| BLS12-381 universal KZG / PLONK | `bls_kzg.mbt`, `bls_plonk*.mbt` | snarkjs and Ethereum setup import, KZG openings, three-wire gates and snarkjs-verifiable PLONK proofs |
+| BN254 universal KZG / PLONK | `kzg.mbt`, `plonk.mbt`, `plonk_circuit.mbt`, `keccak.mbt` | Monomial Powers of Tau import, KZG openings, Fiat–Shamir batched verification, three-wire PLONK gates and five-round proving |
 | Baby Jubjub / EdDSA | `jubjub.mbt`, `eddsa.mbt` | ERC-2494 group arithmetic and circuit gadgets, a private-signature Poseidon verification circuit for both proof systems |
 | Interop & Visualization | `snarkjs_codec.mbt`, `iden3_codec.mbt`, `zkey_codec.mbt`, `solidity.mbt`, `viz.mbt`, `report.mbt` | Standard `snarkjs` JSON, binary `.r1cs` v1 and `.wtns` v2, direct proving from Groth16 `.zkey` v1, Solidity verifier and calldata export, R1CS and pairing SVGs |
 
@@ -44,7 +45,29 @@ Both proving commands self-verify before writing `verification_key.json`, `proof
 
 `BlsR1csBuilder` allocates public wires before private wires. `BlsR1cs::solve_witness` fills missing wires when successive constraints are linear in one unknown, then checks the full witness. Try `bls_circuit_cubic`, `bls_circuit_factor` (field multiplication with both factors different from one) or `bls_circuit_private_product` (zero public signals). Supply fresh independent CSPRNG bytes to `bls_groth16_setup`, `bls_groth16_prove` and `bls_groth16_prove_zkey` (2048 bytes recommended per call). Seeded variants ending in `_for_test` are reproducible and reveal their randomness.
 
-Run `python3 demo/verify_zk.py` for [three-way cross-checks and Native Release timings](docs/conformance.md#sprint-z11-bls12-381-groth16). BLS12-381 PLONK remains unimplemented. Solidity export and the Studio proof presets use BN254.
+Run `python3 demo/verify_zk.py` for [three-way cross-checks and Native Release timings](docs/conformance.md#sprint-z11-bls12-381-groth16).
+
+## BLS12-381 universal PLONK and KZG
+
+Use the source checkout for Z12. One authenticated BLS12-381 SRS serves multiple circuits. Each circuit still needs its own verification key. The CLI accepts a snarkjs BLS12-381 `.ptau` or the [Ethereum ceremony file](https://github.com/ethereum/c-kzg-4844/blob/7043f4d4dd7cedf510294d1336a24522c423d09d/src/trusted_setup.txt) in c-kzg text or setup JSON format.
+
+```bash
+SRS=ceremony.ptau  # or trusted_setup.txt
+"$CLI" bls-plonk-preprocess cubic --srs "$SRS" --out-dir cubic-vk
+"$CLI" bls-plonk-prove cubic --srs "$SRS" --out-dir cubic-bls
+"$CLI" bls-plonk-verify cubic-vk/verification_key.json cubic-bls/public.json cubic-bls/proof.json
+snarkjs plonk verify cubic-vk/verification_key.json cubic-bls/public.json cubic-bls/proof.json
+"$CLI" bls-plonk-prove range8 --srs "$SRS" --out-dir byte-bls
+"$CLI" bls-plonk-prove circuit.r1cs --srs "$SRS" --witness private.wtns --out-dir external-bls
+```
+
+The built-in examples are `cubic`, `factor`, `range8` and `private_product` (zero public signals). Preprocessing writes the public VK. Proving recomputes the key, checks the witness, self-verifies and exports only VK, public signals and proof JSON. Pin the independently preprocessed VK. Use a fresh output directory for each command.
+
+For in-memory reuse, compile each R1CS with `bls_plonk_compile` and select the largest `domain_size() + 5`. Load that degree once with `bls_kzg_srs_from_ptau` or `bls_kzg_srs_from_setup` on a parsed `BlsKzgSetup`. Ethereum's 4,096 G1 powers support degree 4,095 and PLONK domains up to 2,048 without another ceremony. Pass the same SRS to `bls_plonk_preprocess` and `bls_plonk_prove`. Supply fresh independent CSPRNG bytes for every proof (2,048 recommended). Verify with `bls_plonk_verify(pk.vk, public, proof)`. The standalone commitment API exposes `bls_kzg_commit`, `bls_kzg_open` and `bls_kzg_verify`. The seeded `bls_kzg_setup_deterministic_for_test` reveals the trapdoor and is for tests only.
+
+[Z12 measurements and checks](docs/conformance.md#sprint-z12-bls12-381-universal-plonk) cover five circuits sharing one snarkjs file plus cubic with the Ethereum setup. Both MoonBit and snarkjs 0.7.4 checked the exported proofs. MoonBit also verified a snarkjs-generated PLONK proof for the 16-step chain. Binary PLONK `.zkey` interoperation remains unsupported. Solidity export uses BN254.
+
+In Studio, open **BLS12-381 Proofs & PeerDAS** to run local Groth16 or share a fresh demonstration SRS across cubic and factor. A separate worker samples 64–127 cells and reconstructs all 128, checks every byte and shows the 63-cell rejection. It uses a local sample blob. For untrusted data, first verify the cell proofs against one pinned commitment using `eip7594_verify_cell_kzg_proof_batch` as in the [authenticated recovery example](demo/peerdas_recovery_demo/main.mbt).
 
 ## BLS12-381 Ethereum APIs
 
@@ -164,7 +187,7 @@ fn main raise {
 
 Applications can persist the versioned proving-key JSON and the snarkjs verification-key JSON separately. The library uses rejection sampling to draw nonzero BN254 scalars and raises an error if the supplied bytes run out. The functions ending in `_deterministic_for_test` take explicit public test seeds for reproducible test vectors.
 
-## Universal PLONK and KZG
+## BN254 universal PLONK and KZG
 
 PLONK reuses one authenticated BN254 Powers of Tau across circuits. Preprocessing compiles an R1CS into three-wire arithmetic gates, constructs the copy permutation and commits to the selectors. It is deterministic and has no circuit-specific secret. A domain of size `n` requires G1 powers through degree `n + 5`. The verifier pins the circuit-specific VK and checks the public signals against the application's policy.
 
@@ -200,7 +223,7 @@ snarkjs plonk verify cubic-key/verification_key.json cubic-proof/public.json cub
 
 `--srs` accepts a standard `.ptau` directly or an MZKS file. Use a new output directory. `plonk-setup` exports the VK and Solidity contract. `plonk-prove` exports those two files plus `proof.json`, `public.json` and `calldata.txt`. Its output contains only public material. To use an external circuit, pass the `.r1cs` path as the circuit argument and give `plonk-prove` a separate `--witness private.wtns` input. Proof JSON and VK JSON can also be imported from snarkjs 0.7.4. The proving API uses the MoonBit gate table and monomial SRS. Binary PLONK `.zkey` import and export are outside the supported formats.
 
-The Studio can prove the same presets with Groth16 or PLONK and verify either proof format in the external verifier tab. A selected `.ptau` or MZKS file stays in the tab. The browser can also create and cache a single-party PLONK demonstration SRS. A Web Worker keeps the interface responsive during proving. Supply fresh proof entropy and authenticate the SRS and VK in deployed applications. The implementation has no independent security audit or constant-time guarantee.
+The BN254 Studio panel can prove the same presets with Groth16 or PLONK and verify either proof format in the external verifier tab. A selected `.ptau` or MZKS file stays in the tab. The browser can also create and cache a single-party PLONK demonstration SRS. A Web Worker keeps the interface responsive during proving. Supply fresh proof entropy and authenticate the SRS and VK in deployed applications. The implementation has no independent security audit or constant-time guarantee.
 
 ## Baby Jubjub EdDSA-Poseidon
 

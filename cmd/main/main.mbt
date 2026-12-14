@@ -18,6 +18,10 @@ let usage : String =
   #|moon-zk eip197 <hex_input>
   #|moon-zk bls-groth16-prove CIRCUIT.r1cs --witness INPUT.wtns --out-dir NEW_DIR [--check-roundtrip]
   #|moon-zk bls-groth16-prove-zkey CIRCUIT.zkey --witness INPUT.wtns --out-dir NEW_DIR [--check-roundtrip]
+  #|moon-zk bls-plonk-preprocess CIRCUIT --srs PTAU_OR_SETUP --out-dir NEW_DIR
+  #|moon-zk bls-plonk-prove CIRCUIT --srs PTAU_OR_SETUP [--witness INPUT.wtns] --out-dir NEW_DIR
+  #|  CIRCUIT: cubic, factor, range8, private_product or FILE.r1cs (requires --witness to prove)
+  #|moon-zk bls-plonk-verify VK.json PUBLIC.json PROOF.json
   #|moon-zk bls-groth16-verify VK.json PUBLIC.json PROOF.json
   #|moon-zk bls-pubkey SK_HEX
   #|moon-zk bls-sign SK_HEX MESSAGE_HEX
@@ -907,6 +911,9 @@ async fn run(args : Array[String]) -> Int32 {
     ) => cmd_eip4844(args, cmd)
     Some("inspect") => cmd_inspect(args)
     Some("kzg-import") => cmd_kzg_import(args)
+    Some("bls-plonk-preprocess") => cmd_bls_plonk(args, false)
+    Some("bls-plonk-prove") => cmd_bls_plonk(args, true)
+    Some("bls-plonk-verify") => cmd_bls_plonk_verify(args)
     Some("plonk-setup") => cmd_plonk(args, false)
     Some("plonk-prove") => cmd_plonk(args, true)
     Some("plonk-verify") => cmd_plonk_verify(args)

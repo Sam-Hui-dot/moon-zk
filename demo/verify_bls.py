@@ -15,8 +15,8 @@ from pathlib import Path, PurePosixPath
 from urllib.request import Request, urlopen
 
 from bls_arithmetic_oracle import P, arithmetic_cases
-from verify_zk import DEMO_OUT, ROOT, ensure_native_cli
 
+ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / "demo" / ".bls-cache"
 GETH_COMMIT = "b9f3a3d964ed3d31e710ec7dd66da9181477ecb2"
 CKZG_COMMIT = "7043f4d4dd7cedf510294d1336a24522c423d09d"
@@ -349,6 +349,8 @@ def run_suite(cli, scratch, label, cases, setup=None, *, shared_setup=False):
 
 
 def main():
+    from verify_zk import DEMO_OUT, ensure_native_cli
+
     started = time.perf_counter()
     cli = ensure_native_cli()
     DEMO_OUT.mkdir(parents=True, exist_ok=True)

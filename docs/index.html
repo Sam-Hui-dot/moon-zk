@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>moon-zk — Zero-Upload BN254 Groth16 zk-SNARK Studio</title>
+  <title>moon-zk — Zero-Upload BN254 and BLS12-381 Studio</title>
   <link rel="icon" href="data:," />
   <style>
     :root {
@@ -53,7 +53,7 @@
       color: var(--accent);
     }
     .container { max-width: 1240px; margin: 0 auto; padding: 24px; }
-    .tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
     .tab-btn {
       background: var(--panel);
       color: var(--muted);
@@ -140,6 +140,19 @@
       font-size: 0.78rem;
       color: #cbd5e1;
     }
+    .lab { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr)); gap: 20px; }
+    .lab .card { min-width: 0; }
+    .lab h2 { margin: 0 0 8px; font-size: 1.05rem; }
+    .lab .status-bar { margin: 16px 0 0; white-space: pre-line; }
+    .lab button:disabled { opacity: .55; cursor: wait; }
+    .lab .status-bar[aria-busy=true] { color: var(--accent); background: var(--panel-2); }
+    .lab details { margin-top: 12px; }
+    .lab summary { cursor: pointer; color: var(--accent); }
+    #sample-count { accent-color: var(--accent); padding: 0; }
+    #cell-map { display: grid; grid-template-columns: repeat(16, 1fr); gap: 4px; margin: 16px 0; }
+    #cell-map span { background: #334155; border-radius: 3px; aspect-ratio: 1.5; }
+    #cell-map .sampled { background: var(--accent); }
+    #cell-map .restored { background: var(--pass); }
     .hidden { display: none; }
     .json-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     @media (max-width: 720px) { .json-grid { grid-template-columns: 1fr; } }
@@ -160,8 +173,9 @@
 
   <div class="container">
     <div class="tabs">
-      <button class="tab-btn active" id="tab-prover">Interactive Prover</button>
+      <button class="tab-btn active" id="tab-prover">BN254 Prover</button>
       <button class="tab-btn" id="tab-verifier">External snarkjs Proof Verifier</button>
+      <button class="tab-btn" id="tab-lab">BLS12-381 Proofs &amp; PeerDAS</button>
       <button class="tab-btn" id="tab-bls">BLS12-381 / EIP-2537</button>
     </div>
 
@@ -236,6 +250,35 @@
       </div>
       <div id="ext-status" class="status-bar status-pass" style="margin-top:14px;">Ready</div>
       <div class="svg-box" id="ext-svg"></div>
+    </div>
+    <div id="panel-lab" class="lab hidden">
+      <section class="card">
+        <h2>BLS12-381 proofs</h2>
+        <div class="subtitle">Prove 3³ + 3 + 5 = 35 with Groth16, or share one PLONK SRS across that circuit and 7 × 13 = 91. Each run uses a fresh local demo setup and checks a modified proof.</div>
+        <div class="actions">
+          <button class="btn btn-primary" id="run-groth16">Run Groth16</button>
+          <button class="btn btn-primary" id="run-plonk">Run shared SRS PLONK</button>
+        </div>
+        <div id="proof-status" role="status" class="status-bar hidden"></div>
+        <details id="proof-details" class="hidden">
+          <summary>Public signals and proofs</summary>
+          <pre id="lab-proof"></pre>
+        </details>
+      </section>
+      <section class="card">
+        <h2>PeerDAS recovery</h2>
+        <div class="subtitle">Keep a random sample from a local 128-cell extension. Reed–Solomon recovery needs at least 64 cells. This demo compares bytes with the original, without KZG authentication.</div>
+        <div class="field">
+          <label for="sample-count">Cells to keep · <output id="kept" for="sample-count">64</output> / 128</label>
+          <input id="sample-count" type="range" min="64" max="127" value="64">
+        </div>
+        <div id="cell-map" role="img" aria-label="128 cells before sampling"></div>
+        <div class="subtitle"><span style="color:var(--accent)">■ Sampled</span> &nbsp; <span style="color:var(--pass)">■ Recovered</span> &nbsp; · &nbsp; 2,048 bytes per cell</div>
+        <div class="actions">
+          <button class="btn btn-primary" id="run-peerdas">Sample &amp; recover</button>
+        </div>
+        <div id="cell-status" class="status-bar hidden" role="status"></div>
+      </section>
     </div>
     <div id="panel-bls" class="card hidden">
       <div class="field">
@@ -405,7 +448,7 @@
     document.getElementById('btn-tamper').onclick = () => runProve(true);
 
     // Tabs
-    const tabs = ['prover', 'verifier', 'bls'];
+    const tabs = ['prover', 'verifier', 'lab', 'bls'];
     for (const tab of tabs) {
       document.getElementById('tab-' + tab).onclick = () => {
         for (const id of tabs) {
@@ -415,6 +458,88 @@
         if (tab === 'verifier') runExtVerify();
       };
     }
+
+    // Separate queues keep resampling independent of either prover.
+    function labRunner(buttons, status, render) {
+      let worker;
+      return (demo, count) => {
+        const started = performance.now();
+        buttons.forEach(b => b.disabled = true);
+        status.className = 'status-bar';
+        status.setAttribute('aria-busy', 'true');
+        const label = demo === 'peerdas' ? 'Recovering from ' + count + ' samples'
+          : demo === 'plonk' ? 'Proving two circuits and checking their openings' : 'Proving cubic and checking point A';
+        status.textContent = label + '…';
+        const timer = setInterval(() => {
+          status.textContent = label + '… ' + Math.floor((performance.now() - started) / 1000) + ' s';
+        }, 1000);
+        const finish = result => {
+          clearInterval(timer);
+          status.setAttribute('aria-busy', 'false');
+          buttons.forEach(b => b.disabled = false);
+          try {
+            if (!result.ok) throw new Error(result.error);
+            const message = render(result, demo);
+            status.className = 'status-bar status-pass';
+            status.textContent = message + '\n' + Math.round(performance.now() - started) + ' ms in this tab';
+          } catch (error) {
+            status.className = 'status-bar status-fail';
+            status.textContent = error.message;
+          }
+        };
+        try {
+          if (!worker) worker = new Worker('./prover-worker.js');
+          worker.onmessage = event => finish(event.data);
+          worker.onerror = event => {
+            worker.terminate();
+            worker = undefined;
+            finish({ error: event.message || 'Worker failed' });
+          };
+          worker.postMessage({ demo, count });
+        } catch (error) {
+          finish({ error: error.message });
+        }
+      };
+    }
+    const grothBtn = document.getElementById('run-groth16');
+    const plonkBtn = document.getElementById('run-plonk');
+    const details = document.getElementById('proof-details');
+    const runProof = labRunner([grothBtn, plonkBtn], document.getElementById('proof-status'), (result, demo) => {
+      const rows = demo === 'plonk' ? result.circuits : [result];
+      if (!rows.every(r => r.verified && r.tamperRejected)) throw new Error('Proof or tamper check failed');
+      if (demo === 'plonk' && (rows.length !== 2 || rows[0].tauG2 !== rows[1].tauG2)) throw new Error('SRS mismatch');
+      document.getElementById('lab-proof').textContent = JSON.stringify(rows, null, 2);
+      details.classList.remove('hidden');
+      return demo === 'plonk'
+        ? 'Cubic and factor verified with one SRS. Both changed Wxi openings rejected.'
+        : 'Cubic verified. Changed Groth16 point A rejected.';
+    });
+    grothBtn.onclick = () => { details.classList.add('hidden'); runProof('groth16'); };
+    plonkBtn.onclick = () => { details.classList.add('hidden'); runProof('plonk'); };
+
+    const slider = document.getElementById('sample-count');
+    const recoverBtn = document.getElementById('run-peerdas');
+    const cellMap = document.getElementById('cell-map');
+    const cellStatus = document.getElementById('cell-status');
+    const tiles = Array.from({ length: 128 }, () => cellMap.appendChild(document.createElement('span')));
+    slider.oninput = () => {
+      document.getElementById('kept').value = slider.value;
+      tiles.forEach(tile => { tile.className = ''; tile.title = ''; });
+      cellMap.setAttribute('aria-label', '128 cells before sampling');
+      cellStatus.className = 'status-bar hidden';
+    };
+    const recover = labRunner([slider, recoverBtn], cellStatus, result => {
+      if (!result.matched || result.total !== 128 || !result.shortRejected) throw new Error('Recovery or threshold check failed');
+      const sampled = new Set(result.sample);
+      tiles.forEach((tile, i) => {
+        tile.className = sampled.has(i) ? 'sampled' : 'restored';
+        tile.title = 'Cell ' + i + ' · ' + tile.className;
+      });
+      const message = sampled.size + ' sampled, ' + (128 - sampled.size) + ' recovered. All 128 match. 63-cell attempt rejected.';
+      cellMap.setAttribute('aria-label', message);
+      return message;
+    });
+    recoverBtn.onclick = () => { slider.oninput(); recover('peerdas', Number(slider.value)); };
 
     const blsOperation = document.getElementById('bls-operation');
     const blsInput = document.getElementById('bls-input');
