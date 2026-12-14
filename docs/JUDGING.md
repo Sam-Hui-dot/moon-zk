@@ -61,4 +61,4 @@ python3 -u demo/verify_arith_fuzz.py
 
 **[范围与限制](conformance.md#known-scope-boundaries)**　尚未实现 BLS12-381 Groth16 / PLONK 或二进制 PLONK `.zkey` 互操作。零公开输入的 Groth16 样例触发 snarkjs 空 MSM 错误，改用 ffjavascript 与本地 EVM 核验。实现未经独立安全审计，无恒定时间、防侧信道或秘密内存擦除保证。使用方需独立认证仪式参数和验证密钥。
 
-[GitHub Actions CI](https://github.com/Sam-Hui-dot/moon-zk/actions/workflows/ci.yml) · [GitHub Pages Studio](https://sam-hui-dot.github.io/moon-zk/) · [Mooncakes 包与已发布版本](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk) · [LICENSE](../LICENSE) · [NOTICE](../NOTICE) · [第三方声明](../THIRD_PARTY_NOTICES.md) · [Pages 许可证](LICENSE)及[声明](NOTICE)
+[GitHub Actions CI](https://github.com/Sam-Hui-dot/moon-zk/actions/workflows/ci.yml) · [GitHub Pages Studio](https://sam-hui-dot.github.io/moon-zk/) · [Mooncakes 包与已发布版本](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk) · [0.4.0 发版回执](release-verification.json) · [LICENSE](../LICENSE) · [NOTICE](../NOTICE) · [第三方声明](../THIRD_PARTY_NOTICES.md) · [Pages 许可证](LICENSE)及[声明](NOTICE)
