@@ -1092,6 +1092,77 @@ const assert = require('node:assert/strict'), snarkjs = require('snarkjs');
             "reverse": chain.name, "rows": rows}
 
 
+def verify_plonk_zkeys(cli: Path, cache: Path, scratch: Path, ptau: Path, prime: int) -> list[dict]:
+    """Use the same snarkjs key for both provers, including chained additions."""
+    curve, prefix = ("bn128", "") if prime == FR_MODULUS else ("bls12381", "bls-")
+    print(f"=== {curve} binary PLONK zkeys / snarkjs@{SNARKJS_VERSION} ===")
+    scratch.mkdir()
+    rows, bundles = [], []
+    oracle = ["node", str(ROOT / "demo" / "verify_plonk.cjs"), str(cache)]
+    for fixture in (mul_fixture(1), multiplication_chain_fixture(16, prime), mul_fixture(0)):
+        base = scratch / fixture.name
+        r1cs, witness = fixture.write(base, prime)
+        # In 0.7.4 computeT reads L1 from a zero-length buffer for nPublic=0.
+        action = "prove" if fixture.public else "setup"
+        subprocess.run([*oracle, action, str(ptau), str(r1cs), str(witness), str(base)],
+                       cwd=ROOT, check=True, timeout=120)
+        key = base / "snarkjs-plonk.zkey"
+        exported = base / "moon-vk.json"
+        reference = json.loads((base / "verification_key.json").read_text())
+        info = json.loads(run_cli(cli, prefix + "plonk-inspect-zkey", str(key), "--format", "json"))
+        run_cli(cli, prefix + "plonk-export-vk", str(key), "--out", str(exported))
+        assert info["verification_key"] == reference == json.loads(exported.read_text())
+        assert info["curve"] == curve and info["protocol"] == "plonk"
+        assert info["num_variables"] - info["num_additions"] == len(fixture.witness)
+        assert info["num_public"] == len(fixture.public)
+        assert info["num_constraints"] == len(fixture.constraints) + len(fixture.public) + info["num_additions"]
+        assert info["domain_size"] == 1 << reference["power"]
+        if len(fixture.constraints) > 1:
+            assert info["num_additions"] == 32
+        samples, proofs = [], set()
+        for trial in range(3):
+            out = base / f"native-{trial}"
+            sample = json.loads(run_cli(cli, prefix + "plonk-prove-zkey", str(key), "--witness",
+                                        str(witness), "--out-dir", str(out), "--check-roundtrip"))
+            assert sample["roundtrip_checked"] is True
+            assert {p.name for p in out.iterdir()} == {"proof.json", "public.json", "verification_key.json"}
+            assert json.loads((out / "verification_key.json").read_text()) == reference
+            assert json.loads((out / "public.json").read_text()) == fixture.public
+            proofs.add((out / "proof.json").read_bytes())
+            samples.append(sample)
+            bundles.append(out)
+        assert len(proofs) == 3
+        if fixture.public:
+            signals, proof = base / "public.json", base / "proof.json"
+            assert json.loads(signals.read_text()) == fixture.public
+            verify = [prefix + "plonk-verify", str(exported)]
+            # The two CLI verifiers share exit codes but print different messages.
+            run_cli(cli, *verify, str(signals), str(proof))
+            changed = base / "changed.json"
+            obj = json.loads(proof.read_text())
+            obj["Wxi"] = obj["A"]
+            changed.write_text(json.dumps(obj))
+            run_cli(cli, *verify, str(signals), str(changed), expected=1)
+            for i, signal in enumerate(fixture.public):
+                bad = fixture.public.copy()
+                bad[i] = str((int(signal) + 1) % prime)
+                changed.write_text(json.dumps(bad))
+                run_cli(cli, *verify, str(changed), str(proof), expected=1)
+        wrong = replace(fixture, witness=[*fixture.witness[:-1], (fixture.witness[-1] + 1) % prime])
+        _, bad_witness = wrong.write(base / "wrong", prime)
+        run_cli(cli, prefix + "plonk-prove-zkey", str(key), "--witness", str(bad_witness),
+                "--out-dir", str(base / "invalid"), expected=2)
+        assert not (base / "invalid").exists()
+        times = {k: median(s[k] for s in samples) for k in ("decode_ms", "prove_ms", "verify_ms")}
+        rows.append(dict(curve=curve, name=fixture.name, size=key.stat().st_size,
+                         gates=info["num_constraints"], domain=info["domain_size"],
+                         reverse=bool(fixture.public), samples=samples, **times))
+        print(f"  [PASS] {fixture.name}, byte round trip, full VK, wrong witness rejected, "
+              f"reverse={bool(fixture.public)}, median ms {times}")
+    subprocess.run([*oracle, "verify", *map(str, bundles)], cwd=ROOT, check=True, timeout=120)
+    return rows
+
+
 def main() -> None:
     DEMO_OUT.mkdir(parents=True, exist_ok=True)
     cli = ensure_native_cli()
@@ -1102,11 +1173,15 @@ def main() -> None:
         scratch = Path(temp)
         bls_rows = verify_bls_groth16(cli, cache, scratch / "bls12381")
         bls_plonk = verify_bls_plonk(cli, cache, scratch / "bls12381")
+        binary_rows = verify_plonk_zkeys(cli, cache, scratch / "binary-bls",
+                                       scratch / "bls12381" / "prepared.ptau", BLS_FR)
         dir_a = verify_snarkjs_direction_a(cli, cache, scratch)
         verify_independent_membership(cli, cache, scratch)
         evm_inputs = verify_external_r1cs(cli, cache, scratch)
         dir_b = verify_snarkjs_direction_b(cli, cache, scratch)
         ceremony = prepare_zkey_ceremony(cli, cache, scratch / "ceremony")
+        binary_rows += verify_plonk_zkeys(cli, cache, scratch / "binary-bn",
+                                         scratch / "ceremony" / "prepared.ptau", FR_MODULUS)
         zkey_results = verify_ceremony_zkeys(cli, cache, ceremony)
         evm = subprocess.run(
             ["node", str(ROOT / "demo" / "verify_evm.cjs"), str(cache),
@@ -1235,6 +1310,20 @@ def main() -> None:
         lines.append(f"| {row['name']} | {row['gates']} | {row['domain']} | {row['preprocess_ms']:.2f} | "
                      f"{row['prove_ms']:.2f} | {row['verify_ms']:.2f} | PASS / PASS |")
     (DEMO_OUT / "bls-plonk-oracle.json").write_text(json.dumps(bls_plonk, indent=2) + "\n", encoding="utf-8")
+    lines.extend([
+        "", "## 9. Binary PLONK zkey interoperability", "",
+        "Full VK equality, exact re-encoding, wrong-witness rejection and three independent proofs per key.",
+        "Native Release medians in ms exclude re-encoding, entropy, witness decoding and file I/O.",
+        "Both verifiers reject modified openings and signals where applicable. snarkjs 0.7.4 computeT "
+        "cannot prove with zero public signals. Its setup and verifier are exercised for those rows.", "",
+        "| Curve | Circuit | Bytes | Gates | Domain | Decode | Prove | Verify | Native → JS | JS → native |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---|---|",
+    ])
+    for row in binary_rows:
+        lines.append(f"| {row['curve']} | {row['name']} | {row['size']} | {row['gates']} | {row['domain']} | "
+                     f"{row['decode_ms']:.2f} | {row['prove_ms']:.2f} | {row['verify_ms']:.2f} | PASS | "
+                     f"{'PASS' if row['reverse'] else 'n/a'} |")
+    (DEMO_OUT / "plonk-zkey-oracle.json").write_text(json.dumps(binary_rows, indent=2) + "\n", encoding="utf-8")
     summary_path = DEMO_OUT / "zk-oracle-summary.md"
     summary_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"\nALL ORACLES PASSED! Summary written to {summary_path}")

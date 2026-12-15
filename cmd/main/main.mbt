@@ -10,6 +10,9 @@ let usage : String =
   #|              [--x N] [--a N] [--b N] [--preimage N] [--key N] [--leaf N] [--s0 N ... --s3 N] [--dir0 0|1 ... --dir3 0|1] [--val N] [--salt N]
   #|moon-zk verify <vk.json> <public.json> <proof.json> [--expected-root ROOT]
   #|moon-zk kzg-import CEREMONY.ptau --degree N --out FILE
+  #|moon-zk [bls-]plonk-inspect-zkey CIRCUIT.zkey [--format json]
+  #|moon-zk [bls-]plonk-export-vk CIRCUIT.zkey --out VK.json
+  #|moon-zk [bls-]plonk-prove-zkey CIRCUIT.zkey --witness INPUT.wtns --out-dir NEW_DIR [--check-roundtrip]
   #|moon-zk plonk-setup <circuit|FILE.r1cs> --srs FILE --out-dir NEW_DIR
   #|moon-zk plonk-prove <circuit|FILE.r1cs> --srs FILE [--witness FILE.wtns | --inputs FILE | circuit flags] --out-dir NEW_DIR
   #|moon-zk plonk-verify <vk.json> <public.json> <proof.json>
@@ -914,6 +917,13 @@ async fn run(args : Array[String]) -> Int32 {
     Some("bls-plonk-preprocess") => cmd_bls_plonk(args, false)
     Some("bls-plonk-prove") => cmd_bls_plonk(args, true)
     Some("bls-plonk-verify") => cmd_bls_plonk_verify(args)
+    Some("plonk-inspect-zkey" | "plonk-export-vk" | "plonk-prove-zkey") =>
+      cmd_plonk_zkey(args, false)
+    Some(
+      "bls-plonk-inspect-zkey"
+      | "bls-plonk-export-vk"
+      | "bls-plonk-prove-zkey",
+    ) => cmd_plonk_zkey(args, true)
     Some("plonk-setup") => cmd_plonk(args, false)
     Some("plonk-prove") => cmd_plonk(args, true)
     Some("plonk-verify") => cmd_plonk_verify(args)

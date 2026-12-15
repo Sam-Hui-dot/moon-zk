@@ -121,11 +121,21 @@ pub fn bls_plonk_proof_to_snarkjs_json(BlsPlonkProof) -> @json.Json
 
 pub fn bls_plonk_prove(BlsKzgSrs, BlsPlonkProvingKey, Array[BlsFr], BytesView) -> BlsPlonkProof raise ZkError
 
+pub fn bls_plonk_prove_zkey(BlsPlonkZkey, Array[BlsFr], BytesView) -> BlsPlonkProof raise ZkError
+
 pub fn bls_plonk_verify(BlsPlonkVerificationKey, Array[BlsFr], BlsPlonkProof) -> Bool
 
 pub fn bls_plonk_vk_from_snarkjs_str(String) -> BlsPlonkVerificationKey raise ZkError
 
 pub fn bls_plonk_vk_to_snarkjs_json(BlsPlonkVerificationKey) -> @json.Json
+
+pub fn bls_plonk_zkey_from_bytes(BytesView) -> BlsPlonkZkey raise ZkError
+
+pub fn bls_plonk_zkey_info(BlsPlonkZkey) -> PlonkZkeyInfo
+
+pub fn bls_plonk_zkey_to_bytes(BlsPlonkZkey) -> BytesView
+
+pub fn bls_plonk_zkey_verification_key(BlsPlonkZkey) -> BlsPlonkVerificationKey
 
 pub fn bls_polynomial_evaluate(Array[BlsFr], BlsFr) -> BlsFr
 
@@ -351,6 +361,8 @@ pub fn plonk_proof_to_snarkjs_json(PlonkProof) -> @json.Json
 
 pub fn plonk_prove(KzgSrs, PlonkProvingKey, Array[Fr], BytesView) -> PlonkProof raise ZkError
 
+pub fn plonk_prove_zkey(PlonkZkey, Array[Fr], BytesView) -> PlonkProof raise ZkError
+
 pub fn plonk_setup(KzgSrs, PlonkCircuit) -> PlonkProvingKey raise ZkError
 
 pub fn plonk_verify(PlonkVerificationKey, Array[Fr], PlonkProof) -> Bool
@@ -358,6 +370,14 @@ pub fn plonk_verify(PlonkVerificationKey, Array[Fr], PlonkProof) -> Bool
 pub fn plonk_vk_from_snarkjs_str(String) -> PlonkVerificationKey raise ZkError
 
 pub fn plonk_vk_to_snarkjs_json(PlonkVerificationKey) -> @json.Json
+
+pub fn plonk_zkey_from_bytes(BytesView) -> PlonkZkey raise ZkError
+
+pub fn plonk_zkey_info(PlonkZkey) -> PlonkZkeyInfo
+
+pub fn plonk_zkey_to_bytes(PlonkZkey) -> BytesView
+
+pub fn plonk_zkey_verification_key(PlonkZkey) -> PlonkVerificationKey
 
 pub fn polynomial_evaluate(Array[Fr], Fr) -> Fr
 
@@ -814,6 +834,10 @@ pub struct BlsPlonkVerificationKey {
   k1 : BlsFr
   k2 : BlsFr
   tau_g2 : BlsG2
+  // private fields
+}
+
+pub struct BlsPlonkZkey {
   // private fields
 }
 
@@ -1276,6 +1300,20 @@ pub struct PlonkVerificationKey {
   k2 : Fr
   tau_g2 : G2Affine
   // private fields
+}
+
+pub struct PlonkZkey {
+  // private fields
+}
+
+pub struct PlonkZkeyInfo {
+  protocol : String
+  curve : String
+  num_variables : Int32
+  num_public : Int32
+  domain_size : Int32
+  num_additions : Int32
+  num_constraints : Int32
 }
 
 #derive(Eq, @debug.Debug)

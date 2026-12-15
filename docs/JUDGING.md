@@ -8,13 +8,14 @@ moon-zk 用纯 MoonBit 实现两条曲线的 Optimal Ate 配对。[根库](../mo
 
 | 曲线 | 从输入到验证 |
 | --- | --- |
-| **BN254** | R1CS 电路可走 Groth16，或用通用 SRS 做 KZG / PLONK。包括 Baby Jubjub 上的 EdDSA-Poseidon 电路。可直接用 snarkjs Groth16 `.zkey` 与 `.wtns` 证明，或导入 `.ptau` 供 PLONK 跨电路复用。 |
-| **BLS12-381** | 通用 PLONK/KZG 可复用 snarkjs 的 BLS12-381 `.ptau` 或以太坊 Deneb/Fulu 初始化参数。支持 R1CS 见证求解与校验、Groth16 原生初始化、出证、单验和批验，可直接读取多方贡献的 `.zkey` 与 `.wtns`。曲线与配对支持 EIP-2537 七项预编译、EIP-4844 blob KZG、EIP-7594 PeerDAS 单元格扩展、FK20 证明与恢复，以及 BLS 签名、持有证明和聚合验证。 |
+| **BN254** | R1CS 电路可走 Groth16，或用通用 SRS 做 KZG / PLONK。包括 Baby Jubjub 上的 EdDSA-Poseidon 电路。可直接用 snarkjs Groth16 或 PLONK `.zkey` 与 `.wtns` 证明，或导入 `.ptau` 供 PLONK 跨电路复用。 |
+| **BLS12-381** | 通用 PLONK/KZG 可复用 snarkjs 的 BLS12-381 `.ptau` 或以太坊 Deneb/Fulu 初始化参数。支持 R1CS 见证求解与校验、Groth16 原生初始化、出证、单验和批验，可直接用 Groth16 或 PLONK `.zkey` 和对应 `.wtns` 出证。曲线与配对支持 EIP-2537 七项预编译、EIP-4844 blob KZG、EIP-7594 PeerDAS 单元格扩展、FK20 证明与恢复，以及 BLS 签名、持有证明和聚合验证。 |
 
 | 实测项目 | 核验结果与来源 |
 | --- | --- |
 | [BLS12-381 标准与兼容性](conformance.md#bls12-381-oracle-totals) | **1,367/1,367**。上游官方或标准向量 **1,359** 项，含 Geth Pectra 928、c-kzg Deneb 253、c-kzg Fulu 72、Ethereum consensus-spec-tests 80、bls12-381-tests 1、RFC 9380 25。另有本地初始化兼容检查 4 项和批量验证负例 4 项。 |
 | [BLS12-381 Python 参考向量](../demo/bls_arithmetic_oracle.py) | 算术与编解码 **681/681**。两组合计 **2,048/2,048**。 |
+| [双曲线二进制 PLONK 密钥](conformance.md#sprint-z13-binary-plonk-keys) | Z13 在仓库源码中提供。两条曲线各用乘法、16 步乘法链和零公开输入乘积验证 3 把 snarkjs 密钥。6 把均逐字节往返，导出 VK 全字段一致。乘法和乘法链各自用同一把密钥双向出证验签，双方均拒绝改动的证明点和公开输入。 |
 | [BLS12-381 通用 PLONK](conformance.md#sprint-z12-bls12-381-universal-plonk) | 同一份 power-7 `.ptau` 覆盖三次式、乘积分解、8 位范围、零公开输入乘积及外部 16 步乘法链。以太坊参数另跑三次式。六组均通过 MoonBit 和 snarkjs 验签。反向验证 snarkjs 的 16 步乘法链证明也已通过。三次式在共享 `.ptau` 上的预处理、出证、验签中位数分别为 11.42、15.69、11.49 ms。 |
 | [BLS12-381 Groth16 互操作](conformance.md#sprint-z11-bls12-381-groth16) | 1 条与 120 条约束的电路分别验证三条路径。snarkjs 接受 MoonBit 用多方密钥和本地初始化密钥生成的两类证明，MoonBit 接受 snarkjs 的证明。替换证明点或修改公开输入均被拒绝。Groth16 与通用 PLONK 互操作均由 `zk-oracle` 核验，不计入上述 2,048 项。 |
 | [BN254 互操作](../demo/verify_zk.py) | moon-zk 与 `snarkjs@0.7.4` 双向验证 [Groth16](conformance.md#sprint-z3-multi-party-zkey-interoperability) 和 [PLONK](conformance.md#sprint-z4-universal-plonk-kzg-and-baby-jubjub) 证明。`solc@0.8.30` 编译导出的合约，`@ethereumjs/vm@8.1.1` 本地部署后接受有效证明，拒绝篡改。 |
@@ -64,6 +65,6 @@ python3 -u demo/verify_arith_fuzz.py
 
 对拍摘要见 `demo/out/bls-oracle-summary.md` 和 `demo/out/zk-oracle-summary.md`。算术对拍看终端末行的 `0 differences`。
 
-**[范围与限制](conformance.md#known-scope-boundaries)**　两条曲线均已实现 Groth16 和通用 PLONK/KZG。BLS12-381 PLONK 已验证双向 JSON 互操作。snarkjs 也接受 MoonBit 生成的零公开输入证明。二进制 PLONK `.zkey` 互操作尚未实现。BN254 零公开输入的 Groth16 样例触发 snarkjs 空 MSM 错误，改用 ffjavascript 与本地 EVM 核验。实现未经独立安全审计，无恒定时间、防侧信道或秘密内存擦除保证。使用方需独立认证仪式参数和验证密钥。
+**[范围与限制](conformance.md#known-scope-boundaries)**　两条曲线均支持 Groth16 和通用 PLONK/KZG，可无损重编码导入的 PLONK `.zkey`。零公开输入时，snarkjs 0.7.4 出证会在读取 L1 时越界，MoonBit 可用该密钥出证并由 snarkjs 验签。BN254 零公开输入的 Groth16 样例触发 snarkjs 空 MSM 错误，改用 ffjavascript 与本地 EVM 核验。实现未经独立安全审计，无恒定时间、防侧信道或秘密内存擦除保证。使用方需独立认证仪式参数和验证密钥。
 
 [GitHub Actions CI](https://github.com/Sam-Hui-dot/moon-zk/actions/workflows/ci.yml) · [GitHub Pages Studio](https://sam-hui-dot.github.io/moon-zk/) · [Mooncakes 包与已发布版本](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk) · [0.5.0 发版回执](release-verification.json) · [LICENSE](../LICENSE) · [NOTICE](../NOTICE) · [第三方声明](../THIRD_PARTY_NOTICES.md) · [Pages 许可证](LICENSE)及[声明](NOTICE)

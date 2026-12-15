@@ -16,13 +16,14 @@
 | **BLS12-381 Groth16** | R1CS and witness propagation, FFT/QAP, subgroup MSM, setup, proving, single and batch verification, binary iden3 and snarkjs JSON | [Z11](#sprint-z11-bls12-381-groth16), `bls_groth16_test.mbt`, `bls_groth16_wbtest.mbt` and `bls_zkey_test.mbt` |
 | **BN254 Groth16 zk-SNARK & Batch Verify** | `groth16_setup`, `groth16_prove` (signed Pippenger MSM + Coset FFT), `groth16_verify`, Fiat-Shamir randomized `groth16_verify_batch` | `groth16_test.mbt`, `v020_test.mbt`, bidirectional `snarkjs@0.7.4` |
 | **`iden3` Binary `.r1cs` (v1) & `.wtns` (v2)** | BN254 rank-1 constraints with no custom gate definitions or uses (`encode_iden3_r1cs`, `decode_iden3_r1cs`, `encode_iden3_wtns`, `decode_iden3_wtns`) | `v020_test.mbt` round-trip, `correctness_test.mbt` malformed formats, and `demo/verify_zk.py` (1-, 96-, and 132-constraint fixtures) |
+| **snarkjs PLONK `.zkey` v1** | BN254 and BLS12-381, full 14-section decoding and re-encoding, direct proving with an external witness and VK export | [Z13](#sprint-z13-binary-plonk-keys), `plonk_zkey_test.mbt`, `plonk_zkey_wbtest.mbt`, `demo/verify_zk.py` |
 | **snarkjs Groth16 `.zkey` v1** | Ten-section BN254 decoder with lossless round-trip, canonical field and subgroup checks, and direct Groth16 proving with external `.wtns` v2 | `zkey_test.mbt` and `demo/verify_zk.py` with contributed keys at 96, 132 and 989 constraints |
 | **BN254 Poseidon Sponge & Merkle Gadgets** | Grain-LFSR `t=3, R_F=8, R_P=57, alpha=5`, Cauchy MDS, `CircuitBuilder::poseidon2`, arbitrary-depth `circuit_merkle_poseidon` | `v020_test.mbt` + CLI `prove poseidon_merkle` |
 | **EVM Solidity Verifier Export** | `export_solidity_verifier` (`Solidity ^0.8.20` using `0x06`/`0x07`/`0x08`) & `export_solidity_calldata` (EIP-197 `G2 [c1, c0]` order) | `v020_test.mbt` and `demo/verify_zk.py` (4 iden3 fixtures, Poseidon commitment, 3 contributed keys and EdDSA for Groth16, plus 8 presets and an external circuit for PLONK) |
 
 ## BLS12-381 oracle totals
 
-The native release [oracle](../demo/verify_bls.py) passed **2,048/2,048** cases. The 1,367 standards and compatibility checks comprise 1,359 upstream vectors and eight local checks. The other 681 use an independent Python reference. The Z11 Groth16 and Z12 PLONK interoperability checks run separately in `zk-oracle`.
+The native release [oracle](../demo/verify_bls.py) passed **2,048/2,048** cases. The 1,367 standards and compatibility checks comprise 1,359 upstream vectors and eight local checks. The other 681 use an independent Python reference. The Z11 Groth16 and Z12–Z13 PLONK interoperability checks run separately in `zk-oracle`.
 
 | Source | Passed |
 | --- | ---: |
@@ -34,11 +35,40 @@ The native release [oracle](../demo/verify_bls.py) passed **2,048/2,048** cases.
 
 The Z5–Z7 totals, timings and test counts below describe those individual runs. Use Z10 for the latest same-host comparison.
 
+## Sprint Z13 binary PLONK keys
+
+[The zk-oracle job](../.github/workflows/ci.yml) runs [verify_zk.py](../demo/verify_zk.py). For each curve, snarkjs 0.7.4 generates three PLONK keys from the prepared Powers of Tau. MoonBit compares every byte after rebuilding the sections, checks the complete exported VK against `zKey.exportVerificationKey` and produces three independently blinded proofs per key. All 18 proofs passed native and snarkjs verification. A changed private wire failed before export in all six cases.
+
+For multiplication (one public signal) and a 16-step chain (three public signals, 32 internal additions), snarkjs also proves with the same key. MoonBit verifies with its own VK export. Both verifiers reject a modified opening and changes to each public signal tested separately. snarkjs additionally rejects a changed `eval_s2`. For the private product, setup writes one Lagrange polynomial. The 0.7.4 prover allocates space for zero polynomials in `computeT` and still reads L1, so the reverse direction is excluded for these two rows. MoonBit uses the standard key unchanged and snarkjs verifies the result with an empty public array.
+
+### Native Release measurements
+
+Local Windows run on 2026-12-15 with MoonBit `0.1.20261126` and Python 3.13.12. Each time is the median in milliseconds across three CLI invocations on the same machine. Decoding includes structural, field, group, polynomial, commitment and SRS checks. Proving includes witness extension. Verification measures native self-verification. Timings exclude process startup, file I/O, re-encoding, witness decoding, entropy acquisition and JSON serialization. The script records samples in `demo/out/plonk-zkey-oracle.json` and the table in `demo/out/zk-oracle-summary.md`.
+
+| Curve | Circuit | Key bytes | Gates | Domain | Decode (ms) | Prove (ms) | Verify (ms) | MoonBit → snarkjs | snarkjs → MoonBit |
+|---|---|---:|---:|---:|---:|---:|---:|---|---|
+| BN254 | Multiplication | 13,420 | 2 | 8 | 27.09 | 22.38 | 14.02 | PASS | PASS |
+| BN254 | Chain, 16 steps | 121,016 | 51 | 64 | 75.05 | 69.27 | 22.09 | PASS | PASS |
+| BN254 | Private product | 13,408 | 1 | 8 | 22.70 | 23.00 | 13.02 | PASS | n/a |
+| BLS12-381 | Multiplication | 14,204 | 2 | 8 | 17.81 | 15.25 | 7.92 | PASS | PASS |
+| BLS12-381 | Chain, 16 steps | 123,592 | 51 | 64 | 66.04 | 56.33 | 9.00 | PASS | PASS |
+| BLS12-381 | Private product | 14,192 | 1 | 8 | 15.37 | 13.36 | 7.85 | PASS | n/a |
+
+The four `moon check` and `moon test` runs used `--deny-warn`. Wasm and native passed 100 tests each. Wasm GC and JS passed 94 each. Black-box fixtures use a direct inverse DFT and a known test-only trapdoor to build independent keys with a different section order. Tests cover both protocols and curves, truncated and duplicate sections, count and wire bounds, field overflows, off-curve and non-subgroup points, inconsistent powers and commitments, short entropy, incorrect witnesses and tampering. White-box tests also change copy cycles, padding and Lagrange values while retaining internally consistent FFT samples.
+
+### File layout and validation
+
+The v1 writer in snarkjs 0.7.4 emits sections 3–14 followed by 1 and 2. The decoder requires exactly one of each and preserves physical order. Section 1 contains protocol ID 2. Section 2 stores the widths and primes q and r, then five little-endian u32 counts (variables, public signals, domain, additions and constraints). These counts start at byte 72 for BN254 and 88 for BLS12-381. Two Montgomery scalars k1 and k2 precede eight affine G1 commitments and G2 X_2. Header lengths are 796 and 1,132 bytes respectively.
+
+Section 3 stores two wire indices and two Montgomery factors per addition. Sections 4–6 map A, B and C. Wire 0 in those maps is a zero cell. The original witness still starts with ONE. Sections 7–11 contain Qm, Ql, Qr, Qo and Qc. Sections 12 and 13 contain the three permutation polynomials and max(1, nPublic) Lagrange polynomials. Each block has n coefficients and 4n evaluations. Section 14 contains n + 6 monomial G1 points.
+
+The decoder recomputes the extended FFT tables, checks padding, public and addition gates, reverse copy cycles and Lagrange basis values, and checks all eight commitments against the imported powers. The SRS recurrence uses a batched pairing. Canonical infinity is valid for zero commitments. All powers and X_2 must be nonzero. BN254 G1 has cofactor one. BN254 G2 and both BLS groups receive explicit subgroup checks. Authenticate the ceremony and the circuit VK independently.
+
 ## Sprint Z12 BLS12-381 universal PLONK
 
 The [zk-oracle script](../demo/verify_zk.py) reuses the power-7 `bls12381` file generated and verified by snarkjs 0.7.4 for Z11. Five circuits have the same G2 verifier point. The script preprocesses each circuit independently, compares that VK with the one exported by each of three fresh proofs, checks that blinding changes the proofs and verifies the last bundle in both MoonBit and snarkjs. Both reject a substituted Wxi and a changed first public signal where present. MoonBit also rejects the factor proof under the cubic VK.
 
-In the opposite direction, snarkjs sets up and proves the external 16-step multiplication chain using the same file. The oracle checks all three signals against the witness. MoonBit verifies the JSON bundle and rejects independent changes to each public signal and to `eval_s2`. Only snarkjs reads its binary PLONK key.
+In the opposite direction, snarkjs sets up and proves the external 16-step multiplication chain using the same file. The oracle checks all three signals against the witness. MoonBit verifies the JSON bundle and rejects independent changes to each public signal and to `eval_s2`. That Z12 check uses only the exported JSON in MoonBit. Z13 adds direct use of the binary key.
 
 The local run on 2026-12-15 used these artifacts. The two local Phase-1 contributions draw fresh randomness on each rerun.
 
@@ -286,7 +316,7 @@ Raw samples are written to `demo/out/benchmark.json`.
 
 - **SRS.** The snarkjs 0.7.4 `.ptau` reader consumes monomial G1 section 2 and G2 section 3 in little-endian Montgomery form. Prepared Lagrange sections and Phase-2 contributions are unnecessary for MoonBit PLONK. The reusable MZKS v1 file starts with `MZKS`, little-endian u32 version and G1 count, followed by one 128-byte EIP-197 G2 point and 64 bytes per EIP-196 G1 point. Structural decoding, monomial recurrence and ceremony transcript verification are separate checks.
 - **Protocol.** The five rounds use the locally installed snarkjs 0.7.4 transcript and proof shape. The Keccak-256 inputs are uncompressed big-endian G1 coordinates and big-endian Fr words. The permutation and boundary terms share a quotient that is split at `n` and `2n`. The prover uses blinded wire, grand-product and quotient polynomials, a same-point batched opening at `xi` and a second opening at `omega * xi`. The verifier folds both openings into one pairing product.
-- **Interoperation.** Circuit preprocessing can produce different gate orderings and permutation cosets from snarkjs for the same R1CS. Each proof is portable with its matching VK. The proof and VK JSON codecs, standard `.ptau` import, and Solidity verifier export are supported. Binary PLONK `.zkey` proving and export are outside the supported formats. Native tests also exercise a zero-public-input circuit.
+- **Interoperation.** Circuit preprocessing can produce different gate orderings and permutation cosets from snarkjs for the same R1CS. Each proof is portable with its matching VK. The proof and VK JSON codecs, standard `.ptau` import, and Solidity verifier export are supported. For direct proving and lossless re-encoding of snarkjs PLONK keys see [Z13](#sprint-z13-binary-plonk-keys). Native tests also exercise a zero-public-input circuit.
 - **Signature semantics.** Baby Jubjub uses ERC-2494 Base8 and complete twisted Edwards addition over Fr. The EdDSA circuit proves canonical Schnorr-style signatures with the library's domain-separated Poseidon transcript. It uses a cofactor preimage to constrain the public key to the prime subgroup. See the README for the challenge transcript and input positions. [ERC-2494](https://eips.ethereum.org/EIPS/eip-2494)
 - **Measurement scope.** Gas is EVM execution gas, excluding transaction and calldata fees, in EthereumJS VM 8.1.1 with solc 0.8.30, Shanghai and optimizer runs 200. Proof bytes count ABI point and scalar words, excluding public signals and JSON. Timed PLONK setup includes R1CS-to-gate compilation and commitments. Timings exclude the universal ceremony, import, input construction, entropy acquisition and file I/O.
 
@@ -373,7 +403,7 @@ On 2026-12-10, `node demo/studio_browser.js` passed against the locally served G
 
 ## Known Scope Boundaries
 
-- Both curves support Groth16 and universal PLONK/KZG. BLS12-381 PLONK cross-checks cover proof and VK JSON in both directions. Binary PLONK `.zkey` interoperability remains unsupported. Baby Jubjub and Solidity verifier export use BN254.
+- Both curves support Groth16 and universal PLONK/KZG. Both import snarkjs PLONK v1 keys and re-encode the imported material. Native preprocessing still produces an in-memory proving key. The binary writer does not convert a separately compiled MoonBit circuit into a snarkjs key. Baby Jubjub and Solidity verifier export use BN254.
 - `groth16_setup`, `groth16_prove`, `groth16_prove_zkey` and their `bls_` counterparts require fresh, independently drawn CSPRNG bytes. Deterministic seed APIs are explicitly named for testing.
 - Local setup assumes a trusted operator who protects and discards the trapdoor. For distributed Groth16 setup, use snarkjs to run and verify both ceremony phases and distribute the authenticated key. PLONK requires an authenticated universal SRS and a pinned circuit VK. Import validates the binary format and points. The verifier pins the VK from the verified ceremony.
 - Proving holds the key and working tables in memory. The largest contributed Groth16 `.zkey` fixture uses a 1,024-point FFT domain. The largest PLONK preset uses a 32,768-point domain. The library provides no constant-time side-channel or secret-memory erasure guarantee.
