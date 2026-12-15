@@ -1,6 +1,6 @@
 # moon-zk Standards Conformance & Interoperability Matrix
 
-[December review guide](JUDGING.md) · Source version **0.5.0** (pending publication) · [BLS12-381 totals](#bls12-381-oracle-totals) · [Scope boundaries](#known-scope-boundaries)
+[December review guide](JUDGING.md) · Version **0.5.0** published on Mooncakes · [BLS12-381 totals](#bls12-381-oracle-totals) · [Scope boundaries](#known-scope-boundaries)
 
 | Standard / Ecosystem Target | Implemented Scope | Verification Oracle |
 | --- | --- | --- |
