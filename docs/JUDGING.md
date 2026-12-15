@@ -1,6 +1,6 @@
-# moon-zk 0.4.0 · 12 月验收评审导览
+# moon-zk 0.5.0 · 12 月验收评审导览
 
-[源码版本](../moon.mod) · [实测基线与改动](https://github.com/Sam-Hui-dot/moon-zk/compare/70ef86a...bdd8dad) · [完整对拍记录](conformance.md)
+[源码版本（待上架）](../moon.mod) · [0.4.0 发布提交至 Z12 的改动](https://github.com/Sam-Hui-dot/moon-zk/compare/4b11162...f8a1df6) · [完整对拍记录](conformance.md)
 
 ## 第 1 分钟 · 看两条曲线各自验证了什么
 
@@ -16,7 +16,7 @@ moon-zk 用纯 MoonBit 实现两条曲线的 Optimal Ate 配对。[根库](../mo
 | [BLS12-381 标准与兼容性](conformance.md#bls12-381-oracle-totals) | **1,367/1,367**。上游官方或标准向量 **1,359** 项，含 Geth Pectra 928、c-kzg Deneb 253、c-kzg Fulu 72、Ethereum consensus-spec-tests 80、bls12-381-tests 1、RFC 9380 25。另有本地初始化兼容检查 4 项和批量验证负例 4 项。 |
 | [BLS12-381 Python 参考向量](../demo/bls_arithmetic_oracle.py) | 算术与编解码 **681/681**。两组合计 **2,048/2,048**。 |
 | [BLS12-381 通用 PLONK](conformance.md#sprint-z12-bls12-381-universal-plonk) | 同一份 power-7 `.ptau` 覆盖三次式、乘积分解、8 位范围、零公开输入乘积及外部 16 步乘法链。以太坊参数另跑三次式。六组均通过 MoonBit 和 snarkjs 验签。反向验证 snarkjs 的 16 步乘法链证明也已通过。三次式在共享 `.ptau` 上的预处理、出证、验签中位数分别为 11.42、15.69、11.49 ms。 |
-| [BLS12-381 Groth16 互操作](conformance.md#sprint-z11-bls12-381-groth16) | 1 条与 120 条约束的电路分别验证三条路径。snarkjs 接受 MoonBit 用多方密钥和本地初始化密钥生成的两类证明，MoonBit 接受 snarkjs 的证明。替换证明点或修改公开输入均被拒绝。该项由 `zk-oracle` 执行，单独计数。 |
+| [BLS12-381 Groth16 互操作](conformance.md#sprint-z11-bls12-381-groth16) | 1 条与 120 条约束的电路分别验证三条路径。snarkjs 接受 MoonBit 用多方密钥和本地初始化密钥生成的两类证明，MoonBit 接受 snarkjs 的证明。替换证明点或修改公开输入均被拒绝。Groth16 与通用 PLONK 互操作均由 `zk-oracle` 核验，不计入上述 2,048 项。 |
 | [BN254 互操作](../demo/verify_zk.py) | moon-zk 与 `snarkjs@0.7.4` 双向验证 [Groth16](conformance.md#sprint-z3-multi-party-zkey-interoperability) 和 [PLONK](conformance.md#sprint-z4-universal-plonk-kzg-and-baby-jubjub) 证明。`solc@0.8.30` 编译导出的合约，`@ethereumjs/vm@8.1.1` 本地部署后接受有效证明，拒绝篡改。 |
 | [BN254 算术边界](conformance.md#sprint-z2-regression-checks) | Native 与 Python 逐项对拍 **112,992/112,992**，去重后 112,168 个向量，覆盖宽乘、Montgomery 归约、扩域、群运算与 MSM。 |
 

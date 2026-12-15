@@ -5,7 +5,7 @@
 Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, with a dependency-free root library. Both curves support R1CS, Groth16, universal PLONK/KZG and bidirectional proof verification with snarkjs. BN254 also supports Ethereum EIP-196/197. BLS12-381 provides the seven Ethereum Pectra **EIP-2537** precompiles, Deneb **EIP-4844** blob KZG, Fusaka **EIP-7594** PeerDAS cell KZG, RFC 9380 hash-to-G2, and Beacon Chain BLS aggregate signatures with proof of possession. The zero-upload Browser Studio runs proofs on both curves, PeerDAS recovery, the EIP-2537 byte ABI and BLS signatures locally.
 
 - **Live Browser Studio**: https://sam-hui-dot.github.io/moon-zk/
-- **Package version**: `Sam-Hui-dot/moon-zk@0.4.0` · [Mooncakes](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk) · [Release receipt](docs/release-verification.json)
+- **Source version**: `Sam-Hui-dot/moon-zk@0.5.0` (pending publication on [Mooncakes](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk)) · [0.4.0 release receipt](docs/release-verification.json)
 - **License**: Apache-2.0
 
 ## Architecture
@@ -90,7 +90,7 @@ PROOF=$("$CLI" eip4844-prove --setup trusted_setup.txt --blob blob.bin --commitm
 
 Use `--z` instead of `--commitment` to compute a point opening. The CLI prints a JSON array containing the proof and y. Verify a point opening with `--z` and `--y` in place of `--blob`. The library also supports `eip4844_verify_blob_kzg_proof_batch`.
 
-The [full BLS12-381 oracle](docs/conformance.md#bls12-381-oracle-totals) passed **2,048/2,048** cases, including 928 Geth Pectra vectors and all 253 c-kzg Deneb vectors for the six core blob functions. Run `python3 demo/verify_bls.py` for the pinned vectors and `python3 demo/benchmark.py` for same-machine native timings. [Conformance results and benchmark](docs/conformance.md#sprint-z5-bls12-381-and-ethereum-blob-kzg)
+The [full BLS12-381 oracle](docs/conformance.md#bls12-381-oracle-totals) passed **2,048/2,048** cases. The 1,367 standards and compatibility checks include 928 Geth Pectra vectors and all 253 c-kzg Deneb vectors for the six core blob functions. The other 681 cases use an independent Python reference. Run `python3 demo/verify_bls.py` for the pinned vectors and `python3 demo/benchmark.py` for same-machine native timings. [Conformance results and benchmark](docs/conformance.md#sprint-z5-bls12-381-and-ethereum-blob-kzg)
 
 ### Fusaka PeerDAS cell KZG
 

@@ -1,6 +1,6 @@
 # moon-zk Standards Conformance & Interoperability Matrix
 
-[December review guide](JUDGING.md) · Source version **0.4.0** · [BLS12-381 totals](#bls12-381-oracle-totals) · [Scope boundaries](#known-scope-boundaries)
+[December review guide](JUDGING.md) · Source version **0.5.0** (pending publication) · [BLS12-381 totals](#bls12-381-oracle-totals) · [Scope boundaries](#known-scope-boundaries)
 
 | Standard / Ecosystem Target | Implemented Scope | Verification Oracle |
 | --- | --- | --- |
@@ -22,7 +22,7 @@
 
 ## BLS12-381 oracle totals
 
-The native release [oracle](../demo/verify_bls.py) passed **2,048/2,048** cases. The 1,367 standards and compatibility checks comprise 1,359 upstream vectors and eight local checks. The other 681 use an independent Python reference.
+The native release [oracle](../demo/verify_bls.py) passed **2,048/2,048** cases. The 1,367 standards and compatibility checks comprise 1,359 upstream vectors and eight local checks. The other 681 use an independent Python reference. The Z11 Groth16 and Z12 PLONK interoperability checks run separately in `zk-oracle`.
 
 | Source | Passed |
 | --- | ---: |
@@ -86,7 +86,7 @@ For each direction the verifier rejects replacing A with C and independently inc
 
 ### Native Release timings
 
-Measured on 2026-12-15 on one Windows x64 host with MoonBit `0.1.20261126` and Python 3.13.12. The table gives the median of three fresh CLI processes per path, in milliseconds. The CLI measures the prover and its own verification separately, including verifier point validation. Setup, key decoding, entropy acquisition, binary round trips, JSON conversion and file I/O fall outside the timers. The JS unit suite was running concurrently, so these values describe the local oracle run under load.
+The [Z11 run](https://github.com/Sam-Hui-dot/moon-zk/commit/3088cd3) on 2026-12-15 used one Windows x64 host with MoonBit `0.1.20261126` and Python 3.13.12. The table gives the median of three fresh CLI processes per path, in milliseconds. The CLI measures the prover and its own verification separately, including verifier point validation. Setup, key decoding, entropy acquisition, binary round trips, JSON conversion and file I/O fall outside the timers. The JS unit suite was running concurrently, so these values describe the local oracle run under load.
 
 | Constraints | Public signals | Contributed prove | Verify | Local prove | Verify |
 | ---: | ---: | ---: | ---: | ---: | ---: |
