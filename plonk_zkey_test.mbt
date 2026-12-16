@@ -5,6 +5,7 @@
 fn[T : Add + Mul + Neg] plonk_fixture(
   public : Bool,
   field : (Int32) -> T,
+  tau : T,
   root32 : T,
   inv8 : T,
   header : Buffer,
@@ -14,7 +15,6 @@ fn[T : Add + Mul + Neg] plonk_fixture(
 ) -> (Bytes, Array[Int32]) {
   let zero = field(0)
   let one = field(1)
-  let tau = field(5)
   let x = if public { 2 } else { 1 }
   let wires = if public { [[1, 0, 0]] } else { [] }
   wires.push([x, x + 1, x + 2])
@@ -128,6 +128,7 @@ fn[T : Add + Mul + Neg] plonk_fixture(
 ///|
 fn test_plonk_zkey(
   public : Bool,
+  tau~ : @moon-zk.Fr = @moon-zk.Fr::from_int(5),
 ) -> (Bytes, Array[Int32]) raise @moon-zk.ZkError {
   let header = Buffer()
   zkey_test_uint(header, 32UL, 4)
@@ -139,6 +140,7 @@ fn test_plonk_zkey(
   plonk_fixture(
     public,
     @moon-zk.Fr::from_int,
+    tau,
     root,
     @moon-zk.Fr::from_int(8).inv().unwrap(),
     header,
@@ -146,6 +148,25 @@ fn test_plonk_zkey(
     zkey_test_g1,
     zkey_test_g2,
   )
+}
+
+///|
+test "BN254 rejects tau = 1 and -1 in SRS, PLONK VK and complete zkey" {
+  let g = @moon-zk.G1Affine::generator()
+  for tau in [@moon-zk.Fr::one(), -@moon-zk.Fr::one()] {
+    let tau_g2 = @moon-zk.G2Affine::generator().scalar_mul(tau).to_affine()
+    let powers = [g, g.scalar_mul(tau).to_affine(), g]
+    assert_true(
+      (Ok(@moon-zk.KzgSrs::from_points(powers, tau_g2)) catch { e => Err(e) })
+      is Err(@moon-zk.ZkError::InvalidInput(_)),
+    )
+    // Recompute every commitment and power, so recurrence checks alone would pass.
+    let (bad, _) = test_plonk_zkey(true, tau~)
+    assert_true(
+      (Ok(@moon-zk.plonk_zkey_from_bytes(bad[:])) catch { e => Err(e) })
+      is Err(@moon-zk.ZkError::InvalidProof("invalid PLONK verification key")),
+    )
+  }
 }
 
 ///|
@@ -282,6 +303,7 @@ fn bls_test_plonk_zkey(public : Bool) -> (Bytes, Array[Int32]) {
   plonk_fixture(
     public,
     @moon-zk.BlsFr::from_int,
+    @moon-zk.BlsFr::from_int(5),
     root,
     @moon-zk.BlsFr::from_int(8).inv().unwrap(),
     header,

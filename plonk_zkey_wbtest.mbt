@@ -130,3 +130,20 @@ test "PLONK tables check cycle closure, padding, L1 and off-domain samples on bo
     (d, i) => plonk_lem(d, i, bls_fr_modulus, v => BlsFr::{ v, }),
   )
 }
+
+///|
+test "PLONK rejects both degenerate BN254 verification keys before pairing" {
+  let (r1cs, wires) = circuit_cubic(Fr::from_int(3))
+  let srs = kzg_setup_with_tau(13, Fr::from_int(5))
+  let pk = plonk_setup(srs, plonk_compile(r1cs))
+  let proof = plonk_prove(srs, pk, wires, Bytes::make(2048, b'\x24')[:])
+  let inputs = r1cs.public_inputs(wires)
+  assert_true(plonk_verify(pk.vk, inputs, proof))
+  for tau_g2 in [G2Affine::generator(), G2Affine::generator().neg()] {
+    let vk = { ..pk.vk, tau_g2, }
+    assert_true(
+      (Ok(vk.check()) catch { e => Err(e) }) is Err(ZkError::InvalidProof(_)),
+    )
+    assert_false(plonk_verify(vk, inputs, proof))
+  }
+}

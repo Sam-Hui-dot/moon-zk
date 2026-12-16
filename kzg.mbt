@@ -16,6 +16,14 @@ pub fn KzgSrs::verifier_point(self : KzgSrs) -> G2Affine {
 }
 
 ///|
+fn G2Affine::valid_tau(self : G2Affine) -> Bool {
+  !self.is_identity() &&
+  self != G2Affine::generator() &&
+  self != G2Affine::generator().neg() &&
+  self.is_in_subgroup()
+}
+
+///|
 /// Construct an SRS from ceremony points. Use the ceremony's authenticated
 /// digest and transcript to establish provenance.
 pub fn KzgSrs::from_points(
@@ -24,8 +32,7 @@ pub fn KzgSrs::from_points(
 ) -> KzgSrs raise ZkError {
   if powers.is_empty() ||
     powers[0] != G1Affine::generator() ||
-    tau_g2.is_identity() ||
-    !tau_g2.is_in_subgroup() {
+    !tau_g2.valid_tau() {
     raise ZkError::InvalidInput("invalid KZG SRS generators")
   }
   for point in powers {
@@ -50,7 +57,11 @@ pub fn kzg_local_setup(
 
 ///|
 fn kzg_setup_with_tau(max_degree : Int32, tau : Fr) -> KzgSrs raise ZkError {
-  if max_degree < 0 || max_degree > 1 << 28 || tau.is_zero() || tau == Fr::one() {
+  if max_degree < 0 ||
+    max_degree > 1 << 28 ||
+    tau.is_zero() ||
+    tau == Fr::one() ||
+    tau == -Fr::one() {
     raise ZkError::InvalidInput("invalid KZG setup parameters")
   }
   let mul = fixed_generator_mul(
@@ -253,8 +264,7 @@ pub fn kzg_verify_batch(
   if n == 0 ||
     commitments.length() != n ||
     openings.length() != n ||
-    tau_g2.is_identity() ||
-    !tau_g2.is_in_subgroup() {
+    !tau_g2.valid_tau() {
     return false
   }
   let transcript = Buffer()

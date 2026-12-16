@@ -1,0 +1,7 @@
+import {
+  "Sam-Hui-dot/moon-zk/cmd/internal/metrics",
+}
+
+supported_targets = "wasm+wasm-gc"
+
+pkgtype(kind: "executable")

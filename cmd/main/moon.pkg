@@ -1,4 +1,6 @@
 import {
+  "Sam-Hui-dot/moon-zk/cmd/internal/metrics",
+  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/bench",
   "moonbitlang/core/cmp",
   "moonbitlang/core/env",

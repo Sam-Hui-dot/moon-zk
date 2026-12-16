@@ -2,6 +2,12 @@
 
 [0.5.0](../moon.mod) 已在 Mooncakes 正式发布 · [本次发布的改动](https://github.com/Sam-Hui-dot/moon-zk/compare/4b11162...04b060f) · [完整对拍记录](conformance.md)
 
+## 30 秒本地验收
+
+在仓库根目录执行 `python3 demo/quickstart_verify.py`。本机缓存初始化参数后用时 10.46 秒。需 Python 3.11+、MoonBit 和 Native 工具链，首次下载初始化参数需要联网。脚本并行构建独立消费者和检查根库。确认终端输出两条曲线的 `PASS`、65 格验真后恢复 128 格的结果，以及 63 格、重复索引、篡改和混入其他承诺四组拒绝结果。完整的密钥生成、双向出证和 EVM 测量另由 `demo/verify_zk.py` 执行。
+
+[一键脚本](../demo/quickstart_verify.py) · [在线 Studio](https://sam-hui-dot.github.io/moon-zk/) · [Z14 跨端与 EVM 实测](#z14-应用实测) · [电路构造与边界](conformance.md#sprint-z14-application-circuits)
+
 ## 第 1 分钟 · 看两条曲线各自验证了什么
 
 moon-zk 用纯 MoonBit 实现两条曲线的 Optimal Ate 配对。[根库](../moon.pkg)只导入 MoonBit 标准库，第三方依赖为零。[命令行工具](../cmd/main/moon.pkg)另用 `moonbitlang/async` 读写文件。
@@ -41,6 +47,46 @@ moon-zk 用纯 MoonBit 实现两条曲线的 Optimal Ate 配对。[根库](../mo
 
 2026-12-13，Windows 11 x64、Core Ultra 9 275HX、MoonBit `0.1.20261126`，Wasm 使用 MoonRun。Release 预热 1 次后取 3 次中位数。正例含首次 FK20 预计算和恢复，排除编译、加载初始化参数和负例。恢复含重新生成证明。
 
+## Z14 应用实测
+
+2026-12-16，Windows 11 x64、Core Ultra 9 275HX、MoonBit 0.1.20261126 Release、Node 24.14.1。每格为**加载 / 出证 / 验签**，单位毫秒。每项轮换运行 3 轮，每轮独立进程，分阶段取中位数。文件已读入内存，排除启动和仪式时间。部分样本与其他本地检查同时运行。
+
+| Circuit | Native | Wasm | WasmGC | snarkjs 0.7.4 |
+| --- | ---: | ---: | ---: | ---: |
+| BN254 Merkle D8 · Groth16 | 785.11 / 872.58 / 15.94 | 975.18 / 1,933.77 / 25.98 | 1,065.53 / 2,116.25 / 27.57 | 7.62 / 168.98 / 12.14 |
+| BN254 Merkle D8 · PLONK | 4,526.53 / 4,338.11 / 14.75 | 8,664.25 / 10,312.81 / 24.88 | 9,513.31 / 10,251.55 / 20.93 | 1.44 / 3,690.67 / 17.84 |
+| BN254 EdDSA · Groth16 | 2,306.66 / 1,932.07 / 15.94 | 3,615.64 / 3,829.12 / 28.12 | 3,860.29 / 4,351.46 / 25.30 | 5.92 / 260.64 / 10.58 |
+| BN254 EdDSA · PLONK | 9,379.97 / 9,036.86 / 12.88 | 16,239.80 / 18,955.73 / 22.69 | 18,617.72 / 18,200.49 / 19.00 | 1.41 / 7,054.53 / 14.88 |
+| BLS12-381 Poseidon · Groth16 | 487.17 / 215.71 / 6.51 | 1,841.57 / 832.44 / 30.68 | 2,222.45 / 1,161.87 / 30.75 | 6.30 / 79.61 / 10.34 |
+| BLS12-381 Poseidon · PLONK | 1,265.30 / 996.61 / 8.78 | 4,580.52 / 3,374.11 / 34.03 | 5,982.56 / 4,504.32 / 34.78 | 0.88 / 786.66 / 16.49 |
+
+MoonBit 加载并校验整把密钥。snarkjs 预先初始化曲线，第一项只计导出 VK，其余密钥段和见证读取计入出证。两者的加载时间不能直接比较。Wasm 和 WasmGC 由 Node V8 执行。基准用固定盲因子核对三个 MoonBit 目标的证明哈希，互操作验收使用新鲜随机数。
+
+| Operation (ms) | Native | Wasm | WasmGC | snarkjs 0.7.4 |
+| --- | ---: | ---: | ---: | ---: |
+| Shared setup | 1,480.10 | 5,422.57 | 7,157.11 | N/A |
+| Blob · commit | 152.33 | 605.63 | 882.53 | N/A |
+| Blob · prove | 157.49 | 614.33 | 882.81 | N/A |
+| Blob · verify | 8.29 | 29.09 | 31.97 | N/A |
+| PeerDAS · compute 128 cells + proofs | 3,883.56 | 14,675.42 | 19,157.12 | N/A |
+| PeerDAS · authenticate 65 | 43.61 | 139.56 | 184.20 | N/A |
+| PeerDAS · recover 128 + proofs | 799.39 | 2,979.00 | 3,976.88 | N/A |
+
+两项共用 Fulu 参数。Blob 含 4,096 个域元素。PeerDAS 生成 128 格和证明后，先按同一承诺批验全部奇数索引及第 64 格，再恢复并逐项核对 128 格和证明。snarkjs 0.7.4 没有这两项 API。
+
+| BN254 | Runtime B | CREATE gas | Verify gas |
+| --- | ---: | ---: | ---: |
+| Merkle D8 · Groth16 | 1,313 | 262,904 | 196,283 |
+| Merkle D8 · PLONK | 6,159 | 1,233,079 | 285,949 |
+| EdDSA · Groth16 | 1,686 | 337,572 | 209,303 |
+| EdDSA · PLONK | 6,162 | 1,233,679 | 291,653 |
+
+本地 Shanghai EVM，solc 0.8.30，优化器 200 runs，@ethereumjs/vm 8.1.1。字节数为已部署运行时代码大小，Gas 只计执行，未含交易基础费与 calldata 费用。新仪式的密钥可能改变字节数和 Gas。BLS12-381 未部署合约。
+
+**优化对照**　BN254 的 G2 子群检查改用固定参数的 4 位非相邻形式。另一把 EdDSA Groth16 密钥上，Native 优化前后各跑 5 次，交替顺序。加载中位数从 3,696.91 降至 3,138.65 ms（降低 15.10%），出证从 2,638.82 变为 2,706.70 ms，验签从 28.04 变为 21.17 ms。十次证明哈希一致。
+
+运行 `python3 demo/benchmark_circuits.py` 可复用上一次验收生成的六把密钥。脚本核对文件摘要，原始样本保存在 `demo/out/benchmark-circuits.json`。
+
 ## 第 3 分钟 · 本地复现
 
 从仓库根目录用 Bash 运行。需 MoonBit、Python 3.11+、Node.js 与 npm，首次对拍需联网。可先运行独立示例，查找 `PASS 65/128` 和四条负例通过记录。全套耗时取决于编译、下载和机器性能。
@@ -59,6 +105,7 @@ done
 
 python3 demo/verify_bls.py
 python3 demo/verify_zk.py
+python3 demo/benchmark_circuits.py
 python3 demo/build_web.py
 python3 -u demo/verify_arith_fuzz.py
 ```

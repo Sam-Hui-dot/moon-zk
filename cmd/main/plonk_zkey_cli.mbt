@@ -1,5 +1,8 @@
 ///|
 async fn cmd_plonk_zkey(args : Array[String], bls : Bool) -> Int32 {
+  let solidity = !bls && args is ["plonk-prove-zkey", .., "--solidity"]
+  let args = if solidity { args[:args.length() - 1].to_owned() } else { args }
+  let mut contract = None
   let (path, witness, output, roundtrip) = match args {
     ["plonk-inspect-zkey" | "bls-plonk-inspect-zkey", path]
     | [
@@ -38,6 +41,9 @@ async fn cmd_plonk_zkey(args : Array[String], bls : Bool) -> Int32 {
     let vk = @moon-zk.bls_plonk_zkey_verification_key(key)
     if witness is Some(bytes) {
       let wires = @moon-zk.bls_decode_iden3_wtns(bytes[:])
+      if roundtrip && @moon-zk.bls_encode_iden3_wtns(wires) != bytes {
+        raise @moon-zk.ZkError::InvalidInput("lossy wtns round trip")
+      }
       let (proof, prove_ms) = timed_ms(() => {
         @moon-zk.bls_plonk_prove_zkey(key, wires, entropy[:])
       })
@@ -66,6 +72,9 @@ async fn cmd_plonk_zkey(args : Array[String], bls : Bool) -> Int32 {
     let vk = @moon-zk.plonk_zkey_verification_key(key)
     if witness is Some(bytes) {
       let wires = @moon-zk.decode_iden3_wtns(bytes[:])
+      if roundtrip && @moon-zk.encode_iden3_wtns(wires) != bytes {
+        raise @moon-zk.ZkError::InvalidInput("lossy wtns round trip")
+      }
       let (proof, prove_ms) = timed_ms(() => {
         @moon-zk.plonk_prove_zkey(key, wires, entropy[:])
       })
@@ -75,6 +84,14 @@ async fn cmd_plonk_zkey(args : Array[String], bls : Bool) -> Int32 {
       })
       guard ok else {
         raise @moon-zk.ZkError::InvalidProof("PLONK self-verification failed")
+      }
+      if solidity {
+        contract = Some(
+          (
+            @moon-zk.export_plonk_solidity_verifier(vk),
+            @moon-zk.export_plonk_solidity_calldata(proof, inputs),
+          ),
+        )
       }
       files.set("proof", @moon-zk.plonk_proof_to_snarkjs_json(proof))
       files.set("public", @moon-zk.public_inputs_to_snarkjs_json(inputs))
@@ -100,6 +117,14 @@ async fn cmd_plonk_zkey(args : Array[String], bls : Bool) -> Int32 {
       report.set("roundtrip_checked", Json::boolean(roundtrip))
       files.set("verification_key", vk_json)
       @fs.mkdir(dir, recursive=true)
+      if contract is Some((source, calldata)) {
+        @fs.write_file(
+          "\{dir}/PlonkVerifier.sol",
+          source,
+          create_mode=CreateNew,
+        )
+        @fs.write_file("\{dir}/calldata.txt", calldata, create_mode=CreateNew)
+      }
       for name, doc in files {
         @fs.write_file(
           "\{dir}/\{name}.json",

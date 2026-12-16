@@ -1,11 +1,11 @@
 ///|
 let usage : String =
-  #|Circuits: cubic|factor|mimc7|merkle_mimc|range8|poseidon_merkle|poseidon_commit|eddsa_poseidon
+  #|Circuits: cubic|factor|mimc7|merkle_mimc|range8|poseidon_merkle|poseidon_merkle_d8|poseidon_commit|eddsa_poseidon
   #|moon-zk setup <circuit> --out-dir NEW_DIR
   #|moon-zk setup-r1cs CIRCUIT.r1cs --out-dir NEW_DIR
   #|moon-zk prove-r1cs CIRCUIT.r1cs --proving-key FILE --witness INPUT.wtns --out-dir NEW_DIR
   #|moon-zk inspect-zkey CIRCUIT.zkey [--format json]
-  #|moon-zk prove-zkey CIRCUIT.zkey --witness INPUT.wtns --out-dir NEW_DIR
+  #|moon-zk prove-zkey CIRCUIT.zkey --witness INPUT.wtns --out-dir NEW_DIR [--check-roundtrip]
   #|moon-zk prove <circuit> (--proving-key FILE | --local-setup) [--inputs FILE] [--out-dir NEW_DIR] [--out-witness PRIVATE_FILE]
   #|              [--x N] [--a N] [--b N] [--preimage N] [--key N] [--leaf N] [--s0 N ... --s3 N] [--dir0 0|1 ... --dir3 0|1] [--val N] [--salt N]
   #|moon-zk verify <vk.json> <public.json> <proof.json> [--expected-root ROOT]
@@ -13,9 +13,11 @@ let usage : String =
   #|moon-zk [bls-]plonk-inspect-zkey CIRCUIT.zkey [--format json]
   #|moon-zk [bls-]plonk-export-vk CIRCUIT.zkey --out VK.json
   #|moon-zk [bls-]plonk-prove-zkey CIRCUIT.zkey --witness INPUT.wtns --out-dir NEW_DIR [--check-roundtrip]
+  #|  Append --solidity for BN254 PLONK verifier and calldata.
   #|moon-zk plonk-setup <circuit|FILE.r1cs> --srs FILE --out-dir NEW_DIR
   #|moon-zk plonk-prove <circuit|FILE.r1cs> --srs FILE [--witness FILE.wtns | --inputs FILE | circuit flags] --out-dir NEW_DIR
   #|moon-zk plonk-verify <vk.json> <public.json> <proof.json>
+  #|moon-zk bench-application MODE KEY INPUT
   #|moon-zk bench-dual CIRCUIT --srs FILE --iters N
   #|moon-zk bench-kzg SRS --degree N --iters N
   #|moon-zk eip197 <hex_input>
@@ -119,6 +121,7 @@ fn build_named_circuit(
     "merkle_mimc" => ["leaf", "s0", "s1", "dir0", "dir1"]
     "poseidon_merkle" =>
       ["leaf", "s0", "s1", "s2", "s3", "dir0", "dir1", "dir2", "dir3"]
+    "poseidon_merkle_d8" => ["leaf"]
     "poseidon_commit" => ["val", "preimage", "key"]
     "eddsa_poseidon" => ["ax", "ay", "rx", "ry", "message", "s"]
     "range8" => ["val", "salt"]
@@ -177,6 +180,12 @@ fn build_named_circuit(
           get_direction("dir2", true),
           get_direction("dir3", false),
         ],
+      )
+    "poseidon_merkle_d8" =>
+      @moon-zk.circuit_merkle_poseidon(
+        get_fr("leaf", "1234567"),
+        Array::makei(8, i => @moon-zk.Fr::from_int(11 * (i + 1))),
+        Array::makei(8, i => i % 2 == 0),
       )
     "poseidon_commit" => {
       let amt_raw = match params.get("val") {
@@ -387,13 +396,21 @@ async fn cmd_inspect_zkey(args : Array[String]) -> Int32 {
 
 ///|
 async fn cmd_prove_zkey(args : Array[String]) -> Int32 {
-  guard args is [_, path, "--witness", witness_path, "--out-dir", dir] else {
+  guard args is [_, path, "--witness", witness_path, "--out-dir", dir, .. rest] &&
+    (rest is [] || rest is ["--check-roundtrip"]) else {
     raise @moon-zk.ZkError::InvalidInput(usage)
   }
-  let key = @moon-zk.zkey_from_bytes(@fs.read_file(path).binary()[:])
-  let witness = @moon-zk.decode_iden3_wtns(
-    @fs.read_file(witness_path).binary()[:],
-  )
+  let data = @fs.read_file(path).binary()
+  let key = @moon-zk.zkey_from_bytes(data[:])
+  let raw = @fs.read_file(witness_path).binary()
+  let witness = @moon-zk.decode_iden3_wtns(raw[:])
+  if !rest.is_empty() &&
+    (
+      @moon-zk.zkey_to_bytes(key) != data[:] ||
+      @moon-zk.encode_iden3_wtns(witness) != raw
+    ) {
+    raise @moon-zk.ZkError::InvalidInput("lossy zkey or wtns round trip")
+  }
   let proof = @moon-zk.groth16_prove_zkey(key, witness, os_entropy()[:])
   let vk = @moon-zk.zkey_verification_key(key)
   let public_inputs = witness[1:vk.ic.length()].to_owned()
@@ -927,6 +944,19 @@ async fn run(args : Array[String]) -> Int32 {
     Some("plonk-setup") => cmd_plonk(args, false)
     Some("plonk-prove") => cmd_plonk(args, true)
     Some("plonk-verify") => cmd_plonk_verify(args)
+    Some("bench-application") => {
+      guard args is [_, mode, key, input] else {
+        raise @moon-zk.ZkError::InvalidInput(usage)
+      }
+      println(
+        @metrics.measure(
+          @utf8.encode(mode),
+          @fs.read_file(key).binary(),
+          @fs.read_file(input).binary(),
+        ),
+      )
+      0
+    }
     Some("bench-dual") => cmd_bench_dual(args)
     Some("bench-kzg") => cmd_bench_kzg(args)
     Some("bench-bls") => cmd_bench_bls(args)

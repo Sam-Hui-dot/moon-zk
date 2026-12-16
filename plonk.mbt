@@ -477,8 +477,7 @@ fn PlonkVerificationKey::check(
     self.num_public < 0 ||
     self.num_public > 1 << self.power ||
     self.fixed_commitments.length() != 8 ||
-    self.tau_g2.is_identity() ||
-    !self.tau_g2.is_in_subgroup() {
+    !self.tau_g2.valid_tau() {
     raise ZkError::InvalidProof("invalid PLONK verification key")
   }
   for point in self.fixed_commitments {

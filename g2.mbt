@@ -140,11 +140,54 @@ pub fn G2Affine::is_in_subgroup(self : G2Affine) -> Bool {
 }
 
 ///|
+// Width-4 non-adjacent form of the fixed positive BN parameter, LSB first.
+// Reuse the digits across every G2 in a zkey. No subgroup assumption here.
+let bn_x_digits : Array[Int32] = {
+  let digits = []
+  let mut k = bn_x
+  while k != 0UL {
+    let digit = if (k & 1UL) == 0UL {
+      0
+    } else {
+      ((k & 15UL).to_int() + 8) % 16 - 8
+    }
+    digits.push(digit)
+    k = if digit < 0 {
+      (k + (-digit).to_uint64()) >> 1
+    } else {
+      (k - digit.to_uint64()) >> 1
+    }
+  }
+  digits
+}
+
+///|
+fn G2Affine::mul_bn_x(self : G2Affine) -> G2Projective {
+  let p = self.to_projective()
+  let two = p.double()
+  let odd = [p]
+  for i in 1..<4 {
+    odd.push(odd[i - 1].add(two))
+  }
+  let mut acc = G2Projective::identity()
+  for i = bn_x_digits.length() - 1; i >= 0; i = i - 1 {
+    acc = acc.double()
+    let d = bn_x_digits[i]
+    if d > 0 {
+      acc = acc.add(odd[d / 2])
+    } else if d < 0 {
+      acc = acc.sub(odd[-d / 2])
+    }
+  }
+  acc
+}
+
+///|
 fn G2Affine::has_prime_order(self : G2Affine) -> Bool {
   // On the BN254 twist, [r]Q = O iff
   // Q + [x]Q + psi([x]Q) + psi^2([x]Q) = psi^3([2x]Q).
   // Dai et al., https://eprint.iacr.org/2022/348, Sections 3 and 5.1.
-  let xq = self.to_projective().scalar_mul_u256(U256::from_u64(bn_x))
+  let xq = self.mul_bn_x()
   let q1 = xq.frobenius_map_1()
   let q2 = q1.frobenius_map_1()
   let lhs = xq.add_mixed(self).add(q1).add(q2)
@@ -567,6 +610,10 @@ test "BN254 Frobenius subgroup check agrees with full multiplication by r" {
     for point in [inside_multiple, outside_multiple] {
       let affine = point.to_affine()
       assert_true(affine.is_on_curve())
+      assert_eq(
+        affine.mul_bn_x().to_affine(),
+        point.scalar_mul_u256(U256::from_u64(bn_x)).to_affine(),
+      )
       assert_eq(
         affine.is_in_subgroup(),
         point.scalar_mul_u256(fr_modulus).is_identity(),

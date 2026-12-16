@@ -1,0 +1,17 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "Sam-Hui-dot/moon-zk/cmd/internal/metrics"
+
+import {
+  "Sam-Hui-dot/moon-zk",
+}
+
+// Values
+pub fn measure(Bytes, Bytes, Bytes) -> String raise @moon-zk.ZkError
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

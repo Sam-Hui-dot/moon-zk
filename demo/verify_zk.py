@@ -682,7 +682,8 @@ const entropy = () => randomBytes(64).toString('hex');
     process.exit(0);
 })().catch(error => { console.error(error); process.exit(1); });
 """
-    run_node(cache, ceremony, scratch, curve_name, str(power), *(p for case in cases for p in (case.r1cs, case.witness)))
+    run_node(cache, ceremony, scratch, curve_name, str(power),
+             *(p for case in cases for p in (case.r1cs, case.witness)), timeout=1800)
 
 
 ZKEY_PROOF_FILES = {"verification_key.json", "proof.json", "public.json",
@@ -1168,6 +1169,8 @@ def main() -> None:
     cli = ensure_native_cli()
     cache = ensure_oracles()
 
+    from application_circuits import verify_applications
+    applications = verify_applications(cli, cache)
     eip_res = verify_eip197_vectors(cli)
     with tempfile.TemporaryDirectory(prefix="verify-", dir=DEMO_OUT) as temp:
         scratch = Path(temp)
@@ -1324,6 +1327,14 @@ def main() -> None:
                      f"{row['decode_ms']:.2f} | {row['prove_ms']:.2f} | {row['verify_ms']:.2f} | PASS | "
                      f"{'PASS' if row['reverse'] else 'n/a'} |")
     (DEMO_OUT / "plonk-zkey-oracle.json").write_text(json.dumps(binary_rows, indent=2) + "\n", encoding="utf-8")
+    lines.extend(["", "## 10. Application zkeys", "",
+                  "| Circuit | R1CS | Protocol | Domain | Runtime B | CREATE gas | Verify gas |",
+                  "|---|---:|---|---:|---:|---:|---:|"])
+    for app in applications:
+        evm = app.get("evm", {})
+        lines.append(f"| {app['name']} | {app['constraints']} | {app['protocol']} | {app['domain']} | "
+                     f"{evm.get('runtimeBytes', 'n/a')} | {evm.get('createGas', 'n/a')} | "
+                     f"{evm.get('verifyGas', 'n/a')} |")
     summary_path = DEMO_OUT / "zk-oracle-summary.md"
     summary_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"\nALL ORACLES PASSED! Summary written to {summary_path}")

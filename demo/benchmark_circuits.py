@@ -1,0 +1,106 @@
+"""Rotate fresh processes on identical verified application keys and a dense blob."""
+
+import argparse
+import hashlib
+import json
+import math
+import platform
+import statistics
+import subprocess
+from pathlib import Path
+
+from application_circuits import CASES, KEYS, verify_applications
+from verify_bls import trusted_setup
+from verify_zk import BLS_FR, DEMO_OUT, ROOT, SNARKJS_VERSION, ensure_native_cli, ensure_oracles
+
+
+def fixtures(cli, cache):
+    manifest = KEYS / "manifest.json"
+    if not manifest.exists():
+        return verify_applications(cli, cache)
+    rows = json.loads(manifest.read_text(encoding="utf-8"))
+    expected = [(curve, name, protocol) for curve, names in CASES.items()
+                for name in names for protocol in ("groth16", "plonk")]
+    if [(row["curve"], row["name"], row["protocol"]) for row in rows] != expected:
+        raise ValueError("Application set changed. Regenerate with demo/verify_zk.py.")
+    for row in rows:
+        for field in ("key", "witness"):
+            path = KEYS / row[field]
+            if path.parent != KEYS or hashlib.sha256(path.read_bytes()).hexdigest() != row[field + "_sha256"]:
+                raise ValueError("Fixture mismatch. Regenerate with demo/verify_zk.py.")
+    return rows
+
+
+def measure(cli, target, mode, key, witness):
+    if target == "native":
+        command = [cli, "bench-application", mode, key, witness]
+    else:
+        runtime = ("snarkjs" if target == "snarkjs" else
+                   ROOT / "_build" / target / "release/build/cmd/wasmbench/wasmbench.wasm")
+        command = ["node", "--no-warnings", ROOT / "demo/benchmark_runner.cjs",
+                   runtime, mode, key, witness]
+    output = subprocess.check_output(command, cwd=ROOT, timeout=1800, encoding="utf-8")
+    sample = json.loads(output)
+    numeric = {"load", "prove", "verify"}
+    if mode == "blob":
+        numeric.update(("commit", "compute", "auth", "recover"))
+    if target != "snarkjs" and len(sample["sha256"]) != 64:
+        raise ValueError("Missing proof digest")
+    if not all(math.isfinite(sample[k]) and sample[k] > 0 for k in numeric):
+        raise ValueError(f"Invalid sample {sample}")
+    return sample
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--iters", type=int, default=3)
+    parser.add_argument("--baseline-cli", type=Path, help="Also time an earlier native bench-application binary")
+    args = parser.parse_args()
+    if args.iters < 3:
+        parser.error("Use at least three samples")
+    cli = ensure_native_cli()
+    cache = ensure_oracles()
+    subprocess.run(["moon", "build", "--target", "wasm,wasm-gc", "--release", "--deny-warn",
+                    "cmd/wasmbench"], cwd=ROOT, check=True)
+    cases = fixtures(cli, cache)
+    blob = KEYS / "blob.bin"
+    blob.write_bytes(b"".join((int.from_bytes(hashlib.sha256(i.to_bytes(4, "big")).digest(), "big")
+                               % BLS_FR).to_bytes(32, "big") for i in range(4096)))
+    cases.append({"name": "blob", "protocol": "KZG"})
+    report = dict(machine=platform.platform(), processor=platform.processor(),
+                  node=subprocess.check_output(["node", "-v"], text=True).strip(),
+                  moon=subprocess.check_output(["moon", "version"], text=True).strip(),
+                  snarkjs=SNARKJS_VERSION, iterations=args.iters, cases=cases)
+    for row in cases:
+        native = {"native": cli}
+        if args.baseline_cli:
+            native["before"] = args.baseline_cli.resolve()
+        targets = [*native, "wasm", "wasm-gc"]
+        if row["name"] == "blob":
+            mode, key, witness = "blob", trusted_setup(), blob
+        else:
+            mode = row["curve"] + "-" + row["protocol"]
+            key, witness = KEYS / row["key"], KEYS / row["witness"]
+            targets.append("snarkjs")
+        samples = row["samples"] = {t: [] for t in targets}
+        for i in range(args.iters):
+            offset = i % len(targets)
+            for target in targets[offset:] + targets[:offset]:
+                actual = "native" if target == "before" else target
+                sample = measure(native.get(target, cli), actual, mode, key, witness)
+                if target != "snarkjs":
+                    digest = sample.pop("sha256")
+                    if row.setdefault("sha256", digest) != digest:
+                        raise ValueError("Inconsistent proof digest")
+                samples[target].append(sample)
+                print(row["name"], mode, i + 1, target, sample, flush=True)
+        row["median_ms"] = {
+            target: {k: statistics.median(x[k] for x in values) for k in values[0]}
+            for target, values in samples.items()
+        }
+        print("PASS", row["name"], mode, row["median_ms"], flush=True)
+    (DEMO_OUT / "benchmark-circuits.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
