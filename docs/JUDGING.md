@@ -8,6 +8,16 @@
 
 [一键脚本](../demo/quickstart_verify.py) · [在线 Studio](https://sam-hui-dot.github.io/moon-zk/) · [Z15 跨端与 EVM 实测](#z15-应用实测) · [电路构造与边界](conformance.md#sprint-z14-application-circuits)
 
+## Studio 本机浏览器实测
+
+Microsoft Edge 159.0.4402.55 无头运行，测试对象为 `demo/build_web.py` 生成并通过 `127.0.0.1` 提供的本地 Studio。浏览器执行了八个 BN254 Groth16 预设和两个共享 SRS 的 BN254 PLONK 电路，核对了 40 份下载文件，并拒绝了修改后的证明和公开输入。BLS12-381 页签通过 Groth16 和共享 SRS 的双电路 PLONK 验证，保留 65 格后恢复的全部 128 格逐字节一致，直接提交 63 格则显示至少需要 64 格。
+
+| `console_errors` | `page_errors` | `request_failed` | `non_200` |
+| ---: | ---: | ---: | ---: |
+| 0 | 0 | 0 | 0 |
+
+本地构建后运行 `node demo/studio_browser.js` 复测。安装 Pillow 10.1+ 后运行 `python3 demo/make_demo_gif.py`，脚本会操作同一个本地 Studio 并重新录制动图。[回归脚本](../demo/studio_browser.js) · [演示动图](demo.gif)
+
 ## 第 1 分钟 · 看两条曲线各自验证了什么
 
 moon-zk 用纯 MoonBit 实现两条曲线的 Optimal Ate 配对。[根库](../moon.pkg)只导入 MoonBit 标准库，第三方依赖为零。[命令行工具](../cmd/main/moon.pkg)另用 `moonbitlang/async` 读写文件。

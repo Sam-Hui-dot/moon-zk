@@ -70,7 +70,7 @@
     }
     .grid {
       display: grid;
-      grid-template-columns: 330px 1fr;
+      grid-template-columns: 330px minmax(0, 1fr);
       gap: 20px;
     }
     @media (max-width: 920px) { .grid { grid-template-columns: 1fr; } }
@@ -154,7 +154,7 @@
     #cell-map .sampled { background: var(--accent); }
     #cell-map .restored { background: var(--pass); }
     .hidden { display: none; }
-    .json-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .json-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     @media (max-width: 720px) { .json-grid { grid-template-columns: 1fr; } }
   </style>
 </head>
@@ -270,7 +270,7 @@
         <div class="subtitle">Keep a random sample from a local 128-cell extension. Reed–Solomon recovery needs at least 64 cells. This demo compares bytes with the original, without KZG authentication.</div>
         <div class="field">
           <label for="sample-count">Cells to keep · <output id="kept" for="sample-count">64</output> / 128</label>
-          <input id="sample-count" type="range" min="64" max="127" value="64">
+          <input id="sample-count" type="range" min="63" max="127" value="64">
         </div>
         <div id="cell-map" role="img" aria-label="128 cells before sampling"></div>
         <div class="subtitle"><span style="color:var(--accent)">■ Sampled</span> &nbsp; <span style="color:var(--pass)">■ Recovered</span> &nbsp; · &nbsp; 2,048 bytes per cell</div>
@@ -535,7 +535,7 @@
         tile.className = sampled.has(i) ? 'sampled' : 'restored';
         tile.title = 'Cell ' + i + ' · ' + tile.className;
       });
-      const message = sampled.size + ' sampled, ' + (128 - sampled.size) + ' recovered. All 128 match. 63-cell attempt rejected.';
+      const message = sampled.size + ' sampled, ' + (128 - sampled.size) + ' recovered. All 128 match byte for byte. 63-cell attempt rejected.';
       cellMap.setAttribute('aria-label', message);
       return message;
     });

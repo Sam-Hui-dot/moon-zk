@@ -235,7 +235,7 @@ fn prove_plonk_json(
     "public": @moon-zk.public_inputs_to_snarkjs_json(public),
     "summary": @moon-zk.render_report_json(summary),
     "r1cs_svg": Json::string(@moon-zk.render_r1cs_svg(r1cs)),
-    "pairing_svg": Json::string(""),
+    "pairing_svg": Json::string(plonk_pairing_svg(verified)),
     "solidity": Json::string(@moon-zk.export_plonk_solidity_verifier(pk.vk)),
     "calldata": Json::string(
       @moon-zk.export_plonk_solidity_calldata(proof, public),
@@ -243,6 +243,29 @@ fn prove_plonk_json(
     "text": Json::string(@moon-zk.render_report_text(summary)),
     "markdown": Json::string(@moon-zk.render_report_markdown(summary)),
   }).stringify()
+}
+
+///|
+fn plonk_pairing_svg(verified : Bool) -> String {
+  let result = if verified { "VERIFIED (PASS)" } else { "REJECTED (FAIL)" }
+  let color = if verified { "#86efac" } else { "#fca5a5" }
+  let diagram =
+    #|<svg class="moon-zk-pairing" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 170" width="820" height="170" role="img" aria-label="BN254 PLONK pairing verification">
+    #|<rect width="820" height="170" rx="12" fill="#0f172a" stroke="#334155" stroke-width="2"/>
+    #|<g font-family="ui-monospace, monospace">
+    #|<text x="24" y="32" fill="#f8fafc" font-size="17" font-weight="700">BN254 PLONK Pairing Verification</text>
+  diagram +
+  "<text x=\"796\" y=\"32\" text-anchor=\"end\" fill=\"\{color}\" font-size=\"15\" font-weight=\"700\">\{result}</text>" +
+  (
+    #|<rect x="24" y="51" width="376" height="69" rx="8" fill="#1e293b" stroke="#38bdf8"/>
+    #|<rect x="420" y="51" width="376" height="69" rx="8" fill="#1e293b" stroke="#a78bfa"/>
+    #|<text x="40" y="77" fill="#7dd3fc" font-size="15">e(P, [1]₂)</text>
+    #|<text x="436" y="77" fill="#c4b5fd" font-size="15">e(Q, [τ]₂)</text>
+    #|<text x="40" y="101" fill="#e2e8f0" font-size="13">P: linearized commitments and openings</text>
+    #|<text x="436" y="101" fill="#e2e8f0" font-size="13">Q = −Wxi − u · Wxiw</text>
+    #|<text x="24" y="147" fill="#e2e8f0" font-size="14">Required: e(P, [1]₂) · e(Q, [τ]₂) = 1 in GT</text>
+    #|</g></svg>
+  )
 }
 
 ///|
@@ -258,12 +281,13 @@ pub fn verify_snarkjs_bundle_json(
       let vk = @moon-zk.plonk_vk_from_snarkjs_str(vk_json)
       let public = @moon-zk.public_inputs_from_snarkjs_str(public_json)
       let proof = @moon-zk.plonk_proof_from_snarkjs_str(proof_json)
+      let verified = @moon-zk.plonk_verify(vk, public, proof)
       return Json::object({
         "ok": Json::boolean(true),
-        "verified": Json::boolean(@moon-zk.plonk_verify(vk, public, proof)),
+        "verified": Json::boolean(verified),
         "num_public": Json::number(public.length().to_double()),
         "protocol": Json::string("PLONK"),
-        "pairing_svg": Json::string(""),
+        "pairing_svg": Json::string(plonk_pairing_svg(verified)),
       }).stringify()
     }
     let vk = @moon-zk.vk_from_snarkjs_str(vk_json)

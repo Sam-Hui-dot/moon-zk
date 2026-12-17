@@ -1,5 +1,9 @@
 # moon-zk
 
+![moon-zk Studio 演示](docs/demo.gif)
+
+动图由仓库脚本驱动真实本地 Studio 自动生成。构建后运行 `python3 demo/make_demo_gif.py` 即可重新录制。
+
 ## 评审 30 秒快速上手
 
 在仓库根目录执行 `python3 demo/quickstart_verify.py`。本机缓存初始化参数后用时 17.86 秒。需 Python 3.11+、MoonBit 和 Native 编译工具链。首次运行需联网下载带 SHA-256 校验的以太坊初始化参数，编译和下载会影响总用时。看到 `PASS 65/128`、四条负例和最后的 `PASS core build` 即通过。
@@ -443,11 +447,12 @@ python3 demo/benchmark.py
 python3 demo/build_web.py
 npm install --prefix demo/out/playwright --no-save --no-package-lock playwright
 node demo/studio_browser.js
+python3 demo/make_demo_gif.py  # Requires Pillow 10.1+ and installed Microsoft Edge.
 ```
 
 The Sprint Z2 arithmetic run covers 112,992 operation vectors, including full-width limb products, raw Montgomery encodings and reductions, all three BN254 extension fields, Jacobian group operations, and signed Pippenger MSM in both groups. The [conformance record](docs/conformance.md#sprint-z2-regression-checks) lists the per-operation counts and minimized regression cases.
 
-The headless Studio test serves the Pages files over loopback HTTP. It runs all eight Groth16 presets and two PLONK presets using a browser worker, inspects the exports and rejects changed public inputs. You can pass an authenticated SRS and a matching native EdDSA PLONK proof directory as additional arguments, for example `node demo/studio_browser.js msedge ceremony.ptau eddsa-plonk`. Use `chrome` in place of `msedge` to launch installed Chrome.
+The headless test serves the local Studio build on `127.0.0.1`. It runs all eight BN254 Groth16 presets, both shared-SRS BN254 PLONK circuits, the BLS12-381 Groth16 and PLONK demos, and the PeerDAS 65-cell recovery and 63-cell rejection. It verifies the downloaded Solidity contracts, calldata and diagrams and asserts zero browser and HTTP errors. Install the local Playwright package only if it is missing. You can pass an authenticated SRS and a matching native EdDSA PLONK proof directory with `node demo/studio_browser.js msedge ceremony.ptau eddsa-plonk`. Use `chrome` in place of `msedge` to launch installed Chrome.
 
 ## Z15 application benchmarks
 
