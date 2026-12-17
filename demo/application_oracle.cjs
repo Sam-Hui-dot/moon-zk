@@ -28,5 +28,17 @@ const write = (name, value) => fs.writeFileSync(path.join(out, name + '.json'), 
     assert.equal(await verify(signals, reference.proof), true);
     write('proof', reference.proof);
     write('tampered', tamper(reference.proof));
+    if (protocol === 'plonk') {
+        // Distinct, freshly blinded proofs for the eight-proof benchmark.
+        const batch = [[vk, signals, reference.proof]];
+        const count = vk.curve === 'bn128' ? 4 : 8;
+        while (batch.length < count) {
+            const next = await api.prove(key, witness);
+            assert.deepEqual(next.publicSignals, signals);
+            assert.equal(await verify(signals, next.proof), true);
+            batch.push([vk, signals, next.proof]);
+        }
+        write('batch', batch);
+    }
     process.exit(0);
 })().catch(error => { console.error(error); process.exit(1); });

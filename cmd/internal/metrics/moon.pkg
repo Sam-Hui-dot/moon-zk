@@ -1,5 +1,6 @@
 import {
   "Sam-Hui-dot/moon-zk" @zk,
   "moonbitlang/core/bench",
+  "moonbitlang/core/json",
   "moonbitlang/core/encoding/utf8",
 }

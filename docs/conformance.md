@@ -4,7 +4,7 @@
 
 | Standard / Ecosystem Target | Implemented Scope | Verification Oracle |
 | --- | --- | --- |
-| **BN254 (`alt_bn128`) Arithmetic** | 4-limb `UInt64` Montgomery fields, extension tower, G1/G2 Jacobian group arithmetic, and signed Pippenger MSM | `demo/verify_arith_fuzz.py`, field and group unit tests, EIP-197, and `snarkjs` |
+| **BN254 (`alt_bn128`) Arithmetic** | 4-limb `UInt64` Montgomery fields, extension tower, G1/G2 Jacobian arithmetic, BN254 G1 GLV and signed Pippenger MSM | `demo/verify_arith_fuzz.py`, field and group unit tests, EIP-197, and `snarkjs` |
 | **Ethereum EIP-196 & EIP-197** | `ecAdd (0x06)`, `ecMul (0x07)`, `ecPairing (0x08)`, strict canonical `< p`, on-curve, and $G_2$ prime-order subgroup checks | `pairing_test.mbt` + `demo/verify_zk.py` (7/7 vectors) |
 | **BLS12-381 arithmetic and pairing** | Six-limb Fp, four-limb Fr, extension tower, signed MSM, compressed points, quick subgroup checks and Optimal Ate | bls_wbtest.mbt and Python big integers |
 | **Ethereum EIP-2537 (Pectra)** | All seven byte ABI operations including both RFC 9380 maps | 928 fixed Geth vectors |
@@ -16,6 +16,7 @@
 | **BLS12-381 Groth16** | R1CS and witness propagation, FFT/QAP, subgroup MSM, setup, proving, single and batch verification, binary iden3 and snarkjs JSON | [Z11](#sprint-z11-bls12-381-groth16), `bls_groth16_test.mbt`, `bls_groth16_wbtest.mbt` and `bls_zkey_test.mbt` |
 | **BN254 Groth16 zk-SNARK & Batch Verify** | `groth16_setup`, `groth16_prove` (signed Pippenger MSM + Coset FFT), `groth16_verify`, Fiat-Shamir randomized `groth16_verify_batch` | `groth16_test.mbt`, `v020_test.mbt`, bidirectional `snarkjs@0.7.4` |
 | **`iden3` Binary `.r1cs` (v1) & `.wtns` (v2)** | BN254 rank-1 constraints with no custom gate definitions or uses (`encode_iden3_r1cs`, `decode_iden3_r1cs`, `encode_iden3_wtns`, `decode_iden3_wtns`) | `v020_test.mbt` round-trip, `correctness_test.mbt` malformed formats, and `demo/verify_zk.py` (1-, 96-, and 132-constraint fixtures) |
+| **Dual-curve PLONK batches** | Heterogeneous circuit keys with one common verifier point, per-proof checks and one randomized pairing equation | [Z15](#sprint-z15-glv-and-plonk-batches), `plonk_batch_wbtest.mbt`, `demo/verify_zk.py` |
 | **snarkjs PLONK `.zkey` v1** | BN254 and BLS12-381, full 14-section decoding and re-encoding, direct proving with an external witness and VK export | [Z13](#sprint-z13-binary-plonk-keys), `plonk_zkey_test.mbt`, `plonk_zkey_wbtest.mbt`, `demo/verify_zk.py` |
 | **snarkjs Groth16 `.zkey` v1** | Ten-section BN254 decoder with lossless round-trip, canonical field and subgroup checks, and direct Groth16 proving with external `.wtns` v2 | `zkey_test.mbt` and `demo/verify_zk.py` with contributed keys at 96, 132 and 989 constraints |
 | **BN254 Poseidon Sponge & Merkle Gadgets** | Grain-LFSR `t=3, R_F=8, R_P=57, alpha=5`, Cauchy MDS, `CircuitBuilder::poseidon2`, arbitrary-depth `circuit_merkle_poseidon` | `v020_test.mbt` + CLI `prove poseidon_merkle` |
@@ -23,7 +24,7 @@
 
 ## BLS12-381 oracle totals
 
-The native release [oracle](../demo/verify_bls.py) passed **2,048/2,048** cases. The 1,367 standards and compatibility checks comprise 1,359 upstream vectors and eight local checks. The other 681 use an independent Python reference. The Z11 Groth16 and Z12–Z13 PLONK interoperability checks run separately in `zk-oracle`.
+The native release [oracle](../demo/verify_bls.py) passed **2,048/2,048** cases. The 1,367 standards and compatibility checks comprise 1,359 upstream vectors and eight local checks. The other 681 use an independent Python reference. The Z11 Groth16 and Z12–Z15 PLONK interoperability checks run separately in `zk-oracle`.
 
 | Source | Passed |
 | --- | ---: |
@@ -34,6 +35,26 @@ The native release [oracle](../demo/verify_bls.py) passed **2,048/2,048** cases.
 | Python arithmetic and encoding | 681 |
 
 The Z5–Z7 totals, timings and test counts below describe those individual runs. Use Z10 for the latest same-host comparison.
+
+## Sprint Z15 GLV and PLONK batches
+
+### BN254 G1
+
+With BN seed x = 4965661367192848881, let a = 2x + 1, b = 6x² + 2x and c = a + b. The scalar modulus r equals a² + bc. For λ = b/a mod r, both (a, c) and (b, −a) map to zero under (u, v) ↦ u + λv mod r. Their determinant is −r. Multiplying the generator (1, 2) by λ selects the matching β from its x coordinate. The [white-box tests](../glv_wbtest.mbt) check β³ = 1, β ≠ 1, λ² + λ + 1 = 0 and compare (βX, Y) with independent bitwise multiplication on the generator and sampled points.
+
+[The split](../glv.mbt) subtracts round(ka/r) and round(kc/r) multiples of the two basis vectors from (k, 0). Both residual magnitudes are below 2¹²⁶. Integer reciprocal products give lower estimates. Exact remainders decide rounding. Tests reconstruct 8,192 deterministic random scalars plus boundary values including 0, 1, r−1, ±λ and both sides of the rounding thresholds. The raw U256 API also covers r and 2²⁵⁶−1. This is variable-time arithmetic.
+
+Single multiplication shares an odd-multiple table across two signed wNAF streams. Signed Pippenger selects the window after splitting active terms. From 2,048 active terms it pairs affine bucket inputs using a reusable queue, with one inversion per group of independent sums. Equal x coordinates take the doubling or cancellation path. Tests compare bitwise sums through 2,048 inputs and a 32,768-input repetition of that reference.
+
+PLONK key import still checks each of the eight commitments separately after batch normalization. For monomial points P₀ through Pₙ and the existing SRS challenge c, the recurrence check computes L = P₁ + cP₂ + … + cⁿ⁻¹Pₙ. The second sum is exactly P₀ + cL − cⁿPₙ. This saves one full MSM with the same challenge, endpoints and pairing equation. The prover shares inverse FFT twiddles across wires and the grand product, limits coset powers to the longest input and batch-normalizes wire and quotient commitments.
+
+### Verification contract
+
+`plonk_verify_batch` and `bls_plonk_verify_batch` take ordered triples of a trusted VK, public inputs and a proof. An empty batch or a different `tau_g2` fails. Each VK, public arity, field encoding, point and subgroup is checked before aggregation. Canonical infinity is valid for commitments to zero. The ordinary PLONK challenges are recomputed per item. The verifier expresses the two G1 terms as the usual linearized MSM and −Wxi − u·Wxiw.
+
+The outer Keccak-256 transcript starts with `moon-zk/plonk-batch/bn254/v1` or `moon-zk/plonk-batch/bls12381/v1` and the batch length. Each item contributes a VK digest (power, public count, k1, k2, tau and eight fixed commitments), the public count and inputs, nine proof points and six evaluations. Lengths and counters are little-endian u32. Scalars are big-endian. Points use EIP-196/197 on BN254 and compressed encodings on BLS12-381. Each weight hashes `moon-zk/plonk-weight/v1`, the full transcript digest, the zero-based index and a retry counter. Only integers in [1, r−1] are accepted. Sampling fails closed after 1,024 attempts. Distributing these weights over the two MSMs yields one two-pair Miller loop and one final exponentiation.
+
+[Tests](../plonk_batch_wbtest.mbt) exercise batches of 1, 2, 4 and 8, including mixed circuits. They reject a changed signal at each position, changes to all nine commitment/opening points and all six evaluations, malformed fields, degenerate keys and independently valid proofs with different verifier points. The [oracle](../demo/verify_zk.py) uses two circuits per curve with one shared ceremony for the multiplication and multiplication-chain keys. MoonBit checks two snarkjs proofs, six MoonBit proofs and the combined eight, then rejects an altered signal in each batch. snarkjs 0.7.4 independently checks the MoonBit proofs one at a time.
 
 ## Sprint Z14 application circuits
 
@@ -55,45 +76,74 @@ The external BLS12-381 fixture computes `H(H(0, 1234567), 789)` with private mes
 
 `python3 demo/verify_zk.py` creates fresh snarkjs 0.7.4 power-14 BN254 and power-11 BLS12-381 transcripts. Each has two local demo contributions and each Groth16 key has two Phase-2 contributions. snarkjs checks the prepared transcripts, witnesses and contributed Groth16 keys. Both provers consume the same key and witness per row. MoonBit checks byte-for-byte round trips of both files. The oracle compares every exported VK field, checks both proof directions and independently changes each public signal and a proof point. The BN254 PLONK CLI accepts `--solidity` after `--check-roundtrip` to emit the verifier and calldata from the imported key.
 
-BN254 now rejects identity, generator and negated generator at the KZG verifier point, SRS constructor and PLONK VK boundary. Tests recompute all powers and fixed commitments at both degenerate values. They also check direct VK rejection and a valid control. These checks cannot prove that a ceremony trapdoor was discarded. The four targets passed `moon check --deny-warn` and `moon test --deny-warn` (102 each on Wasm and Native, 96 each on WasmGC and JS). The BN254 Python differential run passed 112,992 cases with 112,168 distinct inputs. The BLS oracle passed 2,048 cases including 681 Python arithmetic and encoding checks.
+BN254 now rejects identity, generator and negated generator at the KZG verifier point, SRS constructor and PLONK VK boundary. Tests recompute all powers and fixed commitments at both degenerate values. They also check direct VK rejection and a valid control. These checks cannot prove that a ceremony trapdoor was discarded. The four targets passed `moon check --deny-warn` and `moon test --deny-warn` (106 each on Wasm and Native, 100 each on WasmGC and JS). The BN254 Python differential run passed 112,992 cases with 112,168 distinct inputs. The BLS oracle passed 2,048 cases including 681 Python arithmetic and encoding checks.
 
-### Application timings and EVM execution
+### Z15 application timings and EVM execution
 
-Windows 11 x64, Core Ultra 9 275HX, MoonBit 0.1.20261126 Release and Node 24.14.1, 2026-12-16. Each cell shows **load / prove / verify in ms**. Three fresh processes per target and case, rotated in order, median per stage. Inputs start in memory. Timings exclude startup and setup ceremonies. Some samples overlapped other local checks.
+Windows 11 x64, Core Ultra 9 275HX, MoonBit 0.1.20261126 Release and Node 24.14.1, 2026-12-17. The Native comparison runs Z14 (`8127451`) and Z15 on the same fresh keys and witnesses. Each cell gives **load / prove / verify** in ms or the corresponding speedups (Z14 time divided by Z15 time). Values below 1× indicate a slowdown. Each stage takes the median of three fresh processes in rotating order. Inputs start in memory. Startup and ceremonies are excluded. Some samples overlapped other local checks, so small differences can reflect system load.
 
-| Circuit | Native | Wasm | WasmGC | snarkjs 0.7.4 |
+| Circuit | Z14 Native | Z15 Native | Z14 / Z15 | snarkjs 0.7.4 |
 | --- | ---: | ---: | ---: | ---: |
-| BN254 Merkle D8 · Groth16 | 785.11 / 872.58 / 15.94 | 975.18 / 1,933.77 / 25.98 | 1,065.53 / 2,116.25 / 27.57 | 7.62 / 168.98 / 12.14 |
-| BN254 Merkle D8 · PLONK | 4,526.53 / 4,338.11 / 14.75 | 8,664.25 / 10,312.81 / 24.88 | 9,513.31 / 10,251.55 / 20.93 | 1.44 / 3,690.67 / 17.84 |
-| BN254 EdDSA · Groth16 | 2,306.66 / 1,932.07 / 15.94 | 3,615.64 / 3,829.12 / 28.12 | 3,860.29 / 4,351.46 / 25.30 | 5.92 / 260.64 / 10.58 |
-| BN254 EdDSA · PLONK | 9,379.97 / 9,036.86 / 12.88 | 16,239.80 / 18,955.73 / 22.69 | 18,617.72 / 18,200.49 / 19.00 | 1.41 / 7,054.53 / 14.88 |
-| BLS12-381 Poseidon · Groth16 | 487.17 / 215.71 / 6.51 | 1,841.57 / 832.44 / 30.68 | 2,222.45 / 1,161.87 / 30.75 | 6.30 / 79.61 / 10.34 |
-| BLS12-381 Poseidon · PLONK | 1,265.30 / 996.61 / 8.78 | 4,580.52 / 3,374.11 / 34.03 | 5,982.56 / 4,504.32 / 34.78 | 0.88 / 786.66 / 16.49 |
+| BN254 Merkle D8 · Groth16 | 737.52 / 1,050.04 / 16.71 | 768.91 / 776.79 / 13.99 | 0.96× / 1.35× / 1.19× | 6.66 / 304.15 / 13.23 |
+| BN254 Merkle D8 · PLONK | 4,483.01 / 5,196.22 / 15.72 | 3,268.95 / 4,268.07 / 12.79 | 1.37× / 1.22× / 1.23× | 1.58 / 5,252.24 / 17.91 |
+| BN254 EdDSA · Groth16 | 2,256.90 / 2,426.80 / 17.05 | 2,408.98 / 1,943.72 / 14.62 | 0.94× / 1.25× / 1.17× | 6.41 / 310.70 / 12.48 |
+| BN254 EdDSA · PLONK | 8,088.71 / 8,222.43 / 11.86 | 5,582.23 / 6,396.34 / 11.28 | 1.45× / 1.29× / 1.05× | 1.34 / 6,016.83 / 12.12 |
+| BLS12-381 Poseidon · Groth16 | 474.52 / 201.88 / 6.46 | 456.63 / 213.16 / 6.63 | 1.04× / 0.95× / 0.97× | 6.28 / 75.13 / 9.93 |
+| BLS12-381 Poseidon · PLONK | 1,272.35 / 969.61 / 8.18 | 1,157.19 / 933.29 / 8.06 | 1.10× / 1.04× / 1.01× | 0.86 / 796.39 / 15.48 |
+
+| Circuit | Z15 Wasm | Z15 WasmGC |
+| --- | ---: | ---: |
+| BN254 Merkle D8 · Groth16 | 1,122.29 / 1,562.36 / 28.32 | 1,966.80 / 2,992.20 / 40.63 |
+| BN254 Merkle D8 · PLONK | 6,077.49 / 7,537.97 / 22.52 | 10,266.25 / 12,197.41 / 27.35 |
+| BN254 EdDSA · Groth16 | 3,776.23 / 3,229.68 / 26.18 | 6,426.51 / 4,794.00 / 30.70 |
+| BN254 EdDSA · PLONK | 9,761.28 / 11,845.87 / 19.95 | 12,892.65 / 14,719.86 / 18.98 |
+| BLS12-381 Poseidon · Groth16 | 1,656.21 / 796.38 / 25.75 | 1,965.17 / 1,016.58 / 30.43 |
+| BLS12-381 Poseidon · PLONK | 4,562.53 / 3,637.26 / 34.38 | 6,118.57 / 4,562.03 / 37.97 |
+
+BN254 PLONK loading improved by 1.37× and 1.45×, and proving by 1.22× and 1.29×. Both BN254 Groth16 provers also ran faster, though key loading took about 4% and 7% longer. BLS12-381 Groth16 proving and verification were slightly slower.
 
 MoonBit loads and validates the entire key. snarkjs exports the VK after initializing its curve, then reads the proving sections and witness inside `prove`. The load columns measure different work. Compare the full path with that in mind. The two WebAssembly builds run in Node V8. The benchmark uses fixed blinding only for checking MoonBit proof digests across targets. Interoperability tests use fresh randomness.
 
-| Operation (ms) | Native | Wasm | WasmGC | snarkjs 0.7.4 |
+**Eight PLONK proofs, individual → batch (ms).** Each process warms both paths on the same eight distinct snarkjs proofs, then alternates timing order across trials. JSON decoding is excluded. BN254 combines four Merkle D8 and four EdDSA proofs. BLS12-381 uses eight independently blinded chained Poseidon proofs. snarkjs 0.7.4 provides individual verification only. Each speedup divides the two medians for that MoonBit target.
+
+| 8 × PLONK | Native | Wasm | WasmGC | snarkjs 0.7.4 × 8 |
 | --- | ---: | ---: | ---: | ---: |
-| Shared setup | 1,480.10 | 5,422.57 | 7,157.11 | N/A |
-| Blob · commit | 152.33 | 605.63 | 882.53 | N/A |
-| Blob · prove | 157.49 | 614.33 | 882.81 | N/A |
-| Blob · verify | 8.29 | 29.09 | 31.97 | N/A |
-| PeerDAS · compute 128 cells + proofs | 3,883.56 | 14,675.42 | 19,157.12 | N/A |
-| PeerDAS · authenticate 65 | 43.61 | 139.56 | 184.20 | N/A |
-| PeerDAS · recover 128 + proofs | 799.39 | 2,979.00 | 3,976.88 | N/A |
+| BN254 | 104.90 → 29.59 (3.55×) | 157.35 → 48.81 (3.22×) | 292.60 → 77.70 (3.77×) | 83.95 |
+| BLS12-381 | 86.08 → 45.81 (1.88×) | 341.28 → 177.24 (1.93×) | 649.70 → 370.67 (1.75×) | 145.69 |
+
+| Operation (ms) | Z14 Native | Z15 Native | Z15 Wasm | Z15 WasmGC |
+| --- | ---: | ---: | ---: | ---: |
+| Shared setup | 1,608.10 | 1,369.12 | 5,769.44 | 5,908.02 |
+| Blob · commit | 152.54 | 135.79 | 627.22 | 863.48 |
+| Blob · prove | 155.51 | 139.38 | 621.89 | 856.14 |
+| Blob · verify | 7.84 | 7.55 | 30.27 | 32.96 |
+| PeerDAS · compute 128 cells + proofs | 3,908.06 | 3,798.60 | 15,138.82 | 18,098.42 |
+| PeerDAS · authenticate 65 | 43.91 | 40.65 | 148.42 | 177.46 |
+| PeerDAS · recover 128 + proofs | 821.94 | 824.97 | 3,169.26 | 3,899.63 |
 
 The shared setup is the pinned Fulu text file. All 4,096 field elements come from SHA-256 of their four-byte big-endian index reduced modulo Fr. Cell generation includes first-use FK20 work. Authentication binds odd indices plus index 64 to one commitment before recovery. All 128 regenerated cells and proofs must match. snarkjs 0.7.4 exposes neither blob KZG nor PeerDAS.
 
 | BN254 | Runtime B | CREATE gas | Verify gas |
 | --- | ---: | ---: | ---: |
-| Merkle D8 · Groth16 | 1,313 | 262,904 | 196,283 |
+| Merkle D8 · Groth16 | 1,314 | 263,104 | 196,283 |
 | Merkle D8 · PLONK | 6,159 | 1,233,079 | 285,949 |
 | EdDSA · Groth16 | 1,686 | 337,572 | 209,303 |
-| EdDSA · PLONK | 6,162 | 1,233,679 | 291,653 |
+| EdDSA · PLONK | 6,161 | 1,233,479 | 291,653 |
 
 Local Shanghai EVM execution with solc 0.8.30 (optimizer 200 runs) and @ethereumjs/vm 8.1.1. Bytes refer to deployed runtime code. Gas excludes transaction intrinsic and calldata gas. New ceremony keys can change bytecode and gas. BLS12-381 has no Solidity deployment in this run.
 
-**BN254 G2 import.** EdDSA Groth16 key validation repeatedly computes [x]Q. A width-4 non-adjacent expansion of the fixed BN parameter uses four odd multiples per point. Tests compare it with generic multiplication on subgroup and non-subgroup points. The five-run alternating Native comparison used a separate contributed key with the same witness. Median load fell from 3,696.91 to 3,138.65 ms (15.10%). Proving changed from 2,638.82 to 2,706.70 ms and verification from 28.04 to 21.17 ms. All ten proof SHA-256 values were `4b96750e6723738f8f59fd55446f6c11e025e9a5ca495ecdd00e4de10d607faf`.
+**Earlier Z14 G2 import comparison.** EdDSA Groth16 key validation repeatedly computes [x]Q. A width-4 non-adjacent expansion of the fixed BN parameter uses four odd multiples per point. Tests compare it with generic multiplication on subgroup and non-subgroup points. The five-run alternating Native comparison used a separate contributed key with the same witness. Median load fell from 3,696.91 to 3,138.65 ms (15.10%). Proving changed from 2,638.82 to 2,706.70 ms and verification from 28.04 to 21.17 ms. All ten proof SHA-256 values were `4b96750e6723738f8f59fd55446f6c11e025e9a5ca495ecdd00e4de10d607faf`.
+
+**Fixed-blinding regression.** Each SHA-256 covers the serialized MoonBit proof JSON. Z15 Native reproduced all six archived Z14 digests on their original keys. In the second column of digests, the new ceremony changed the keys. For each row Z14 Native, Z15 Native, Wasm and WasmGC agreed in every trial. Each entry is the common digest for the builds tested on that specific key.
+
+| Circuit | Retained Z14 inputs | Fresh Z15 inputs |
+| --- | ---: | ---: |
+| BN254 Merkle D8 · Groth16 | `958c864cf13c2dd4dda613dd92d35ae2dc000698ad39b47c28756bc02b244d44` | `3fdfdc28f87eebb9134e10923ee494ece478b04d560742309ff7f6680455e1c4` |
+| BN254 Merkle D8 · PLONK | `85de5a8814a78d8b22b9b5ce395e56d33441ea2ada2ffa97001cf16e251aa261` | `1ec82bf7ec38728891203f1c987cee556e667444a373430090a2b72b6af8ce30` |
+| BN254 EdDSA · Groth16 | `7a20e1c40b6d1a976f5c0fefebbfb856b4b5bb59237c995ea09ea135708144f6` | `6b12e0eedf7253e546dbba2c98f63983fca30ac95c52e2455b80beb1b7a8b2a9` |
+| BN254 EdDSA · PLONK | `cf59a977a7b978879eaec057d345e44f4dc4468a2884f8336c5d61575cf89b2a` | `05478a3427f98d60bd20e9343323f88a23551075d5410d777051c991dc7f5c73` |
+| BLS12-381 Poseidon · Groth16 | `6e3c57bd45ff127234c0c97e2a4776aa0c9c3adeced90f7f80baba35555e1c9b` | `38b123cf536e16ac9c5f6336b44fcf7e88308b2887e47649fef9cd3196ff6ea5` |
+| BLS12-381 Poseidon · PLONK | `d280e5ad80eee0d44b17550265050644d4256dab1dc3b59746d0d5c6023cd30e` | `746ddaf77a0b634220f8ece0cf5afe4d6c2d9ad1912d16ab6146cf617be3d80d` |
 
 Run `python3 demo/benchmark_circuits.py` after the oracle. It checks input digests in `demo/out/application-keys`, creates fixtures if absent and writes all samples to `demo/out/benchmark-circuits.json`. Use `--baseline-cli PATH` with a second Native binary supporting `bench-application` to include it in the rotation.
 

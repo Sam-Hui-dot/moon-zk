@@ -125,6 +125,8 @@ pub fn bls_plonk_prove_zkey(BlsPlonkZkey, Array[BlsFr], BytesView) -> BlsPlonkPr
 
 pub fn bls_plonk_verify(BlsPlonkVerificationKey, Array[BlsFr], BlsPlonkProof) -> Bool
 
+pub fn bls_plonk_verify_batch(Array[(BlsPlonkVerificationKey, Array[BlsFr], BlsPlonkProof)]) -> Bool
+
 pub fn bls_plonk_vk_from_snarkjs_str(String) -> BlsPlonkVerificationKey raise ZkError
 
 pub fn bls_plonk_vk_to_snarkjs_json(BlsPlonkVerificationKey) -> @json.Json
@@ -366,6 +368,8 @@ pub fn plonk_prove_zkey(PlonkZkey, Array[Fr], BytesView) -> PlonkProof raise ZkE
 pub fn plonk_setup(KzgSrs, PlonkCircuit) -> PlonkProvingKey raise ZkError
 
 pub fn plonk_verify(PlonkVerificationKey, Array[Fr], PlonkProof) -> Bool
+
+pub fn plonk_verify_batch(Array[(PlonkVerificationKey, Array[Fr], PlonkProof)]) -> Bool
 
 pub fn plonk_vk_from_snarkjs_str(String) -> PlonkVerificationKey raise ZkError
 

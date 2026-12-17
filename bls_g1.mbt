@@ -294,8 +294,8 @@ fn BlsG1Projective::mul_subgroup(
     return self.scalar_mul_u256(a)
   }
   let bits = a.bit_length().max(b.bit_length())
-  let lo = bls_wnaf(a, bits)
-  let hi = bls_wnaf(b, bits)
+  let lo = glv_wnaf(a, bits)
+  let hi = glv_wnaf(b, bits)
   let table = self.odd_multiples()
   let mut acc = BlsG1Projective::identity()
   for i = bits; i >= 0; i = i - 1 {
@@ -331,7 +331,7 @@ pub fn BlsG1Projective::scalar_mul_u256(
     return acc
   }
   let table = self.odd_multiples()
-  let digits = bls_wnaf(s, bits)
+  let digits = glv_wnaf(s, bits)
   let mut acc = BlsG1Projective::identity()
   for i = bits; i >= 0; i = i - 1 {
     acc = acc.double()

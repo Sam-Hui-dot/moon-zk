@@ -1,4 +1,4 @@
-"""Rotate fresh processes on identical verified application keys and a dense blob."""
+"""Rotate fresh processes over six keys, two eight-proof batches and a dense blob."""
 
 import argparse
 import hashlib
@@ -28,6 +28,13 @@ def fixtures(cli, cache):
             path = KEYS / row[field]
             if path.parent != KEYS or hashlib.sha256(path.read_bytes()).hexdigest() != row[field + "_sha256"]:
                 raise ValueError("Fixture mismatch. Regenerate with demo/verify_zk.py.")
+    if not any("batch_sha256" in row for row in rows):
+        return verify_applications(cli, cache)  # Upgrade pre-batch fixtures.
+    for curve in CASES:
+        path = KEYS / f"{curve}-batch.json"
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if not any(row["curve"] == curve and row.get("batch_sha256") == digest for row in rows):
+            raise ValueError("Batch mismatch. Regenerate with demo/verify_zk.py.")
     return rows
 
 
@@ -42,7 +49,9 @@ def measure(cli, target, mode, key, witness):
     output = subprocess.check_output(command, cwd=ROOT, timeout=1800, encoding="utf-8")
     sample = json.loads(output)
     numeric = {"load", "prove", "verify"}
-    if mode == "blob":
+    if mode.endswith("-batch"):
+        numeric = {"individual"} if target == "snarkjs" else {"individual", "batch"}
+    elif mode == "blob":
         numeric.update(("commit", "compute", "auth", "recover"))
     if target != "snarkjs" and len(sample["sha256"]) != 64:
         raise ValueError("Missing proof digest")
@@ -67,16 +76,22 @@ def main():
     blob.write_bytes(b"".join((int.from_bytes(hashlib.sha256(i.to_bytes(4, "big")).digest(), "big")
                                % BLS_FR).to_bytes(32, "big") for i in range(4096)))
     cases.append({"name": "blob", "protocol": "KZG"})
+    batches = [dict(name=curve + "-batch", curve=curve, protocol="plonk", proofs=8)
+               for curve in CASES]
     report = dict(machine=platform.platform(), processor=platform.processor(),
                   node=subprocess.check_output(["node", "-v"], text=True).strip(),
                   moon=subprocess.check_output(["moon", "version"], text=True).strip(),
-                  snarkjs=SNARKJS_VERSION, iterations=args.iters, cases=cases)
-    for row in cases:
+                  snarkjs=SNARKJS_VERSION, iterations=args.iters, cases=cases, batches=batches)
+    for row in batches + cases:
         native = {"native": cli}
-        if args.baseline_cli:
+        batch = row.get("proofs") == 8
+        if args.baseline_cli and not batch:
             native["before"] = args.baseline_cli.resolve()
         targets = [*native, "wasm", "wasm-gc"]
-        if row["name"] == "blob":
+        if batch:
+            mode, key = row["name"], KEYS / (row["name"] + ".json")
+            targets.append("snarkjs")
+        elif row["name"] == "blob":
             mode, key, witness = "blob", trusted_setup(), blob
         else:
             mode = row["curve"] + "-" + row["protocol"]
@@ -84,6 +99,8 @@ def main():
             targets.append("snarkjs")
         samples = row["samples"] = {t: [] for t in targets}
         for i in range(args.iters):
+            if batch:
+                witness = "batch-first" if i % 2 else "single-first"
             offset = i % len(targets)
             for target in targets[offset:] + targets[:offset]:
                 actual = "native" if target == "before" else target
@@ -98,6 +115,12 @@ def main():
             target: {k: statistics.median(x[k] for x in values) for k in values[0]}
             for target, values in samples.items()
         }
+        if batch:
+            row["speedup"] = {t: v["individual"] / v["batch"] for t, v in row["median_ms"].items()
+                              if "batch" in v}
+        elif "before" in samples:
+            row["speedup"] = {k: row["median_ms"]["before"][k] / v
+                              for k, v in row["median_ms"]["native"].items()}
         print("PASS", row["name"], mode, row["median_ms"], flush=True)
     (DEMO_OUT / "benchmark-circuits.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 

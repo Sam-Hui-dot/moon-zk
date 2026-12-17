@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createRequire } = require('node:module');
 const [runtime, mode, key, input] = process.argv.slice(2);
-const data = [Buffer.from(mode), fs.readFileSync(key), fs.readFileSync(input)];
+const data = [Buffer.from(mode), fs.readFileSync(key), mode.endsWith('-batch') ? Buffer.from(input) : fs.readFileSync(input)];
 
 async function run() {
     if (runtime !== 'snarkjs') {
@@ -31,6 +31,22 @@ async function run() {
     const snarkjs = load('snarkjs');
     const [curve, protocol] = mode.split('-');
     const field = await load('ffjavascript').getCurveFromName(curve);
+    if (protocol === 'batch') {
+        // 0.7.4 exposes individual verification only.
+        const rows = JSON.parse(data[1]);
+        assert.equal(rows.length, 8);
+        async function verifyAll() {
+            for (const [vk, signals, proof] of rows) {
+                assert.equal(await snarkjs.plonk.verify(vk, signals, proof), true);
+            }
+        }
+        await verifyAll();
+        const start = performance.now();
+        await verifyAll();
+        console.log(JSON.stringify({individual: performance.now() - start}));
+        await field.terminate();
+        return;
+    }
     // snarkjs reads additional sections inside prove. Its public API does
     // not expose a reusable decoded proving key. Both files start in RAM.
     const zkey = new Uint8Array(data[1]);

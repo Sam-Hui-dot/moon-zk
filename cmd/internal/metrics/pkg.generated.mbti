@@ -3,9 +3,12 @@ package "Sam-Hui-dot/moon-zk/cmd/internal/metrics"
 
 import {
   "Sam-Hui-dot/moon-zk",
+  "moonbitlang/core/json",
 }
 
 // Values
+pub fn batch(Bool, String, Bool?) -> @json.Json raise @moon-zk.ZkError
+
 pub fn measure(Bytes, Bytes, Bytes) -> String raise @moon-zk.ZkError
 
 // Errors

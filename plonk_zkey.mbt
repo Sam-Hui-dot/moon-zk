@@ -51,8 +51,11 @@ pub fn plonk_zkey_from_bytes(data : BytesView) -> PlonkZkey raise ZkError {
     raise ZkError::InvalidZkey("inconsistent PLONK monomial powers")
   }
   let fixed_poly = tables.coefficients[:8].to_owned()
-  for i, poly in fixed_poly {
-    if kzg_commit(srs, poly) != fixed_commitments[i] {
+  let computed = g1_batch_to_affine(
+    fixed_poly.map(poly => kzg_commit_projective(srs, poly)),
+  )
+  for i, point in computed {
+    if point != fixed_commitments[i] {
       raise ZkError::InvalidZkey("inconsistent PLONK commitment \{i}")
     }
   }

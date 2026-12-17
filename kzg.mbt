@@ -17,6 +17,10 @@ pub fn KzgSrs::verifier_point(self : KzgSrs) -> G2Affine {
 
 ///|
 fn G2Affine::valid_tau(self : G2Affine) -> Bool {
+  self.x.c0.v.cmp(fp_modulus) < 0 &&
+  self.x.c1.v.cmp(fp_modulus) < 0 &&
+  self.y.c0.v.cmp(fp_modulus) < 0 &&
+  self.y.c1.v.cmp(fp_modulus) < 0 &&
   !self.is_identity() &&
   self != G2Affine::generator() &&
   self != G2Affine::generator().neg() &&
@@ -166,9 +170,20 @@ pub fn kzg_validate_srs(srs : KzgSrs) -> Bool {
   if challenge.is_zero() {
     return false
   }
-  let weights = fr_powers(challenge, count).map(Fr::to_u256)
-  let left = g1_msm_raw(srs.powers[1:].to_owned(), weights[:]).to_affine()
-  let right = g1_msm_raw(srs.powers[:count].to_owned(), weights[:]).to_affine()
+  // L = P1 + c P2 + ... + c^(n-1) Pn. The very same recurrence
+  // check has R = P0 + c L - c^n Pn, saving a second full MSM.
+  let weights = fr_powers(challenge, count)
+  let last = weights[count - 1] * challenge
+  let sum = g1_msm_raw(srs.powers[1:].to_owned(), weights.map(Fr::to_u256)[:])
+  let pair = g1_batch_to_affine([
+    sum,
+    sum
+    .scalar_mul(challenge)
+    .add_mixed(srs.powers[0])
+    .sub(srs.powers[count].scalar_mul(last)),
+  ])
+  let left = pair[0]
+  let right = pair[1]
   multi_pairing_check([(left, G2Affine::generator()), (right.neg(), srs.tau_g2)])
 }
 
@@ -198,11 +213,19 @@ fn polynomial_divide_linear(poly : Array[Fr], point : Fr) -> (Array[Fr], Fr) {
 
 ///|
 pub fn kzg_commit(srs : KzgSrs, poly : Array[Fr]) -> G1Affine raise ZkError {
+  kzg_commit_projective(srs, poly).to_affine()
+}
+
+///|
+fn kzg_commit_projective(
+  srs : KzgSrs,
+  poly : Array[Fr],
+) -> G1Projective raise ZkError {
   if poly.length() > srs.powers.length() {
     raise ZkError::InvalidInput("polynomial exceeds KZG SRS degree")
   }
   let raw = poly.map(Fr::to_u256)
-  g1_msm_raw(srs.powers[:poly.length()].to_owned(), raw[:]).to_affine()
+  g1_msm_raw(srs.powers[:poly.length()].to_owned(), raw[:])
 }
 
 ///|

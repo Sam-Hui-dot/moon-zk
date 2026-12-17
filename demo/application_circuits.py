@@ -222,8 +222,18 @@ def verify_applications(cli, cache):
                 cases.append(CeremonyCircuit(name, len(fixture.constraints), len(fixture.witness),
                                              fixture.public, r1cs, witness))
             run_ceremony(cache, directory, cases, curve, 14 if curve == "bn128" else 11)
+            batch = []
             for case in cases:
                 for protocol in ("groth16", "plonk"):
                     rows.append(verify_pair(cli, cache, case, curve, protocol, directory / "prepared.ptau"))
+                path = case.r1cs.parent / "reference-plonk" / "batch.json"
+                batch.extend(json.loads(path.read_text()))
+            assert len(batch) == len({json.dumps(p, sort_keys=True) for _, _, p in batch}) == 8
+            target = KEYS / f"{curve}-batch.json"
+            target.write_text(json.dumps(batch), encoding="utf-8")
+            prefix = "" if curve == "bn128" else "bls-"
+            assert run_cli(cli, prefix + "plonk-verify-batch", str(target)) == "true"
+            rows[-1]["batch_sha256"] = hashlib.sha256(target.read_bytes()).hexdigest()
+            print(f"  [PASS] {curve} eight distinct snarkjs application proofs in one batch", flush=True)
     (KEYS / "manifest.json").write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
     return rows

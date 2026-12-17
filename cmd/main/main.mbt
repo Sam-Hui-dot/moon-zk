@@ -17,6 +17,7 @@ let usage : String =
   #|moon-zk plonk-setup <circuit|FILE.r1cs> --srs FILE --out-dir NEW_DIR
   #|moon-zk plonk-prove <circuit|FILE.r1cs> --srs FILE [--witness FILE.wtns | --inputs FILE | circuit flags] --out-dir NEW_DIR
   #|moon-zk plonk-verify <vk.json> <public.json> <proof.json>
+  #|moon-zk [bls-]plonk-verify-batch BATCH.json
   #|moon-zk bench-application MODE KEY INPUT
   #|moon-zk bench-dual CIRCUIT --srs FILE --iters N
   #|moon-zk bench-kzg SRS --degree N --iters N
@@ -944,6 +945,22 @@ async fn run(args : Array[String]) -> Int32 {
     Some("plonk-setup") => cmd_plonk(args, false)
     Some("plonk-prove") => cmd_plonk(args, true)
     Some("plonk-verify") => cmd_plonk_verify(args)
+    Some("plonk-verify-batch" | "bls-plonk-verify-batch") => {
+      guard args is [name, path] else {
+        raise @moon-zk.ZkError::InvalidInput(usage)
+      }
+      let ok = @metrics.batch(
+        name == "bls-plonk-verify-batch",
+        @fs.read_file(path).text(),
+        None,
+      )
+      println(ok.stringify())
+      if ok is True {
+        0
+      } else {
+        1
+      }
+    }
     Some("bench-application") => {
       guard args is [_, mode, key, input] else {
         raise @moon-zk.ZkError::InvalidInput(usage)
@@ -952,7 +969,11 @@ async fn run(args : Array[String]) -> Int32 {
         @metrics.measure(
           @utf8.encode(mode),
           @fs.read_file(key).binary(),
-          @fs.read_file(input).binary(),
+          if mode == "bn128-batch" || mode == "bls12381-batch" {
+            @utf8.encode(input)
+          } else {
+            @fs.read_file(input).binary()
+          },
         ),
       )
       0

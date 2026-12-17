@@ -205,7 +205,7 @@ fn PlonkQuotient::compute(
   let omega_ext = Fr::root_of_unity(self.power + 2)
   let shift = Fr::multiplicative_generator()
   let twiddles = fr_powers(omega_ext, size / 2)
-  let shift_powers = fr_powers(shift, size)
+  let shift_powers = fr_powers(shift, n + 3)
   fn on_coset(poly : Array[Fr]) -> Array[Fr] {
     let result = Array::make(size, Fr::zero())
     for i, coeff in poly {
@@ -367,19 +367,28 @@ pub fn plonk_prove(
   let (wires_eval, public) = pk.circuit.fill_wires(witness, n)
   // 1. Commit to the three blinded witness polynomials.
   let wires = []
-  let wire_commitments = []
+  let wire_points = []
+  let inverse = fr_powers(omega.inv().unwrap(), n / 2)
+  let scale = Fr::from_int(n).inv().unwrap()
+  fn interpolate(a : Array[Fr]) -> Unit {
+    radix2_fft_in_place(a, inverse)
+    for i in 0..<n {
+      a[i] *= scale
+    }
+  }
   for i, table in wires_eval {
     let poly = table.copy()
-    ifft_in_place(poly, omega)
+    interpolate(poly)
     let blinded = plonk_blind(poly, masks[2 * i:2 * i + 2])
     wires.push(blinded)
-    wire_commitments.push(kzg_commit(srs, blinded))
+    wire_points.push(kzg_commit_projective(srs, blinded))
   }
+  let wire_commitments = g1_batch_to_affine(wire_points)
   // 2. Commit to the blinded permutation grand product.
   let beta = plonk_beta(vk, public, wire_commitments)
   let gamma = plonk_hash([beta], [])
   let z_eval = plonk_grand_product(pk, wires_eval, omega, beta, gamma)
-  ifft_in_place(z_eval, omega)
+  interpolate(z_eval)
   let z = plonk_blind(z_eval, masks[6:9])
   let z_commit = kzg_commit(srs, z)
   // 3. Split and blind the quotient with cancellation across boundaries.
@@ -404,7 +413,9 @@ pub fn plonk_prove(
   t2[0] -= masks[9]
   t2.push(masks[10])
   t3[0] -= masks[10]
-  let ts = [kzg_commit(srs, t1), kzg_commit(srs, t2), kzg_commit(srs, t3)]
+  let ts = g1_batch_to_affine(
+    [t1, t2, t3].map(poly => kzg_commit_projective(srs, poly)),
+  )
   // 4. Evaluate the five same-point queries and the shifted grand product.
   let xi = plonk_hash([alpha], ts)
   let queries = [
@@ -469,6 +480,23 @@ pub fn plonk_prove(
 }
 
 ///|
+fn Fr::canonical(self : Fr) -> Bool {
+  self.v.cmp(fr_modulus) < 0
+}
+
+///|
+// Zero polynomials can legitimately commit to canonical infinity.
+fn G1Affine::valid_commitment(self : G1Affine) -> Bool {
+  self == G1Affine::identity() ||
+  (
+    !self.infinity &&
+    self.x.v.cmp(fp_modulus) < 0 &&
+    self.y.v.cmp(fp_modulus) < 0 &&
+    self.is_on_curve()
+  )
+}
+
+///|
 fn PlonkVerificationKey::check(
   self : PlonkVerificationKey,
 ) -> Unit raise ZkError {
@@ -477,11 +505,13 @@ fn PlonkVerificationKey::check(
     self.num_public < 0 ||
     self.num_public > 1 << self.power ||
     self.fixed_commitments.length() != 8 ||
+    !self.k1.canonical() ||
+    !self.k2.canonical() ||
     !self.tau_g2.valid_tau() {
     raise ZkError::InvalidProof("invalid PLONK verification key")
   }
   for point in self.fixed_commitments {
-    if !point.is_on_curve() {
+    if !point.valid_commitment() {
       raise ZkError::InvalidProof("invalid PLONK fixed commitment")
     }
   }
@@ -515,13 +545,40 @@ fn plonk_verify_checked(
   public : Array[Fr],
   proof : PlonkProof,
 ) -> Bool raise ZkError {
+  let (points, weights, u) = plonk_equation(vk, public, proof)
+  let lhs = g1_msm(points, weights)
+  let rhs = proof.wxi.to_projective() + proof.wxiw.scalar_mul(u)
+  multi_pairing_check([
+    (lhs.to_affine(), G2Affine::generator()),
+    (rhs.neg().to_affine(), vk.tau_g2),
+  ])
+}
+
+///|
+// Return the unscaled MSM for P and the coefficient u for
+// Q = -Wxi - u*Wxiw. Single and batch verification share all checks.
+fn plonk_equation(
+  vk : PlonkVerificationKey,
+  public : Array[Fr],
+  proof : PlonkProof,
+) -> (Array[G1Affine], Array[Fr], Fr) raise ZkError {
   vk.check()
   if public.length() != vk.num_public {
-    return false
+    raise ZkError::InvalidProof("invalid PLONK item")
+  }
+  for x in public {
+    if !x.canonical() {
+      raise ZkError::InvalidProof("invalid PLONK item")
+    }
+  }
+  for x in proof.evaluations() {
+    if !x.canonical() {
+      raise ZkError::InvalidProof("invalid PLONK item")
+    }
   }
   for point in proof.commitments() {
-    if !point.is_on_curve() {
-      return false
+    if !point.valid_commitment() {
+      raise ZkError::InvalidProof("invalid PLONK item")
     }
   }
   let omega = Fr::root_of_unity(vk.power)
@@ -566,10 +623,99 @@ fn plonk_verify_checked(
   weights.push(xi)
   weights.push(xi * omega * u)
   weights.push(-value)
-  let lhs = g1_msm(points, weights)
-  let rhs = proof.wxi.to_projective() + proof.wxiw.scalar_mul(u)
-  multi_pairing_check([
-    (lhs.to_affine(), G2Affine::generator()),
-    (rhs.neg().to_affine(), vk.tau_g2),
-  ])
+  (points, weights, u)
+}
+
+///|
+// Independent rejection samples in [1,r). The seed already binds the
+// curve, ordered batch length and every validated VK, input and proof.
+fn plonk_batch_weight(
+  seed : Bytes,
+  index : Int32,
+  modulus : U256,
+) -> U256 raise ZkError {
+  for attempt in 0..<1024 {
+    let buf = Buffer()
+    buf.write_bytesview(b"moon-zk/plonk-weight/v1"[:])
+    buf.write_bytesview(seed[:])
+    write_u32_le(buf, index.reinterpret_as_uint())
+    write_u32_le(buf, attempt.reinterpret_as_uint())
+    let x = U256::from_be_bytes(keccak256(buf.to_bytes()[:])[:])
+    if !x.is_zero() && x.cmp(modulus) < 0 {
+      return x
+    }
+  }
+  raise ZkError::InvalidProof("PLONK batch weight sampling failed")
+}
+
+///|
+/// Verify a nonempty ordered batch against trusted circuit keys.
+/// Different circuits may share one tau_g2. Mixed tau_g2 is rejected.
+pub fn plonk_verify_batch(
+  items : Array[(PlonkVerificationKey, Array[Fr], PlonkProof)],
+) -> Bool {
+  plonk_batch_checked(items) catch {
+    _ => false
+  }
+}
+
+///|
+fn plonk_batch_checked(
+  items : Array[(PlonkVerificationKey, Array[Fr], PlonkProof)],
+) -> Bool raise ZkError {
+  if items.is_empty() {
+    return false
+  }
+  let tau = items[0].0.tau_g2
+  let transcript = Buffer()
+  transcript.write_bytesview(b"moon-zk/plonk-batch/bn254/v1"[:])
+  write_u32_le(transcript, items.length().reinterpret_as_uint())
+  let equations = []
+  for (vk, public, proof) in items {
+    if vk.tau_g2 != tau {
+      return false
+    }
+    equations.push(plonk_equation(vk, public, proof))
+    let key = Buffer()
+    write_u32_le(key, vk.power.reinterpret_as_uint())
+    write_u32_le(key, vk.num_public.reinterpret_as_uint())
+    key.write_bytesview(vk.k1.to_be_bytes()[:])
+    key.write_bytesview(vk.k2.to_be_bytes()[:])
+    key.write_bytesview(vk.tau_g2.to_eip197_bytes()[:])
+    for p in vk.fixed_commitments {
+      key.write_bytesview(p.to_eip196_bytes()[:])
+    }
+    transcript.write_bytesview(keccak256(key.to_bytes()[:])[:])
+    write_u32_le(transcript, public.length().reinterpret_as_uint())
+    for x in public {
+      transcript.write_bytesview(x.to_be_bytes()[:])
+    }
+    for p in proof.commitments() {
+      transcript.write_bytesview(p.to_eip196_bytes()[:])
+    }
+    for x in proof.evaluations() {
+      transcript.write_bytesview(x.to_be_bytes()[:])
+    }
+  }
+  // Distribute rho over the two linear combinations before either MSM.
+  let seed = keccak256(transcript.to_bytes()[:])
+  let left = []
+  let ls = []
+  let right = []
+  let rs = []
+  for i, eq in equations {
+    let (points, weights, u) = eq
+    let rho = Fr::from_u256(plonk_batch_weight(seed, i, fr_modulus))
+    for j, p in points {
+      left.push(p)
+      ls.push(rho * weights[j])
+    }
+    right.push(items[i].2.wxi)
+    right.push(items[i].2.wxiw)
+    rs.push(-rho)
+    rs.push(-rho * u)
+  }
+  let p = g1_msm(left, ls).to_affine()
+  let q = g1_msm(right, rs).to_affine()
+  multi_pairing_check([(p, G2Affine::generator()), (q, tau)])
 }

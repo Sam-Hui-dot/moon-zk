@@ -1093,12 +1093,32 @@ const assert = require('node:assert/strict'), snarkjs = require('snarkjs');
             "reverse": chain.name, "rows": rows}
 
 
+def verify_plonk_batches(cli, prefix, scratch, sources, prime):
+    """snarkjs verifies each proof independently. MoonBit checks the same set in one pairing."""
+    def item(base):
+        return [json.loads((base / f"{part}.json").read_text())
+                for part in ("verification_key", "public", "proof")]
+
+    reference = [item(base) for base in sources]
+    native = [item(base / f"native-{i}") for base in sources for i in range(3)]
+    path = scratch / "batch.json"
+    for batch in (reference, native, reference + native):
+        path.write_text(json.dumps(batch))
+        assert run_cli(cli, prefix + "plonk-verify-batch", str(path)) == "true"
+        changed = json.loads(path.read_text())
+        signals = changed[-1][1]
+        signals[0] = str((int(signals[0]) + 1) % prime)
+        path.write_text(json.dumps(changed))
+        assert run_cli(cli, prefix + "plonk-verify-batch", str(path), expected=1) == "false"
+    print("  [PASS] two circuits, snarkjs / native / mixed PLONK batches and tamper rejection")
+
+
 def verify_plonk_zkeys(cli: Path, cache: Path, scratch: Path, ptau: Path, prime: int) -> list[dict]:
     """Use the same snarkjs key for both provers, including chained additions."""
     curve, prefix = ("bn128", "") if prime == FR_MODULUS else ("bls12381", "bls-")
     print(f"=== {curve} binary PLONK zkeys / snarkjs@{SNARKJS_VERSION} ===")
     scratch.mkdir()
-    rows, bundles = [], []
+    rows, bundles, sources = [], [], []
     oracle = ["node", str(ROOT / "demo" / "verify_plonk.cjs"), str(cache)]
     for fixture in (mul_fixture(1), multiplication_chain_fixture(16, prime), mul_fixture(0)):
         base = scratch / fixture.name
@@ -1134,6 +1154,7 @@ def verify_plonk_zkeys(cli: Path, cache: Path, scratch: Path, ptau: Path, prime:
             bundles.append(out)
         assert len(proofs) == 3
         if fixture.public:
+            sources.append(base)
             signals, proof = base / "public.json", base / "proof.json"
             assert json.loads(signals.read_text()) == fixture.public
             verify = [prefix + "plonk-verify", str(exported)]
@@ -1161,6 +1182,7 @@ def verify_plonk_zkeys(cli: Path, cache: Path, scratch: Path, ptau: Path, prime:
         print(f"  [PASS] {fixture.name}, byte round trip, full VK, wrong witness rejected, "
               f"reverse={bool(fixture.public)}, median ms {times}")
     subprocess.run([*oracle, "verify", *map(str, bundles)], cwd=ROOT, check=True, timeout=120)
+    verify_plonk_batches(cli, prefix, scratch, sources, prime)
     return rows
 
 

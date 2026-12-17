@@ -550,23 +550,41 @@ fn bls_plonk_verify_checked(
   public : Array[BlsFr],
   proof : BlsPlonkProof,
 ) -> Bool raise ZkError {
+  let (points, weights, u) = bls_plonk_equation(vk, public, proof)
+  let lhs = bls_g1_msm_raw(points, weights, subgroup=true)
+  let rhs = proof.wxi.to_projective() +
+    proof.wxiw.to_projective().mul_subgroup(u.to_u256())
+  bls_multi_pairing([
+    (lhs.to_affine(), BlsG2::generator()),
+    (rhs.neg().to_affine(), vk.tau_g2),
+  ]).is_one()
+}
+
+///|
+// Return the unscaled MSM for P and the coefficient u for
+// Q = -Wxi - u*Wxiw. Single and batch verification share all checks.
+fn bls_plonk_equation(
+  vk : BlsPlonkVerificationKey,
+  public : Array[BlsFr],
+  proof : BlsPlonkProof,
+) -> (Array[BlsG1], Array[BlsFr], BlsFr) raise ZkError {
   vk.check()
   if public.length() != vk.num_public {
-    return false
+    raise ZkError::InvalidProof("invalid PLONK item")
   }
   for x in public {
     if !x.canonical() {
-      return false
+      raise ZkError::InvalidProof("invalid PLONK item")
     }
   }
   for x in proof.evaluations() {
     if !x.canonical() {
-      return false
+      raise ZkError::InvalidProof("invalid PLONK item")
     }
   }
   for point in proof.commitments() {
     if !point.valid_commitment() {
-      return false
+      raise ZkError::InvalidProof("invalid PLONK item")
     }
   }
   let omega = bls_snarkjs_root(vk.power)
@@ -613,11 +631,77 @@ fn bls_plonk_verify_checked(
   weights.push(xi)
   weights.push(xi * omega * u)
   weights.push(-value)
-  let lhs = bls_g1_msm_raw(points, weights, subgroup=true)
-  let rhs = proof.wxi.to_projective() +
-    proof.wxiw.to_projective().mul_subgroup(u.to_u256())
-  bls_multi_pairing([
-    (lhs.to_affine(), BlsG2::generator()),
-    (rhs.neg().to_affine(), vk.tau_g2),
-  ]).is_one()
+  (points, weights, u)
+}
+
+///|
+/// Verify a nonempty ordered batch against trusted circuit keys.
+/// Different circuits may share one tau_g2. Mixed tau_g2 is rejected.
+pub fn bls_plonk_verify_batch(
+  items : Array[(BlsPlonkVerificationKey, Array[BlsFr], BlsPlonkProof)],
+) -> Bool {
+  bls_plonk_batch_checked(items) catch {
+    _ => false
+  }
+}
+
+///|
+fn bls_plonk_batch_checked(
+  items : Array[(BlsPlonkVerificationKey, Array[BlsFr], BlsPlonkProof)],
+) -> Bool raise ZkError {
+  if items.is_empty() {
+    return false
+  }
+  let tau = items[0].0.tau_g2
+  let transcript = Buffer()
+  transcript.write_bytesview(b"moon-zk/plonk-batch/bls12381/v1"[:])
+  write_u32_le(transcript, items.length().reinterpret_as_uint())
+  let equations = []
+  for (vk, public, proof) in items {
+    if vk.tau_g2 != tau {
+      return false
+    }
+    equations.push(bls_plonk_equation(vk, public, proof))
+    let key = Buffer()
+    write_u32_le(key, vk.power.reinterpret_as_uint())
+    write_u32_le(key, vk.num_public.reinterpret_as_uint())
+    key.write_bytesview(vk.k1.to_be_bytes()[:])
+    key.write_bytesview(vk.k2.to_be_bytes()[:])
+    key.write_bytesview(vk.tau_g2.to_compressed()[:])
+    for p in vk.fixed_commitments {
+      key.write_bytesview(p.to_compressed()[:])
+    }
+    transcript.write_bytesview(keccak256(key.to_bytes()[:])[:])
+    write_u32_le(transcript, public.length().reinterpret_as_uint())
+    for x in public {
+      transcript.write_bytesview(x.to_be_bytes()[:])
+    }
+    for p in proof.commitments() {
+      transcript.write_bytesview(p.to_compressed()[:])
+    }
+    for x in proof.evaluations() {
+      transcript.write_bytesview(x.to_be_bytes()[:])
+    }
+  }
+  // Distribute rho over the two linear combinations before either MSM.
+  let seed = keccak256(transcript.to_bytes()[:])
+  let left = []
+  let ls = []
+  let right = []
+  let rs = []
+  for i, eq in equations {
+    let (points, weights, u) = eq
+    let rho = BlsFr::from_u256(plonk_batch_weight(seed, i, bls_fr_modulus))
+    for j, p in points {
+      left.push(p)
+      ls.push(rho * weights[j])
+    }
+    right.push(items[i].2.wxi)
+    right.push(items[i].2.wxiw)
+    rs.push(-rho)
+    rs.push(-rho * u)
+  }
+  let p = bls_g1_msm_raw(left, ls, subgroup=true).to_affine()
+  let q = bls_g1_msm_raw(right, rs, subgroup=true).to_affine()
+  bls_multi_pairing([(p, BlsG2::generator()), (q, tau)]).is_one()
 }

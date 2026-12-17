@@ -286,31 +286,48 @@ pub fn G1Projective::sub(
 }
 
 ///|
-/// Scalar multiplication [s]P using 4-bit fixed window.
+/// Variable-time joint width-5 wNAF. BN254 G1 has cofactor one.
 pub fn G1Projective::scalar_mul_u256(
   self : G1Projective,
   s : U256,
 ) -> G1Projective {
-  if self.is_identity() || s.is_zero() {
+  let mut k = s
+  while k.cmp(fr_modulus) >= 0 {
+    k = k.sub_borrow(fr_modulus).1
+  }
+  if self.is_identity() || k.is_zero() {
     return G1Projective::identity()
   }
-  let table : FixedArray[G1Projective] = FixedArray::make(
-    16,
-    G1Projective::identity(),
-  )
-  table[1] = self
-  for i = 2; i < 16; i = i + 1 {
-    table[i] = table[i - 1].add(self)
+  if k.bit_length() <= 16 {
+    let mut acc = self
+    for i = k.bit_length() - 2; i >= 0; i = i - 1 {
+      acc = acc.double()
+      if k.bit(i) {
+        acc = acc.add(self)
+      }
+    }
+    return acc
+  }
+  let ((a, neg_a), (b, neg_b)) = bn_glv_split(k)
+  let bits = a.bit_length().max(b.bit_length())
+  let da = glv_wnaf(a, bits)
+  let db = glv_wnaf(b, bits)
+  let two = self.double()
+  let odd = [self]
+  for i in 1..<8 {
+    odd.push(odd[i - 1].add(two))
   }
   let mut acc = G1Projective::identity()
-  let top = (s.bit_length() - 1) & -4
-  for offset = top; offset >= 0; offset = offset - 4 {
-    if offset != top {
-      acc = acc.double().double().double().double()
+  for i = bits; i >= 0; i = i - 1 {
+    acc = acc.double()
+    if da[i] != 0 {
+      let p = odd[da[i].abs() / 2]
+      acc = if (da[i] < 0) != neg_a { acc.sub(p) } else { acc.add(p) }
     }
-    let digit = s.window(offset, 4)
-    if digit != 0 {
-      acc = acc.add(table[digit])
+    if db[i] != 0 {
+      let p = odd[db[i].abs() / 2]
+      let q = { ..p, x: p.x.mul(bn_glv_beta), }
+      acc = if (db[i] < 0) != neg_b { acc.sub(q) } else { acc.add(q) }
     }
   }
   acc
@@ -346,46 +363,95 @@ fn g1_msm_raw(
   bases : Array[G1Affine],
   scalars : ArrayView[U256],
 ) -> G1Projective {
-  let active : Array[(G1Affine, U256)] = []
-  let mut bits = 0
+  let identity = G1Projective::identity()
+  let mut count = 0
   for i, base in bases {
-    let s = scalars[i]
-    if !base.infinity && !s.is_zero() {
-      active.push((base, s))
-      bits = bits.max(s.bit_length())
+    if !base.infinity && !scalars[i].is_zero() {
+      count += 1
     }
   }
-  let identity = G1Projective::identity()
-  if active.length() < 8 {
+  if count < 8 {
     let mut acc = identity
-    for (base, s) in active {
-      acc = acc.add(base.to_projective().scalar_mul_u256(s))
+    for i, base in bases {
+      if !base.infinity && !scalars[i].is_zero() {
+        acc = acc.add(base.to_projective().scalar_mul_u256(scalars[i]))
+      }
     }
     return acc
   }
-
-  let width = msm_window_width(active.length())
+  let split = count <= 0x3fffffff
+  let capacity = if split { 2 * count } else { count }
+  let points : Array[G1Affine] = Array(capacity~)
+  let digits : Array[U256] = Array(capacity~)
+  let mut bits = 0
+  fn push(p : G1Affine, k : U256, neg : Bool) -> Unit {
+    if !k.is_zero() {
+      points.push(if neg { p.neg() } else { p })
+      digits.push(k)
+      bits = bits.max(k.bit_length())
+    }
+  }
+  for i, base in bases {
+    let k = scalars[i]
+    if base.infinity || k.is_zero() {
+      continue
+    }
+    if split && k.bit_length() > 128 {
+      let ((a, sa), (b, sb)) = bn_glv_split(k)
+      push(base, a, sa)
+      push(base.phi(), b, sb)
+    } else {
+      push(base, k, false)
+    }
+  }
+  let n = points.length()
+  let width = if n >= 49152 {
+    13
+  } else if n >= 16384 {
+    12
+  } else if n >= 8192 {
+    11
+  } else {
+    msm_window_width(n)
+  }
   let bucket_count = 1 << (width - 1)
   let buckets = FixedArray::make(bucket_count, identity)
-  let negatives = active.map(pair => pair.0.neg())
+  let negatives = points.map(G1Affine::neg)
+  let batch = if n >= 2048 {
+    Some(AffineBuckets::new(bucket_count))
+  } else {
+    None
+  }
   // The extra bit allows the highest signed digit to carry.
   let top = bits / width * width
   let mut total = identity
   for offset = top; offset >= 0; offset = offset - width {
-    for _ in 0..<width {
-      total = total.double()
+    if offset != top {
+      for _ in 0..<width {
+        total = total.double()
+      }
     }
     let mut highest = 0
-    for i, pair in active {
-      let (base, scalar) = pair
+    for i, scalar in digits {
       let digit = scalar.signed_window(offset, width)
-      if digit > 0 {
-        buckets[digit - 1] = buckets[digit - 1].add_mixed(base)
-        highest = highest.max(digit)
-      } else if digit < 0 {
-        buckets[-digit - 1] = buckets[-digit - 1].add_mixed(negatives[i])
-        highest = highest.max(-digit)
+      if digit == 0 {
+        continue
       }
+      let b = digit.abs() - 1
+      let p = if digit > 0 { points[i] } else { negatives[i] }
+      highest = highest.max(b + 1)
+      match batch {
+        Some(q) => {
+          q.push(b, p, buckets)
+          if q.size == q.left.length() {
+            q.reduce(buckets)
+          }
+        }
+        None => buckets[b] = buckets[b].add_mixed(p)
+      }
+    }
+    if batch is Some(q) {
+      q.finish(buckets, highest)
     }
     let mut running = identity
     let mut window_sum = identity

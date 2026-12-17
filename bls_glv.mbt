@@ -39,7 +39,7 @@ fn bls_split_seed(k : U256) -> (UInt64, UInt64) {
 ///|
 // Width-5 non-adjacent form. The spare top position absorbs the
 // last carry. Recode the scalar without shifting a U256 at each bit.
-fn bls_wnaf(k : U256, bits : Int32) -> FixedArray[Int32] {
+fn glv_wnaf(k : U256, bits : Int32) -> FixedArray[Int32] {
   let digits = FixedArray::make(bits + 1, 0)
   let mut carry = 0
   let mut i = 0
