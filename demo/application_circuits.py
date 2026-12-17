@@ -11,8 +11,8 @@ from verify_zk import (BLS_FR, DEMO_OUT, FR_MODULUS, ROOT, CeremonyCircuit,
                        Iden3Fixture, evm_oracle, run_ceremony, run_cli)
 
 
-def bls_poseidon() -> Iden3Fixture:
-    """Two chained Poseidon compressions over Fr, with a private two-word message."""
+def bls_poseidon(*, merkle=False) -> Iden3Fixture:
+    """Two chained Fr compressions or an eight-level private Merkle path."""
     # Same parameter recipe as poseidon.mbt with a 255-bit field.
     state = [int(b) for b in f"{1:02b}{0:04b}{255:012b}{3:012b}{8:010b}{57:010b}"] + [1] * 30
 
@@ -36,7 +36,10 @@ def bls_poseidon() -> Iden3Fixture:
         bit()
     rc = [constant() for _ in range(195)]
     mds = [[pow(i + 3 + j, -1, BLS_FR) for j in range(3)] for i in range(3)]
-    wires, rows = [1, 0, 1234567, 789], []
+    private = [1234567, 789]
+    if merkle:
+        private = [1234567, *range(11, 89, 11), *([1, 0] * 4)]
+    wires, rows = [1, 0, *private], []
 
     def value(lc):
         return sum(wires[i] * k for i, k in lc) % BLS_FR
@@ -49,9 +52,8 @@ def bls_poseidon() -> Iden3Fixture:
         rows.append((a, b, out))
         return out
 
-    digest = []
-    for word in (2, 3):
-        lanes = [[], digest, [(word, 1)]]
+    def compress(left, right):
+        lanes = [[], left, right]
         for r in range(65):
             for j in range(3):
                 x = lanes[j] + [(0, rc[3 * r + j])]
@@ -71,10 +73,41 @@ def bls_poseidon() -> Iden3Fixture:
                 rows.append((inputs + [(out, -1)], [(0, 1)], []))
                 mixed.append([(out, 1)])
             lanes = mixed
-        digest = lanes[0]
+        return lanes[0]
+
+    if merkle:
+        # Same private path and convention as the BN254 demo. A one puts
+        # the current node on the left. Constrain the bit and both outputs.
+        digest = [(2, 1)]
+        expected = private[0]
+        for level in range(8):
+            sibling = [(3 + level, 1)]
+            direction = [(11 + level, 1)]
+            rows.append((direction, direction + [(0, -1)], []))
+            delta = product(direction, digest + [(3 + level, -1)])
+            left = sibling + delta
+            right = digest + [(delta[0][0], -1)]
+            digest = compress(left, right)
+
+            # Direct numeric evaluation checks the path convention and
+            # root independently of the witness and linear combinations.
+            pair = [expected, private[level + 1]]
+            if level % 2:
+                pair.reverse()
+            state = [0, *pair]
+            for r in range(65):
+                for j in range(3):
+                    x = (state[j] + rc[3 * r + j]) % BLS_FR
+                    state[j] = pow(x, 5, BLS_FR) if j == 0 or r < 4 or r >= 61 else x
+                state = [sum(x * k for x, k in zip(state, row)) % BLS_FR for row in mds]
+            expected = state[0]
+            assert value(digest) == expected
+    else:
+        digest = compress(compress([], [(2, 1)]), [(3, 1)])
     wires[1] = value(digest)
     rows.append((digest + [(1, -1)], [(0, 1)], []))
-    return Iden3Fixture("bls_poseidon", 1, 0, 2, wires, rows)
+    name = "bls_poseidon_merkle_d8" if merkle else "bls_poseidon"
+    return Iden3Fixture(name, 1, 0, len(private), wires, rows)
 
 
 def bn_fixture(cli: Path, directory: Path, name: str) -> Iden3Fixture:
@@ -150,7 +183,10 @@ def bn_fixture(cli: Path, directory: Path, name: str) -> Iden3Fixture:
 
 
 KEYS = DEMO_OUT / "application-keys"
-CASES = {"bn128": ("poseidon_merkle_d8", "eddsa_poseidon"), "bls12381": ("bls_poseidon",)}
+CASES = {
+    "bn128": ("poseidon_merkle_d8", "eddsa_poseidon"),
+    "bls12381": ("bls_poseidon", "bls_poseidon_merkle_d8"),
+}
 
 
 def verify_pair(cli, cache, case, curve, protocol, ptau):
@@ -167,6 +203,19 @@ def verify_pair(cli, cache, case, curve, protocol, ptau):
     run_cli(cli, prefix + "prove-zkey", str(key), "--witness", str(case.witness),
             "--out-dir", str(moon), "--check-roundtrip", *flags, timeout=600)
     assert json.loads((moon / "public.json").read_text()) == case.public
+    if plonk and case.name == "bls_poseidon_merkle_d8":
+        # Keep all other witness wires fixed. Each level must reject both
+        # a flipped direction and a non-Boolean selector before producing files.
+        original = case.witness.read_bytes()
+        for level in range(8):
+            pos = 76 + 32 * (11 + level)
+            for bit in (level % 2, 2):
+                bad = directory / "bad-path.wtns"
+                bad.write_bytes(original[:pos] + bit.to_bytes(32, "little") + original[pos + 32:])
+                invalid = directory / "invalid"
+                run_cli(cli, prefix + "prove-zkey", str(key), "--witness", str(bad),
+                        "--out-dir", str(invalid), expected=2)
+                assert not invalid.exists()
     reference = directory / ("reference-" + protocol)
     reference.mkdir()
     subprocess.run(["node", ROOT / "demo/application_oracle.cjs", cache, protocol,
@@ -215,24 +264,37 @@ def verify_applications(cli, cache):
                     prime = FR_MODULUS
                     assert len(fixture.constraints) >= 1500
                 else:
-                    fixture = bls_poseidon()
+                    fixture = bls_poseidon(merkle=name.endswith("_merkle_d8"))
                     prime = BLS_FR
-                    assert len(fixture.constraints) >= 500
+                    assert fixture.name == name
+                    if name.endswith("_merkle_d8"):
+                        assert 2000 <= len(fixture.constraints) <= 3500
+                    else:
+                        assert len(fixture.constraints) == 868
                 r1cs, witness = fixture.write(directory / name, prime)
                 cases.append(CeremonyCircuit(name, len(fixture.constraints), len(fixture.witness),
                                              fixture.public, r1cs, witness))
-            run_ceremony(cache, directory, cases, curve, 14 if curve == "bn128" else 11)
+            run_ceremony(cache, directory, cases, curve, 14 if curve == "bn128" else 13)
             batch = []
             for case in cases:
                 for protocol in ("groth16", "plonk"):
                     rows.append(verify_pair(cli, cache, case, curve, protocol, directory / "prepared.ptau"))
                 path = case.r1cs.parent / "reference-plonk" / "batch.json"
-                batch.extend(json.loads(path.read_text()))
+                group = json.loads(path.read_text())
+                assert len(group) == 4 and all(signals == case.public for _, signals, _ in group)
+                batch.extend(group)
             assert len(batch) == len({json.dumps(p, sort_keys=True) for _, _, p in batch}) == 8
+            assert batch[0][0] != batch[4][0] and batch[0][0]["X_2"] == batch[4][0]["X_2"]
             target = KEYS / f"{curve}-batch.json"
             target.write_text(json.dumps(batch), encoding="utf-8")
             prefix = "" if curve == "bn128" else "bls-"
             assert run_cli(cli, prefix + "plonk-verify-batch", str(target)) == "true"
+            for index in (0, 4):
+                changed = json.loads(target.read_text())
+                changed[index][2]["Wxi"] = changed[index][2]["A"]
+                bad = directory / "changed-batch.json"
+                bad.write_text(json.dumps(changed))
+                assert run_cli(cli, prefix + "plonk-verify-batch", str(bad), expected=1) == "false"
             rows[-1]["batch_sha256"] = hashlib.sha256(target.read_bytes()).hexdigest()
             print(f"  [PASS] {curve} eight distinct snarkjs application proofs in one batch", flush=True)
     (KEYS / "manifest.json").write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")

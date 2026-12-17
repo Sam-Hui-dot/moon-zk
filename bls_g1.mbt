@@ -377,8 +377,12 @@ fn bls_g1_msm_raw(
   bases : Array[BlsG1],
   scalars : Array[BlsFr],
   subgroup~ : Bool,
+  cache? : KzgBases[BlsG1],
+  start~ : Int32 = 0,
 ) -> BlsG1Projective raise ZkError {
-  if bases.length() != scalars.length() {
+  if (cache is None && bases.length() != scalars.length()) ||
+    start < 0 ||
+    scalars.length() > bases.length() - start {
     raise ZkError::InvalidInput(
       "bls_g1_msm length mismatch: \{bases.length()} bases vs \{scalars.length()} scalars",
     )
@@ -386,14 +390,16 @@ fn bls_g1_msm_raw(
   let identity = BlsG1Projective::identity()
   // Select the small-input path by nonzero terms, including padded MSMs.
   let mut count = 0
-  for i, base in bases {
+  for i in 0..<scalars.length() {
+    let base = bases[start + i]
     if !base.infinity && !scalars[i].is_zero() {
       count += 1
     }
   }
   if count < 8 {
     let mut acc = identity
-    for i, base in bases {
+    for i in 0..<scalars.length() {
+      let base = bases[start + i]
       if base.infinity || scalars[i].is_zero() {
         continue
       }
@@ -408,38 +414,53 @@ fn bls_g1_msm_raw(
   let split = subgroup && count <= 0x7fffffff / 2
   let capacity = if split { count * 2 } else { count }
   let points : Array[BlsG1] = Array(capacity~)
+  let negatives : Array[BlsG1] = Array(capacity~)
   let digits : Array[U256] = Array(capacity~)
   let mut bits = 0
-  for i, base in bases {
-    if base.infinity || scalars[i].is_zero() {
+  fn push(i : Int32, k : U256, image : Bool, neg : Bool) -> Unit {
+    if k.is_zero() {
+      return
+    }
+    let base = bases[i]
+    let (p, q) = match cache {
+      Some(table) =>
+        if image {
+          (table.phi[i], table.phi_negative[i])
+        } else {
+          (base, table.negative[i])
+        }
+      None => {
+        let point = if image { base.phi() } else { base }
+        (point, point.neg())
+      }
+    }
+    points.push(if neg { q } else { p })
+    negatives.push(if neg { p } else { q })
+    digits.push(k)
+    bits = bits.max(k.bit_length())
+  }
+  for i in 0..<scalars.length() {
+    if bases[start + i].infinity || scalars[i].is_zero() {
       continue
     }
     let k = scalars[i].to_u256()
     if split && k.bit_length() > 128 {
       let (a, b) = bls_glv_split(k)
-      if !a.is_zero() {
-        points.push(base)
-        digits.push(a)
-      }
-      if !b.is_zero() {
-        points.push({
-          x: base.x.mul(bls_g1_beta),
-          y: base.y.neg(),
-          infinity: false,
-        })
-        digits.push(b)
-      }
-      bits = bits.max(a.bit_length()).max(b.bit_length())
+      push(start + i, a, false, false)
+      push(start + i, b, true, true)
     } else {
-      points.push(base)
-      digits.push(k)
-      bits = bits.max(k.bit_length())
+      push(start + i, k, false, false)
     }
   }
-  let width = msm_window_width(points.length())
+  let n = points.length()
+  let width = large_msm_width(n)
   let bucket_count = 1 << (width - 1)
   let buckets = FixedArray::make(bucket_count, identity)
-  let negatives = points.map(BlsG1::neg)
+  let batch = if n >= 2048 {
+    Some(BlsAffineBuckets::new(bucket_count))
+  } else {
+    None
+  }
   // The extra bit allows the highest signed digit to carry.
   let top = bits / width * width
   let mut total = identity
@@ -452,13 +473,24 @@ fn bls_g1_msm_raw(
     let mut highest = 0
     for i, scalar in digits {
       let digit = scalar.signed_window(offset, width)
-      if digit > 0 {
-        buckets[digit - 1] = buckets[digit - 1].add_mixed(points[i])
-        highest = highest.max(digit)
-      } else if digit < 0 {
-        buckets[-digit - 1] = buckets[-digit - 1].add_mixed(negatives[i])
-        highest = highest.max(-digit)
+      if digit == 0 {
+        continue
       }
+      let b = digit.abs() - 1
+      let p = if digit > 0 { points[i] } else { negatives[i] }
+      highest = highest.max(b + 1)
+      match batch {
+        Some(q) => {
+          q.push(b, p, buckets)
+          if q.size == q.left.length() {
+            q.reduce(buckets)
+          }
+        }
+        None => buckets[b] = buckets[b].add_mixed(p)
+      }
+    }
+    if batch is Some(q) {
+      q.finish(buckets, highest)
     }
     let mut running = identity
     let mut window_sum = identity
@@ -545,4 +577,9 @@ pub fn BlsG1::is_in_subgroup(self : BlsG1) -> Bool {
   .mul_seed()
   .neg()
   .same_point(phi.to_projective())
+}
+
+///|
+fn BlsG1::phi(self : BlsG1) -> BlsG1 {
+  { ..self, x: self.x.mul(bls_g1_beta), }
 }

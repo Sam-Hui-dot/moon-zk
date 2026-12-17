@@ -2,6 +2,7 @@
 /// Monomial BLS12-381 SRS: [1, tau, ..., tau^d] in G1 and [tau] in G2.
 pub struct BlsKzgSrs {
   priv powers : Array[BlsG1]
+  priv bases : KzgBases[BlsG1]
   priv tau_g2 : BlsG2
 }
 
@@ -57,7 +58,11 @@ fn bls_checked_powers(
   if powers.is_empty() || powers[0] != BlsG1::generator() || !tau_g2.valid_tau() {
     raise ZkError::InvalidInput("invalid BLS KZG generators")
   }
-  let srs : BlsKzgSrs = { powers, tau_g2, }
+  let srs : BlsKzgSrs = {
+    powers,
+    bases: kzg_bases(powers, BlsG1::neg, BlsG1::phi),
+    tau_g2,
+  }
   if !bls_kzg_validate_srs(srs) {
     raise ZkError::InvalidInput("inconsistent BLS KZG monomial powers")
   }
@@ -104,7 +109,11 @@ fn bls_kzg_setup_with_tau(
   let powers = bls_cell_g1_affine(
     bls_fr_powers(tau, max_degree + 1).map(s => g.mul_subgroup(s.to_u256())),
   )
-  { powers, tau_g2: BlsG2::generator().scalar_mul(tau).to_affine(), }
+  {
+    powers,
+    bases: kzg_bases(powers, BlsG1::neg, BlsG1::phi),
+    tau_g2: BlsG2::generator().scalar_mul(tau).to_affine(),
+  }
 }
 
 ///|
@@ -229,17 +238,21 @@ pub fn bls_kzg_validate_srs(srs : BlsKzgSrs) -> Bool {
     return false
   }
   let weights = bls_fr_powers(challenge, count)
-  let left = try! bls_g1_msm_raw(
-    srs.powers[1:].to_owned(),
+  // R = P0 + c L - c^count Pcount for the same transcript and weights.
+  let sum = try! bls_g1_msm_raw(
+    srs.powers,
     weights,
     subgroup=true,
-  ).to_affine()
-  let right = try! bls_g1_msm_raw(
-    srs.powers[:count].to_owned(),
-    weights,
-    subgroup=true,
-  ).to_affine()
-  bls_multi_pairing([(left, BlsG2::generator()), (right.neg(), srs.tau_g2)]).is_one()
+    cache=srs.bases,
+    start=1,
+  )
+  let last = weights[count - 1] * challenge
+  let right = sum
+    .mul_subgroup(challenge.to_u256())
+    .add_mixed(srs.powers[0])
+    .sub(srs.powers[count].to_projective().mul_subgroup(last.to_u256()))
+  let pair = bls_cell_g1_affine([sum, right.neg()])
+  bls_multi_pairing([(pair[0], BlsG2::generator()), (pair[1], srs.tau_g2)]).is_one()
 }
 
 ///|
@@ -274,6 +287,14 @@ pub fn bls_kzg_commit(
   srs : BlsKzgSrs,
   poly : Array[BlsFr],
 ) -> BlsG1 raise ZkError {
+  bls_kzg_commit_projective(srs, poly).to_affine()
+}
+
+///|
+fn bls_kzg_commit_projective(
+  srs : BlsKzgSrs,
+  poly : Array[BlsFr],
+) -> BlsG1Projective raise ZkError {
   if poly.length() > srs.powers.length() {
     raise ZkError::InvalidInput("polynomial exceeds KZG SRS degree")
   }
@@ -282,7 +303,7 @@ pub fn bls_kzg_commit(
       raise ZkError::InvalidFieldElement("invalid KZG coefficient")
     }
   }
-  bls_g1_msm_raw(srs.powers[:poly.length()].to_owned(), poly, subgroup=true).to_affine()
+  bls_g1_msm_raw(srs.powers, poly, subgroup=true, cache=srs.bases)
 }
 
 ///|
@@ -298,6 +319,16 @@ pub fn bls_kzg_open(
   poly : Array[BlsFr],
   point : BlsFr,
 ) -> BlsKzgOpening raise ZkError {
+  let (proof, value) = bls_kzg_open_projective(srs, poly, point)
+  { value, proof: proof.to_affine(), }
+}
+
+///|
+fn bls_kzg_open_projective(
+  srs : BlsKzgSrs,
+  poly : Array[BlsFr],
+  point : BlsFr,
+) -> (BlsG1Projective, BlsFr) raise ZkError {
   if poly.length() > srs.powers.length() {
     raise ZkError::InvalidInput("polynomial exceeds KZG SRS degree")
   }
@@ -305,7 +336,7 @@ pub fn bls_kzg_open(
     raise ZkError::InvalidFieldElement("invalid KZG scalar")
   }
   let (quotient, value) = bls_polynomial_divide_linear(poly, point)
-  { value, proof: bls_kzg_commit(srs, quotient), }
+  (bls_kzg_commit_projective(srs, quotient), value)
 }
 
 ///|

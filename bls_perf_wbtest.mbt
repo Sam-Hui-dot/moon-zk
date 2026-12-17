@@ -218,3 +218,28 @@ test "BLS sparse multi-Miller loop equals product including neutral pairs" {
   let dense : BlsFp12 = { c0: BlsFp6::new(a, b, z), c1: BlsFp6::new(z, c, z), }
   assert_eq(f.mul_by_014(a, b, c), f.mul(dense))
 }
+
+///|
+test "large BLS signed buckets handle cancellation, doubling and dense scalars" {
+  let g = BlsG1::generator()
+  let signs = Array::makei(2048, i => if i % 2 == 0 { g } else { g.neg() })
+  assert_true(bls_g1_msm(signs, Array::make(2048, BlsFr::one())).is_identity())
+  let step = BlsFr::from_int(13).inv().unwrap()
+  let scalars = bls_fr_powers(step, 2048)
+  let mut sum = BlsFr::zero()
+  for s in scalars {
+    sum += s
+  }
+  let repeated = Array::make(2048, g)
+  assert_true(
+    bls_g1_msm_raw(repeated, scalars, subgroup=true).same_point(
+      g.scalar_mul(sum),
+    ),
+  )
+  let torsion = BlsG1::from_xy(BlsFp::zero(), BlsFp::from_int(2))
+  assert_true(
+    bls_g1_msm(Array::make(2048, torsion), Array::make(2048, BlsFr::one())).same_point(
+      torsion.scalar_mul(BlsFr::from_int(2048)),
+    ),
+  )
+}

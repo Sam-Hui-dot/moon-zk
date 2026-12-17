@@ -1,3 +1,4 @@
+import argparse
 import hashlib
 import json
 import re
@@ -1113,7 +1114,8 @@ def verify_plonk_batches(cli, prefix, scratch, sources, prime):
     print("  [PASS] two circuits, snarkjs / native / mixed PLONK batches and tamper rejection")
 
 
-def verify_plonk_zkeys(cli: Path, cache: Path, scratch: Path, ptau: Path, prime: int) -> list[dict]:
+def verify_plonk_zkeys(cli: Path, cache: Path, scratch: Path, ptau: Path, prime: int,
+                       baseline: Path | None = None) -> list[dict]:
     """Use the same snarkjs key for both provers, including chained additions."""
     curve, prefix = ("bn128", "") if prime == FR_MODULUS else ("bls12381", "bls-")
     print(f"=== {curve} binary PLONK zkeys / snarkjs@{SNARKJS_VERSION} ===")
@@ -1140,6 +1142,15 @@ def verify_plonk_zkeys(cli: Path, cache: Path, scratch: Path, ptau: Path, prime:
         assert info["domain_size"] == 1 << reference["power"]
         if len(fixture.constraints) > 1:
             assert info["num_additions"] == 32
+        digest = None
+        if baseline:
+            def fixed_digest(binary):
+                result = run_cli(binary, "bench-application", curve + "-plonk", str(key), str(witness))
+                return json.loads(result)["sha256"]
+
+            digest = fixed_digest(cli)
+            assert len(digest) == 64 and fixed_digest(baseline) == digest
+            print(f"  [PASS] {curve} {fixture.name} fixed proof SHA-256 {digest}")
         samples, proofs = [], set()
         for trial in range(3):
             out = base / f"native-{trial}"
@@ -1178,7 +1189,7 @@ def verify_plonk_zkeys(cli: Path, cache: Path, scratch: Path, ptau: Path, prime:
         times = {k: median(s[k] for s in samples) for k in ("decode_ms", "prove_ms", "verify_ms")}
         rows.append(dict(curve=curve, name=fixture.name, size=key.stat().st_size,
                          gates=info["num_constraints"], domain=info["domain_size"],
-                         reverse=bool(fixture.public), samples=samples, **times))
+                         reverse=bool(fixture.public), fixed_sha256=digest, samples=samples, **times))
         print(f"  [PASS] {fixture.name}, byte round trip, full VK, wrong witness rejected, "
               f"reverse={bool(fixture.public)}, median ms {times}")
     subprocess.run([*oracle, "verify", *map(str, bundles)], cwd=ROOT, check=True, timeout=120)
@@ -1187,26 +1198,32 @@ def verify_plonk_zkeys(cli: Path, cache: Path, scratch: Path, ptau: Path, prime:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--baseline-cli", type=Path, help="Compare fixed-blinding hashes for the six PLONK keys")
+    baseline = parser.parse_args().baseline_cli
     DEMO_OUT.mkdir(parents=True, exist_ok=True)
     cli = ensure_native_cli()
     cache = ensure_oracles()
 
-    from application_circuits import verify_applications
+    from application_circuits import CASES, verify_applications
     applications = verify_applications(cli, cache)
+    assert len(applications) == 8
+    for curve, names in CASES.items():
+        assert {a["name"] for a in applications if a["curve"] == curve} == set(names)
     eip_res = verify_eip197_vectors(cli)
     with tempfile.TemporaryDirectory(prefix="verify-", dir=DEMO_OUT) as temp:
         scratch = Path(temp)
         bls_rows = verify_bls_groth16(cli, cache, scratch / "bls12381")
         bls_plonk = verify_bls_plonk(cli, cache, scratch / "bls12381")
         binary_rows = verify_plonk_zkeys(cli, cache, scratch / "binary-bls",
-                                       scratch / "bls12381" / "prepared.ptau", BLS_FR)
+                                       scratch / "bls12381" / "prepared.ptau", BLS_FR, baseline)
         dir_a = verify_snarkjs_direction_a(cli, cache, scratch)
         verify_independent_membership(cli, cache, scratch)
         evm_inputs = verify_external_r1cs(cli, cache, scratch)
         dir_b = verify_snarkjs_direction_b(cli, cache, scratch)
         ceremony = prepare_zkey_ceremony(cli, cache, scratch / "ceremony")
         binary_rows += verify_plonk_zkeys(cli, cache, scratch / "binary-bn",
-                                         scratch / "ceremony" / "prepared.ptau", FR_MODULUS)
+                                         scratch / "ceremony" / "prepared.ptau", FR_MODULUS, baseline)
         zkey_results = verify_ceremony_zkeys(cli, cache, ceremony)
         evm = subprocess.run(
             ["node", str(ROOT / "demo" / "verify_evm.cjs"), str(cache),
@@ -1350,6 +1367,8 @@ def main() -> None:
                      f"{'PASS' if row['reverse'] else 'n/a'} |")
     (DEMO_OUT / "plonk-zkey-oracle.json").write_text(json.dumps(binary_rows, indent=2) + "\n", encoding="utf-8")
     lines.extend(["", "## 10. Application zkeys", "",
+                  "Both curves passed mixed PLONK batches of four proofs per application "
+                  "and rejected a changed opening in either group.", "",
                   "| Circuit | R1CS | Protocol | Domain | Runtime B | CREATE gas | Verify gas |",
                   "|---|---:|---|---:|---:|---:|---:|"])
     for app in applications:

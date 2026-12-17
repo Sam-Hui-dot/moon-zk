@@ -1,4 +1,4 @@
-"""Rotate fresh processes over six keys, two eight-proof batches and a dense blob."""
+"""Rotate fresh processes over eight keys, two eight-proof batches and a dense blob."""
 
 import argparse
 import hashlib
@@ -35,6 +35,12 @@ def fixtures(cli, cache):
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         if not any(row["curve"] == curve and row.get("batch_sha256") == digest for row in rows):
             raise ValueError("Batch mismatch. Regenerate with demo/verify_zk.py.")
+        batch = json.loads(path.read_text(encoding="utf-8"))
+        domains = [r["domain"] for r in rows if r["curve"] == curve and r["protocol"] == "plonk"]
+        if ([1 << vk["power"] for vk, _, _ in batch] != [d for d in domains for _ in range(4)]
+                or len({json.dumps(proof, sort_keys=True) for _, _, proof in batch}) != 8
+                or any(vk["curve"] != curve or vk["X_2"] != batch[0][0]["X_2"] for vk, _, _ in batch)):
+            raise ValueError("Expected four distinct proofs per application with one shared verifier point.")
     return rows
 
 
@@ -82,10 +88,13 @@ def main():
                   node=subprocess.check_output(["node", "-v"], text=True).strip(),
                   moon=subprocess.check_output(["moon", "version"], text=True).strip(),
                   snarkjs=SNARKJS_VERSION, iterations=args.iters, cases=cases, batches=batches)
+    if args.baseline_cli:
+        report["baseline_sha256"] = hashlib.sha256(args.baseline_cli.read_bytes()).hexdigest()
+    report["native_sha256"] = hashlib.sha256(cli.read_bytes()).hexdigest()
     for row in batches + cases:
         native = {"native": cli}
         batch = row.get("proofs") == 8
-        if args.baseline_cli and not batch:
+        if args.baseline_cli:
             native["before"] = args.baseline_cli.resolve()
         targets = [*native, "wasm", "wasm-gc"]
         if batch:

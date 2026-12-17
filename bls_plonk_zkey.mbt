@@ -55,10 +55,16 @@ pub fn bls_plonk_zkey_from_bytes(
   }
   let srs = bls_checked_powers(powers, vk.tau_g2)
   let fixed_poly = tables.coefficients[:8].to_owned()
-  for i, poly in fixed_poly {
-    if bls_kzg_commit(srs, poly) != fixed_commitments[i] {
-      raise ZkError::InvalidZkey("inconsistent PLONK commitment \{i}")
-    }
+  let (folded, weights) = plonk_fold_fixed(
+    sections,
+    b"moon-zk/plonk-fixed/bls12381/v1",
+    bls_fr_modulus,
+    fixed_poly,
+    BlsFr::from_u256,
+  )
+  let expected = bls_g1_msm_raw(fixed_commitments, weights, subgroup=true)
+  if !bls_kzg_commit_projective(srs, folded).sub(expected).is_identity() {
+    raise ZkError::InvalidZkey("inconsistent PLONK fixed commitments")
   }
   let q = tables.extended
   let circuit : BlsPlonkCircuit = {
@@ -79,7 +85,16 @@ pub fn bls_plonk_zkey_from_bytes(
       qc: q[4][4 * i],
     }),
   }
-  { tables, srs, pk: { vk, circuit, fixed_poly, sigma_eval: tables.sigma(), }, }
+  {
+    tables,
+    srs,
+    pk: {
+      vk,
+      circuit,
+      fixed_poly,
+      domain: plonk_domain(q, twiddles, BlsFr::from_int(n).inv().unwrap()),
+    },
+  }
 }
 
 ///|

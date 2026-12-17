@@ -6,9 +6,9 @@
 
 ## 评审 30 秒快速上手
 
-在仓库根目录执行 `python3 demo/quickstart_verify.py`。本机缓存初始化参数后用时 17.86 秒。需 Python 3.11+、MoonBit 和 Native 编译工具链。首次运行需联网下载带 SHA-256 校验的以太坊初始化参数，编译和下载会影响总用时。看到 `PASS 65/128`、四条负例和最后的 `PASS core build` 即通过。
+在仓库根目录执行 `python3 demo/quickstart_verify.py`。本机缓存初始化参数后用时 14.88 秒。需 Python 3.11+、MoonBit 和 Native 编译工具链。首次运行需联网下载带 SHA-256 校验的以太坊初始化参数，编译和下载会影响总用时。看到 `PASS 65/128`、四条负例和最后的 `PASS core build` 即通过。
 
-[评审导览](docs/JUDGING.md) · [在线 Studio](https://sam-hui-dot.github.io/moon-zk/) · [验收脚本](demo/quickstart_verify.py) · [完整跨端计时和 Gas](#z15-application-benchmarks)
+[评审导览](docs/JUDGING.md) · [在线 Studio](https://sam-hui-dot.github.io/moon-zk/) · [验收脚本](demo/quickstart_verify.py) · [完整跨端计时和 Gas](#z16-application-benchmarks)
 
 ## 双曲线能力与实测速览
 
@@ -17,8 +17,9 @@
 | BN254 | 深度 8 Poseidon Merkle，2,601 | Groth16、PLONK | 196,283 / 285,949 |
 | BN254 | Baby Jubjub EdDSA-Poseidon，7,992 | Groth16、PLONK | 209,303 / 291,653 |
 | BLS12-381 | 两次串联 Poseidon，868 | Groth16、PLONK | 未部署 |
+| BLS12-381 | 深度 8 Poseidon Merkle，3,497 | Groth16、PLONK | 未部署 |
 
-三条应用电路均由 MoonBit 直接读取 snarkjs 的二进制密钥和见证。双方验签通过，并拒绝篡改的公开输入和证明。Z15 新增双曲线 PLONK 批验签，以下数据对应仓库源码。
+四条应用电路共用八把 snarkjs 二进制密钥做双向对拍。MoonBit 直接读入密钥和见证，双方均拒绝篡改的公开输入和证明点。每条曲线各用两个电路、每个电路四份不同的 PLONK 证明做混合批验。Z16 数据对应仓库源码，已发布版本仍为 0.6.0。
 
 Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, with a dependency-free root library. Both curves support R1CS, Groth16, universal PLONK/KZG and bidirectional proof verification with snarkjs. BN254 also supports Ethereum EIP-196/197. BLS12-381 provides the seven Ethereum Pectra **EIP-2537** precompiles, Deneb **EIP-4844** blob KZG, Fusaka **EIP-7594** PeerDAS cell KZG, RFC 9380 hash-to-G2, and Beacon Chain BLS aggregate signatures with proof of possession. The zero-upload Browser Studio runs proofs on both curves, PeerDAS recovery, the EIP-2537 byte ABI and BLS signatures locally.
 
@@ -454,61 +455,58 @@ The Sprint Z2 arithmetic run covers 112,992 operation vectors, including full-wi
 
 The headless test serves the local Studio build on `127.0.0.1`. It runs all eight BN254 Groth16 presets, both shared-SRS BN254 PLONK circuits, the BLS12-381 Groth16 and PLONK demos, and the PeerDAS 65-cell recovery and 63-cell rejection. It verifies the downloaded Solidity contracts, calldata and diagrams and asserts zero browser and HTTP errors. Install the local Playwright package only if it is missing. You can pass an authenticated SRS and a matching native EdDSA PLONK proof directory with `node demo/studio_browser.js msedge ceremony.ptau eddsa-plonk`. Use `chrome` in place of `msedge` to launch installed Chrome.
 
-## Z15 application benchmarks
+## Z16 application benchmarks
 
-Run `python3 demo/verify_zk.py` and then `python3 demo/benchmark_circuits.py`. Add `--baseline-cli PATH` to include a saved Z14 Native Release executable. The [circuit definitions and measurement details](docs/conformance.md#sprint-z14-application-circuits) cover the exact inputs and key validation.
+Z16 reuses checked extended tables and SRS points on both curves. Fixed commitments use a transcript-bound batch check. See [quotient reconstruction, security assumptions and proof hashes](docs/conformance.md#sprint-z16-plonk-and-application-circuits).
 
-Windows 11 x64, Core Ultra 9 275HX, MoonBit 0.1.20261126 Release and Node 24.14.1, 2026-12-17. The Native comparison runs Z14 (`8127451`) and Z15 on the same fresh keys and witnesses. Each cell gives **load / prove / verify** in ms or the corresponding speedups (Z14 time divided by Z15 time). Values below 1× indicate a slowdown. Each stage takes the median of three fresh processes in rotating order. Inputs start in memory. Startup and ceremonies are excluded. Some samples overlapped other local checks, so small differences can reflect system load.
+Run `python3 demo/verify_zk.py --baseline-cli PATH` followed by `python3 demo/benchmark_circuits.py --baseline-cli PATH` with the saved Z15 Native Release executable. Omit the flag on both commands for a standalone run. The benchmark checks the input digests and batch composition and writes all samples, binary hashes and medians to `demo/out/benchmark-circuits.json`.
 
-| Circuit | Z14 Native | Z15 Native | Z14 / Z15 | snarkjs 0.7.4 |
+Windows 11 x64, Core Ultra 9 275HX, MoonBit 0.1.20261126 Release and Node 24.14.1, 2026-12-17. Each cell shows **load / prove / verify** in milliseconds. Z15 (`afd4954`) and Z16 consumed identical keys and witnesses, including the new BLS Merkle D8 fixture. Each stage reports the median of three fresh processes per target in rotating order. File I/O, startup and ceremonies are excluded. Node V8 hosts both Wasm builds.
+
+MoonBit validates a reusable proving key and decodes the witness before timing the proof. The snarkjs column times VK export on an initialized curve, then its prover reads further key sections and the witness from memory. The load columns measure different operations. Fixed blinding is for MoonBit digest comparisons only. Interoperability tests use fresh randomness.
+
+| Circuit | Z15 Native | Z16 Native | Z16 Wasm | Z16 WasmGC | snarkjs 0.7.4 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| BN254 Merkle D8 · Groth16 | 779.99 / 852.36 / 14.76 | 241.33 / 379.68 / 5.08 | 796.90 / 1176.97 / 17.86 | 1390.57 / 1671.15 / 24.79 | 6.59 / 179.52 / 10.08 |
+| BN254 Merkle D8 · PLONK | 3040.97 / 3540.20 / 13.47 | 569.62 / 1683.13 / 4.79 | 1366.22 / 4350.40 / 13.02 | 1756.31 / 5195.05 / 16.40 | 1.08 / 3355.25 / 12.85 |
+| BN254 EdDSA · Groth16 | 2217.78 / 1559.60 / 14.60 | 808.34 / 765.36 / 4.77 | 2510.02 / 2184.06 / 16.02 | 3199.98 / 2822.52 / 27.95 | 5.18 / 226.54 / 8.94 |
+| BN254 EdDSA · PLONK | 5776.52 / 7289.29 / 15.02 | 1225.40 / 4135.89 / 6.12 | 2908.49 / 9643.18 / 17.83 | 4961.96 / 13226.24 / 17.43 | 1.57 / 8308.79 / 18.01 |
+| BLS12-381 Poseidon · Groth16 | 591.64 / 240.39 / 7.44 | 543.44 / 231.75 / 8.16 | 2063.92 / 927.04 / 37.40 | 2838.46 / 1435.52 / 42.42 | 8.87 / 199.18 / 17.85 |
+| BLS12-381 Poseidon · PLONK | 1489.30 / 1185.35 / 9.71 | 553.28 / 691.66 / 9.32 | 2319.58 / 2770.83 / 43.51 | 2730.78 / 4328.64 / 54.14 | 1.58 / 1313.07 / 24.21 |
+| BLS12-381 Merkle D8 · Groth16 | 2385.77 / 905.99 / 16.33 | 2399.83 / 725.93 / 8.80 | 9706.88 / 3085.04 / 35.89 | 11661.54 / 4114.46 / 40.42 | 8.47 / 332.95 / 13.99 |
+| BLS12-381 Merkle D8 · PLONK | 4981.91 / 4794.00 / 9.06 | 1819.36 / 2304.39 / 9.74 | 7148.52 / 8671.32 / 33.51 | 8337.04 / 11961.60 / 39.16 | 1.14 / 3101.95 / 18.62 |
+
+**Native PLONK** proved and verified faster than snarkjs on all four applications. The snarkjs/Z16 ratios were 1.35–2.01× for proving and 1.91–2.94× for verification. Against Z15, PLONK load improved 2.69–5.34× and proving improved 1.71–2.10×. For a single proof including load, the sum of load and prove medians on BLS Merkle D8 was 4,123.75 ms versus 3,103.08 ms for snarkjs. Key reuse matters on this circuit.
+
+Native Groth16 verified faster than snarkjs but proved slower on all four. Compared with Z15, BLS Merkle D8 PLONK verification took 7.4% longer, BLS chained Poseidon Groth16 verification took 9.7% longer and BLS Merkle D8 Groth16 loading took 0.6% longer. Both Wasm targets were slower than snarkjs at proving all eight cases. Only BN254 EdDSA PLONK verification was faster on both Wasm targets. Three trials do not establish a stable advantage for close results.
+
+**Eight PLONK proofs, individual → batch (ms).** BN254 combines four Merkle D8 and four EdDSA proofs. BLS12-381 combines four chained Poseidon and four Merkle D8 proofs. All eight snarkjs proofs per curve are distinct. The benchmark warms both paths, alternates their timing order and excludes JSON parsing. The ratio divides the two medians. snarkjs provides only individual verification.
+
+| 8 × PLONK | Z15 Native | Z16 Native | Z16 Wasm | Z16 WasmGC | snarkjs 0.7.4 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| BN254 | 98.11 → 27.01 (3.63×) | 37.95 → 13.32 (2.85×) | 108.72 → 39.54 (2.75×) | 153.28 → 43.73 (3.51×) | 85.53 |
+| BLS12-381 | 73.62 → 40.40 (1.82×) | 71.10 → 39.93 (1.78×) | 306.75 → 165.70 (1.85×) | 386.21 → 222.70 (1.73×) | 125.86 |
+
+| Operation (ms) | Z15 Native | Z16 Native | Z16 Wasm | Z16 WasmGC |
 | --- | ---: | ---: | ---: | ---: |
-| BN254 Merkle D8 · Groth16 | 737.52 / 1,050.04 / 16.71 | 768.91 / 776.79 / 13.99 | 0.96× / 1.35× / 1.19× | 6.66 / 304.15 / 13.23 |
-| BN254 Merkle D8 · PLONK | 4,483.01 / 5,196.22 / 15.72 | 3,268.95 / 4,268.07 / 12.79 | 1.37× / 1.22× / 1.23× | 1.58 / 5,252.24 / 17.91 |
-| BN254 EdDSA · Groth16 | 2,256.90 / 2,426.80 / 17.05 | 2,408.98 / 1,943.72 / 14.62 | 0.94× / 1.25× / 1.17× | 6.41 / 310.70 / 12.48 |
-| BN254 EdDSA · PLONK | 8,088.71 / 8,222.43 / 11.86 | 5,582.23 / 6,396.34 / 11.28 | 1.45× / 1.29× / 1.05× | 1.34 / 6,016.83 / 12.12 |
-| BLS12-381 Poseidon · Groth16 | 474.52 / 201.88 / 6.46 | 456.63 / 213.16 / 6.63 | 1.04× / 0.95× / 0.97× | 6.28 / 75.13 / 9.93 |
-| BLS12-381 Poseidon · PLONK | 1,272.35 / 969.61 / 8.18 | 1,157.19 / 933.29 / 8.06 | 1.10× / 1.04× / 1.01× | 0.86 / 796.39 / 15.48 |
+| Fulu setup | 1595.13 | 1567.47 | 5771.82 | 7543.13 |
+| Blob commit | 185.24 | 126.28 | 540.14 | 634.83 |
+| Blob prove | 166.44 | 122.57 | 487.09 | 642.69 |
+| Blob verify | 9.96 | 8.57 | 33.42 | 36.91 |
+| PeerDAS 128 cells + proofs | 4327.42 | 4324.15 | 15936.10 | 19312.57 |
+| Authenticate 65 | 45.67 | 47.25 | 148.72 | 165.18 |
+| Recover 65 → 128 | 987.40 | 874.96 | 3569.34 | 4055.48 |
 
-| Circuit | Z15 Wasm | Z15 WasmGC |
-| --- | ---: | ---: |
-| BN254 Merkle D8 · Groth16 | 1,122.29 / 1,562.36 / 28.32 | 1,966.80 / 2,992.20 / 40.63 |
-| BN254 Merkle D8 · PLONK | 6,077.49 / 7,537.97 / 22.52 | 10,266.25 / 12,197.41 / 27.35 |
-| BN254 EdDSA · Groth16 | 3,776.23 / 3,229.68 / 26.18 | 6,426.51 / 4,794.00 / 30.70 |
-| BN254 EdDSA · PLONK | 9,761.28 / 11,845.87 / 19.95 | 12,892.65 / 14,719.86 / 18.98 |
-| BLS12-381 Poseidon · Groth16 | 1,656.21 / 796.38 / 25.75 | 1,965.17 / 1,016.58 / 30.43 |
-| BLS12-381 Poseidon · PLONK | 4,562.53 / 3,637.26 / 34.38 | 6,118.57 / 4,562.03 / 37.97 |
-
-BN254 PLONK loading improved by 1.37× and 1.45×, and proving by 1.22× and 1.29×. Both BN254 Groth16 provers also ran faster, though key loading took about 4% and 7% longer. BLS12-381 Groth16 proving and verification were slightly slower.
-
-MoonBit loads and validates the entire key. snarkjs exports the VK after initializing its curve, then reads the proving sections and witness inside `prove`. The load columns measure different work. Compare the full path with that in mind. The two WebAssembly builds run in Node V8. The benchmark uses fixed blinding only for checking MoonBit proof digests across targets. Interoperability tests use fresh randomness.
-
-**Eight PLONK proofs, individual → batch (ms).** Each process warms both paths on the same eight distinct snarkjs proofs, then alternates timing order across trials. JSON decoding is excluded. BN254 combines four Merkle D8 and four EdDSA proofs. BLS12-381 uses eight independently blinded chained Poseidon proofs. snarkjs 0.7.4 provides individual verification only. Each speedup divides the two medians for that MoonBit target.
-
-| 8 × PLONK | Native | Wasm | WasmGC | snarkjs 0.7.4 × 8 |
-| --- | ---: | ---: | ---: | ---: |
-| BN254 | 104.90 → 29.59 (3.55×) | 157.35 → 48.81 (3.22×) | 292.60 → 77.70 (3.77×) | 83.95 |
-| BLS12-381 | 86.08 → 45.81 (1.88×) | 341.28 → 177.24 (1.93×) | 649.70 → 370.67 (1.75×) | 145.69 |
-
-| Operation (ms) | Z14 Native | Z15 Native | Z15 Wasm | Z15 WasmGC |
-| --- | ---: | ---: | ---: | ---: |
-| Shared setup | 1,608.10 | 1,369.12 | 5,769.44 | 5,908.02 |
-| Blob · commit | 152.54 | 135.79 | 627.22 | 863.48 |
-| Blob · prove | 155.51 | 139.38 | 621.89 | 856.14 |
-| Blob · verify | 7.84 | 7.55 | 30.27 | 32.96 |
-| PeerDAS · compute 128 cells + proofs | 3,908.06 | 3,798.60 | 15,138.82 | 18,098.42 |
-| PeerDAS · authenticate 65 | 43.91 | 40.65 | 148.42 | 177.46 |
-| PeerDAS · recover 128 + proofs | 821.94 | 824.97 | 3,169.26 | 3,899.63 |
-
-The shared setup is the pinned Fulu text file. All 4,096 field elements come from SHA-256 of their four-byte big-endian index reduced modulo Fr. Cell generation includes first-use FK20 work. Authentication binds odd indices plus index 64 to one commitment before recovery. All 128 regenerated cells and proofs must match. snarkjs 0.7.4 exposes neither blob KZG nor PeerDAS.
+All 4,096 blob field elements come from SHA-256 of the four-byte big-endian index reduced modulo Fr. The pinned Fulu setup serves both protocols. Cell generation includes first-use FK20 work. Authentication binds the odd indices and index 64 to one commitment before recovery. The 128 recovered cells and proofs must match byte for byte. snarkjs 0.7.4 has no Blob KZG or PeerDAS API. Native recovery took 11.4% less time and authentication took 3.5% longer. Initial cell generation stayed within 0.1% of Z15.
 
 | BN254 | Runtime B | CREATE gas | Verify gas |
 | --- | ---: | ---: | ---: |
 | Merkle D8 · Groth16 | 1,314 | 263,104 | 196,283 |
-| Merkle D8 · PLONK | 6,159 | 1,233,079 | 285,949 |
+| Merkle D8 · PLONK | 6,160 | 1,233,279 | 285,949 |
 | EdDSA · Groth16 | 1,686 | 337,572 | 209,303 |
-| EdDSA · PLONK | 6,161 | 1,233,479 | 291,653 |
+| EdDSA · PLONK | 6,162 | 1,233,679 | 291,653 |
 
-Local Shanghai EVM execution with solc 0.8.30 (optimizer 200 runs) and @ethereumjs/vm 8.1.1. Bytes refer to deployed runtime code. Gas excludes transaction intrinsic and calldata gas. New ceremony keys can change bytecode and gas. BLS12-381 has no Solidity deployment in this run.
+Local Shanghai EVM execution with solc 0.8.30 (200 optimizer runs) and @ethereumjs/vm 8.1.1. Bytes count deployed runtime code. Gas excludes transaction intrinsic and calldata costs. Ceremony keys can change these figures. BLS12-381 has no Solidity deployment in this run.
 
 **Earlier Z14 G2 import comparison.** EdDSA Groth16 key validation repeatedly computes [x]Q. A width-4 non-adjacent expansion of the fixed BN parameter uses four odd multiples per point. Tests compare it with generic multiplication on subgroup and non-subgroup points. The five-run alternating Native comparison used a separate contributed key with the same witness. Median load fell from 3,696.91 to 3,138.65 ms (15.10%). Proving changed from 2,638.82 to 2,706.70 ms and verification from 28.04 to 21.17 ms. All ten proof SHA-256 values were `4b96750e6723738f8f59fd55446f6c11e025e9a5ca495ecdd00e4de10d607faf`.
 

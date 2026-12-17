@@ -170,23 +170,16 @@ pub extend Fr with Show::{to_string, output}
 
 ///|
 pub fn Fr::add(self : Fr, other : Fr) -> Fr {
-  let (sum, _) = self.v.add_carry(other.v)
-  let (borrow, sub) = sum.sub_borrow(fr_modulus)
-  if borrow == 0UL {
-    { v: sub, }
-  } else {
-    { v: sum, }
-  }
+  { v: self.v.sum_words(other.v).low.reduce_once(fr_modulus), }
 }
 
 ///|
 pub fn Fr::sub(self : Fr, other : Fr) -> Fr {
-  let (borrow, diff) = self.v.sub_borrow(other.v)
-  if borrow == 0UL {
-    { v: diff, }
+  let d = self.v.diff_words(other.v)
+  if d.borrow == 0UL {
+    { v: d.low, }
   } else {
-    let (wrapped, _) = diff.add_carry(fr_modulus)
-    { v: wrapped, }
+    { v: d.low.sum_words(fr_modulus).low, }
   }
 }
 
@@ -195,8 +188,7 @@ pub fn Fr::neg(self : Fr) -> Fr {
   if self.is_zero() {
     self
   } else {
-    let (_, diff) = fr_modulus.sub_borrow(self.v)
-    { v: diff, }
+    { v: fr_modulus.diff_words(self.v).low, }
   }
 }
 

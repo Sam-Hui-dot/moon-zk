@@ -31,7 +31,7 @@ const write = (name, value) => fs.writeFileSync(path.join(out, name + '.json'), 
     if (protocol === 'plonk') {
         // Distinct, freshly blinded proofs for the eight-proof benchmark.
         const batch = [[vk, signals, reference.proof]];
-        const count = vk.curve === 'bn128' ? 4 : 8;
+        const count = 4;
         while (batch.length < count) {
             const next = await api.prove(key, witness);
             assert.deepEqual(next.publicSignals, signals);

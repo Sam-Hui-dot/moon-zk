@@ -62,15 +62,7 @@ fn bls_fr_mont(a : U256, b : U256) -> U256 {
   let t = bls_fr_mont_round(t, a, b.l1)
   let t = bls_fr_mont_round(t, a, b.l2)
   let t = bls_fr_mont_round(t, a, b.l3)
-  if t.l3 < bls_fr_modulus.l3 {
-    return t
-  }
-  let (borrow, reduced) = t.sub_borrow(bls_fr_modulus)
-  if borrow == 0UL {
-    reduced
-  } else {
-    t
-  }
+  t.reduce_once(bls_fr_modulus)
 }
 
 ///|
@@ -194,23 +186,16 @@ pub extend BlsFr with Show::{to_string, output}
 
 ///|
 pub fn BlsFr::add(self : BlsFr, other : BlsFr) -> BlsFr {
-  let (sum, _) = self.v.add_carry(other.v)
-  let (borrow, sub) = sum.sub_borrow(bls_fr_modulus)
-  if borrow == 0UL {
-    { v: sub, }
-  } else {
-    { v: sum, }
-  }
+  { v: self.v.sum_words(other.v).low.reduce_once(bls_fr_modulus), }
 }
 
 ///|
 pub fn BlsFr::sub(self : BlsFr, other : BlsFr) -> BlsFr {
-  let (borrow, diff) = self.v.sub_borrow(other.v)
-  if borrow == 0UL {
-    { v: diff, }
+  let d = self.v.diff_words(other.v)
+  if d.borrow == 0UL {
+    { v: d.low, }
   } else {
-    let (wrapped, _) = diff.add_carry(bls_fr_modulus)
-    { v: wrapped, }
+    { v: d.low.sum_words(bls_fr_modulus).low, }
   }
 }
 
@@ -219,8 +204,7 @@ pub fn BlsFr::neg(self : BlsFr) -> BlsFr {
   if self.is_zero() {
     self
   } else {
-    let (_, diff) = bls_fr_modulus.sub_borrow(self.v)
-    { v: diff, }
+    { v: bls_fr_modulus.diff_words(self.v).low, }
   }
 }
 

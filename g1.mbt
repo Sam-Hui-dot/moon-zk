@@ -362,17 +362,21 @@ pub fn g1_msm(
 fn g1_msm_raw(
   bases : Array[G1Affine],
   scalars : ArrayView[U256],
+  cache? : KzgBases[G1Affine],
+  start~ : Int32 = 0,
 ) -> G1Projective {
   let identity = G1Projective::identity()
   let mut count = 0
-  for i, base in bases {
+  for i in 0..<scalars.length() {
+    let base = bases[start + i]
     if !base.infinity && !scalars[i].is_zero() {
       count += 1
     }
   }
   if count < 8 {
     let mut acc = identity
-    for i, base in bases {
+    for i in 0..<scalars.length() {
+      let base = bases[start + i]
       if !base.infinity && !scalars[i].is_zero() {
         acc = acc.add(base.to_projective().scalar_mul_u256(scalars[i]))
       }
@@ -382,41 +386,48 @@ fn g1_msm_raw(
   let split = count <= 0x3fffffff
   let capacity = if split { 2 * count } else { count }
   let points : Array[G1Affine] = Array(capacity~)
+  let negatives : Array[G1Affine] = Array(capacity~)
   let digits : Array[U256] = Array(capacity~)
   let mut bits = 0
-  fn push(p : G1Affine, k : U256, neg : Bool) -> Unit {
-    if !k.is_zero() {
-      points.push(if neg { p.neg() } else { p })
-      digits.push(k)
-      bits = bits.max(k.bit_length())
+  fn push(i : Int32, k : U256, image : Bool, neg : Bool) -> Unit {
+    if k.is_zero() {
+      return
     }
+    let base = bases[i]
+    let (p, q) = match cache {
+      Some(table) =>
+        if image {
+          (table.phi[i], table.phi_negative[i])
+        } else {
+          (base, table.negative[i])
+        }
+      None => {
+        let point = if image { base.phi() } else { base }
+        (point, point.neg())
+      }
+    }
+    points.push(if neg { q } else { p })
+    negatives.push(if neg { p } else { q })
+    digits.push(k)
+    bits = bits.max(k.bit_length())
   }
-  for i, base in bases {
-    let k = scalars[i]
-    if base.infinity || k.is_zero() {
+  for i in 0..<scalars.length() {
+    if bases[start + i].infinity || scalars[i].is_zero() {
       continue
     }
+    let k = scalars[i]
     if split && k.bit_length() > 128 {
       let ((a, sa), (b, sb)) = bn_glv_split(k)
-      push(base, a, sa)
-      push(base.phi(), b, sb)
+      push(start + i, a, false, sa)
+      push(start + i, b, true, sb)
     } else {
-      push(base, k, false)
+      push(start + i, k, false, false)
     }
   }
   let n = points.length()
-  let width = if n >= 49152 {
-    13
-  } else if n >= 16384 {
-    12
-  } else if n >= 8192 {
-    11
-  } else {
-    msm_window_width(n)
-  }
+  let width = large_msm_width(n)
   let bucket_count = 1 << (width - 1)
   let buckets = FixedArray::make(bucket_count, identity)
-  let negatives = points.map(G1Affine::neg)
   let batch = if n >= 2048 {
     Some(AffineBuckets::new(bucket_count))
   } else {
@@ -503,5 +514,18 @@ fn msm_window_width(n : Int32) -> Int32 {
     9
   } else {
     10
+  }
+}
+
+///|
+fn large_msm_width(n : Int32) -> Int32 {
+  if n >= 49152 {
+    13
+  } else if n >= 16384 {
+    12
+  } else if n >= 8192 {
+    11
+  } else {
+    msm_window_width(n)
   }
 }

@@ -82,7 +82,11 @@ fn[T : Eq + Mul + Neg] test_plonk_copy_cycles(
   }
   let tables = read()
   assert_eq(tables.wire(0, 0), -1)
-  assert_true(tables.sigma() == sigma)
+  for col in 0..<3 {
+    for i in 0..<8 {
+      assert_true(tables.extended[5 + col][4 * i] == sigma[col][i])
+    }
+  }
   for (id, offset) in [(12U, 0), (12U, 7), (13U, 2), (7U, 1)] {
     let original = zkey_section(sections, id)
     let changed = if id == 12U {
@@ -146,4 +150,52 @@ test "PLONK rejects both degenerate BN254 verification keys before pairing" {
     )
     assert_false(plonk_verify(vk, inputs, proof))
   }
+}
+
+///|
+test "BN PLONK reuses the domain for dense public inputs and independent blindings" {
+  let builder = R1csBuilder::new("nine public signals")
+  for i in 1..<=9 {
+    let x = Fr::from_int(i)
+    let wire = builder.alloc_public("p\{i}", x)
+    builder.enforce(
+      LinearCombination::from_wire(wire),
+      LinearCombination::from_wire(0),
+      LinearCombination::from_const(x),
+    )
+  }
+  let (r, w) = builder.build()
+  let srs = kzg_setup_with_tau(37, Fr::from_int(5))
+  let pk = plonk_setup(srs, plonk_compile(r))
+  let seed = Bytes::makei(512, i => (1 + i / 32).to_byte())
+  let a = plonk_prove(srs, pk, w, seed[:])
+  let b = plonk_prove(srs, pk, w, Bytes::make(512, b'\x17')[:])
+  assert_true(a != b)
+  assert_true(plonk_verify(pk.vk, r.public_inputs(w), a))
+  assert_true(plonk_verify(pk.vk, r.public_inputs(w), b))
+  assert_eq(plonk_prove(srs, pk, w, seed[:]), a)
+}
+
+///|
+test "Bls PLONK reuses the domain for dense public inputs and independent blindings" {
+  let builder = BlsR1csBuilder::new("nine public signals")
+  for i in 1..<=9 {
+    let x = BlsFr::from_int(i)
+    let wire = builder.alloc_public("p\{i}", x)
+    builder.enforce(
+      BlsLinearCombination::from_wire(wire),
+      BlsLinearCombination::from_wire(0),
+      BlsLinearCombination::from_const(x),
+    )
+  }
+  let (r, w) = builder.build()
+  let srs = bls_kzg_setup_with_tau(37, BlsFr::from_int(5))
+  let pk = bls_plonk_preprocess(srs, bls_plonk_compile(r))
+  let seed = Bytes::makei(512, i => (1 + i / 32).to_byte())
+  let a = bls_plonk_prove(srs, pk, w, seed[:])
+  let b = bls_plonk_prove(srs, pk, w, Bytes::make(512, b'\x17')[:])
+  assert_true(a != b)
+  assert_true(bls_plonk_verify(pk.vk, r.public_inputs(w), a))
+  assert_true(bls_plonk_verify(pk.vk, r.public_inputs(w), b))
+  assert_eq(bls_plonk_prove(srs, pk, w, seed[:]), a)
 }

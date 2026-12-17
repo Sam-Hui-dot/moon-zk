@@ -125,22 +125,52 @@ fn mac(a : UInt64, b : UInt64, c : UInt64, carry : UInt64) -> WideWord {
 /// 256-bit addition with carry out.
 #inline
 pub fn U256::add_carry(self : U256, other : U256) -> (U256, UInt64) {
+  let sum = self.sum_words(other)
+  (sum.low, sum.carry)
+}
+
+///|
+// Keep the public tuple ABI. Field arithmetic consumes these results by
+// value to avoid allocating a pair per addition or reduction.
+#valtype
+priv struct WordSum {
+  low : U256
+  carry : UInt64
+}
+
+///|
+#valtype
+priv struct WordDiff {
+  low : U256
+  borrow : UInt64
+}
+
+///|
+#inline
+fn U256::sum_words(self : U256, other : U256) -> WordSum {
   let { lo: l0, hi: c0, } = adc(self.l0, other.l0, 0UL)
   let { lo: l1, hi: c1, } = adc(self.l1, other.l1, c0)
   let { lo: l2, hi: c2, } = adc(self.l2, other.l2, c1)
   let { lo: l3, hi: c3, } = adc(self.l3, other.l3, c2)
-  ({ l0, l1, l2, l3, }, c3)
+  { low: { l0, l1, l2, l3, }, carry: c3, }
 }
 
 ///|
 /// 256-bit subtraction with borrow out.
 #inline
 pub fn U256::sub_borrow(self : U256, other : U256) -> (UInt64, U256) {
+  let d = self.diff_words(other)
+  (d.borrow, d.low)
+}
+
+///|
+#inline
+fn U256::diff_words(self : U256, other : U256) -> WordDiff {
   let { lo: l0, hi: b0, } = sbb(self.l0, other.l0, 0UL)
   let { lo: l1, hi: b1, } = sbb(self.l1, other.l1, b0)
   let { lo: l2, hi: b2, } = sbb(self.l2, other.l2, b1)
   let { lo: l3, hi: b3, } = sbb(self.l3, other.l3, b2)
-  (b3, { l0, l1, l2, l3, })
+  { borrow: b3, low: { l0, l1, l2, l3, }, }
 }
 
 ///|
@@ -312,11 +342,21 @@ fn reduce_product(t : WideProduct, m : U256, inv : UInt64) -> U256 {
   let { lo: l7, hi: _, } = adc(t.l7, c, high)
 
   let res : U256 = { l0: l4, l1: l5, l2: l6, l3: l7, }
-  let (borrow, sub) = res.sub_borrow(m)
-  if borrow == 0UL {
-    sub
+  res.reduce_once(m)
+}
+
+///|
+// Precondition: self < 2m. All three 256-bit field moduli have 2m < R.
+#inline
+fn U256::reduce_once(self : U256, m : U256) -> U256 {
+  if self.l3 < m.l3 {
+    return self
+  }
+  let d = self.diff_words(m)
+  if d.borrow == 0UL {
+    d.low
   } else {
-    res
+    self
   }
 }
 

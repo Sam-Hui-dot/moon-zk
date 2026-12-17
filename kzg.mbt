@@ -1,7 +1,27 @@
 ///|
+// SRS points are nonzero and immutable after import. Cache the two
+// signed pairs once, independently of witness-dependent GLV digits.
+priv struct KzgBases[P] {
+  negative : Array[P]
+  phi : Array[P]
+  phi_negative : Array[P]
+}
+
+///|
+fn[P] kzg_bases(
+  powers : Array[P],
+  neg : (P) -> P,
+  phi : (P) -> P,
+) -> KzgBases[P] {
+  let image = powers.map(phi)
+  { negative: powers.map(neg), phi: image, phi_negative: image.map(neg), }
+}
+
+///|
 /// Monomial BN254 SRS: [1, tau, ..., tau^d] in G1 and [tau] in G2.
 pub struct KzgSrs {
   priv powers : Array[G1Affine]
+  priv bases : KzgBases[G1Affine]
   priv tau_g2 : G2Affine
 }
 
@@ -34,6 +54,14 @@ pub fn KzgSrs::from_points(
   powers : Array[G1Affine],
   tau_g2 : G2Affine,
 ) -> KzgSrs raise ZkError {
+  kzg_owned_points(powers.copy(), tau_g2)
+}
+
+///|
+fn kzg_owned_points(
+  powers : Array[G1Affine],
+  tau_g2 : G2Affine,
+) -> KzgSrs raise ZkError {
   if powers.is_empty() ||
     powers[0] != G1Affine::generator() ||
     !tau_g2.valid_tau() {
@@ -44,7 +72,7 @@ pub fn KzgSrs::from_points(
       raise ZkError::InvalidInput("invalid KZG monomial point")
     }
   }
-  { powers: powers.copy(), tau_g2, }
+  { powers, bases: kzg_bases(powers, G1Affine::neg, G1Affine::phi), tau_g2, }
 }
 
 ///|
@@ -79,7 +107,11 @@ fn kzg_setup_with_tau(max_degree : Int32, tau : Fr) -> KzgSrs raise ZkError {
   let powers = g1_batch_to_affine(
     fr_powers(tau, max_degree + 1).map(s => mul(s.to_u256())),
   )
-  { powers, tau_g2: G2Affine::generator().scalar_mul(tau).to_affine(), }
+  {
+    powers,
+    bases: kzg_bases(powers, G1Affine::neg, G1Affine::phi),
+    tau_g2: G2Affine::generator().scalar_mul(tau).to_affine(),
+  }
 }
 
 ///|
@@ -122,7 +154,7 @@ pub fn kzg_srs_from_ptau(
   for i in 0..<=max_degree {
     powers.push(zkey_g1(g1, i * 64))
   }
-  KzgSrs::from_points(powers, zkey_g2(g2, 128))
+  kzg_owned_points(powers, zkey_g2(g2, 128))
 }
 
 ///|
@@ -153,7 +185,7 @@ pub fn kzg_srs_from_bytes(data : BytesView) -> KzgSrs raise ZkError {
     let start = 140 + 64 * i
     powers.push(G1Affine::from_eip196_bytes(data[start:start + 64]))
   }
-  KzgSrs::from_points(powers, G2Affine::from_eip197_bytes(data[12:140]))
+  kzg_owned_points(powers, G2Affine::from_eip197_bytes(data[12:140]))
 }
 
 ///|
@@ -174,7 +206,12 @@ pub fn kzg_validate_srs(srs : KzgSrs) -> Bool {
   // check has R = P0 + c L - c^n Pn, saving a second full MSM.
   let weights = fr_powers(challenge, count)
   let last = weights[count - 1] * challenge
-  let sum = g1_msm_raw(srs.powers[1:].to_owned(), weights.map(Fr::to_u256)[:])
+  let sum = g1_msm_raw(
+    srs.powers,
+    weights.map(Fr::to_u256)[:],
+    cache=srs.bases,
+    start=1,
+  )
   let pair = g1_batch_to_affine([
     sum,
     sum
@@ -225,7 +262,7 @@ fn kzg_commit_projective(
     raise ZkError::InvalidInput("polynomial exceeds KZG SRS degree")
   }
   let raw = poly.map(Fr::to_u256)
-  g1_msm_raw(srs.powers[:poly.length()].to_owned(), raw[:])
+  g1_msm_raw(srs.powers, raw[:], cache=srs.bases)
 }
 
 ///|
@@ -241,11 +278,21 @@ pub fn kzg_open(
   poly : Array[Fr],
   point : Fr,
 ) -> KzgOpening raise ZkError {
+  let (proof, value) = kzg_open_projective(srs, poly, point)
+  { value, proof: proof.to_affine(), }
+}
+
+///|
+fn kzg_open_projective(
+  srs : KzgSrs,
+  poly : Array[Fr],
+  point : Fr,
+) -> (G1Projective, Fr) raise ZkError {
   if poly.length() > srs.powers.length() {
     raise ZkError::InvalidInput("polynomial exceeds KZG SRS degree")
   }
   let (quotient, value) = polynomial_divide_linear(poly, point)
-  { value, proof: kzg_commit(srs, quotient), }
+  (kzg_commit_projective(srs, quotient), value)
 }
 
 ///|

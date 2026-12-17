@@ -258,10 +258,40 @@ fn[T] PlonkTables::wire(self : PlonkTables[T], col : Int32, i : Int32) -> Int32 
 }
 
 ///|
-fn[T] PlonkTables::sigma(self : PlonkTables[T]) -> Array[Array[T]] {
-  Array::makei(3, col => {
-    Array::makei(self.info.domain_size, i => self.extended[5 + col][4 * i])
-  })
+// Bind exactly the statements being batched. Header includes dimensions,
+// curve primes, K1/K2, all eight commitments and tau G2. Hash the checked
+// monomial section and each fixed-width coefficient slice in canonical
+// order, independent of the physical order of the zkey sections.
+fn[T : Mul + Add] plonk_fold_fixed(
+  sections : Map[UInt32, BytesView],
+  domain : Bytes,
+  modulus : U256,
+  polys : Array[Array[T]],
+  from_scalar : (U256) -> T raise ZkError,
+) -> (Array[T], Array[T]) raise ZkError {
+  let n = polys[0].length()
+  let transcript = Buffer()
+  transcript.write_bytesview(domain[:])
+  transcript.write_bytesview(zkey_section(sections, 2U))
+  transcript.write_bytesview(sha256(zkey_section(sections, 14U))[:])
+  for i in 0..<8 {
+    let id = (7 + i.min(5)).reinterpret_as_uint()
+    let offset = (i - 5).max(0) * 160 * n
+    let section = zkey_section(sections, id)
+    transcript.write_bytesview(sha256(section[offset:offset + 32 * n])[:])
+  }
+  let seed = keccak256(transcript.to_bytes()[:])
+  let weights = []
+  for i in 0..<8 {
+    weights.push(from_scalar(plonk_batch_weight(seed, i, modulus)))
+  }
+  let folded = Array::makei(n, j => polys[0][j] * weights[0])
+  for i in 1..<8 {
+    for j, x in polys[i] {
+      folded[j] += x * weights[i]
+    }
+  }
+  (folded, weights)
 }
 
 ///|

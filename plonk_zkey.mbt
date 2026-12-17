@@ -46,18 +46,21 @@ pub fn plonk_zkey_from_bytes(data : BytesView) -> PlonkZkey raise ZkError {
     a => radix2_fft_in_place(a, twiddles),
   )
   let powers = zkey_points(sections, 14U, n + 6, 64, zkey_g1)
-  let srs = KzgSrs::from_points(powers, vk.tau_g2)
+  let srs = kzg_owned_points(powers, vk.tau_g2)
   if !kzg_validate_srs(srs) {
     raise ZkError::InvalidZkey("inconsistent PLONK monomial powers")
   }
   let fixed_poly = tables.coefficients[:8].to_owned()
-  let computed = g1_batch_to_affine(
-    fixed_poly.map(poly => kzg_commit_projective(srs, poly)),
+  let (folded, weights) = plonk_fold_fixed(
+    sections,
+    b"moon-zk/plonk-fixed/bn254/v1",
+    fr_modulus,
+    fixed_poly,
+    Fr::from_u256,
   )
-  for i, point in computed {
-    if point != fixed_commitments[i] {
-      raise ZkError::InvalidZkey("inconsistent PLONK commitment \{i}")
-    }
+  let expected = g1_msm(fixed_commitments, weights)
+  if !kzg_commit_projective(srs, folded).sub(expected).is_identity() {
+    raise ZkError::InvalidZkey("inconsistent PLONK fixed commitments")
   }
   let q = tables.extended
   let circuit : PlonkCircuit = {
@@ -78,7 +81,16 @@ pub fn plonk_zkey_from_bytes(data : BytesView) -> PlonkZkey raise ZkError {
       qc: q[4][4 * i],
     }),
   }
-  { tables, srs, pk: { vk, circuit, fixed_poly, sigma_eval: tables.sigma(), }, }
+  {
+    tables,
+    srs,
+    pk: {
+      vk,
+      circuit,
+      fixed_poly,
+      domain: plonk_domain(q, twiddles, Fr::from_int(n).inv().unwrap()),
+    },
+  }
 }
 
 ///|

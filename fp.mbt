@@ -162,23 +162,16 @@ pub extend Fp with Show::{to_string, output}
 
 ///|
 pub fn Fp::add(self : Fp, other : Fp) -> Fp {
-  let (sum, _) = self.v.add_carry(other.v)
-  let (borrow, sub) = sum.sub_borrow(fp_modulus)
-  if borrow == 0UL {
-    { v: sub, }
-  } else {
-    { v: sum, }
-  }
+  { v: self.v.sum_words(other.v).low.reduce_once(fp_modulus), }
 }
 
 ///|
 pub fn Fp::sub(self : Fp, other : Fp) -> Fp {
-  let (borrow, diff) = self.v.sub_borrow(other.v)
-  if borrow == 0UL {
-    { v: diff, }
+  let d = self.v.diff_words(other.v)
+  if d.borrow == 0UL {
+    { v: d.low, }
   } else {
-    let (wrapped, _) = diff.add_carry(fp_modulus)
-    { v: wrapped, }
+    { v: d.low.sum_words(fp_modulus).low, }
   }
 }
 
@@ -187,8 +180,7 @@ pub fn Fp::neg(self : Fp) -> Fp {
   if self.is_zero() {
     self
   } else {
-    let (_, diff) = fp_modulus.sub_borrow(self.v)
-    { v: diff, }
+    { v: fp_modulus.diff_words(self.v).low, }
   }
 }
 

@@ -227,6 +227,24 @@ test "bn128 PLONK rejects malformed dimensions, sections, coordinates and scalar
   for bad in [groth[:], other[:], data[:11], data[:data.length() - 1]] {
     assert_true(rejects(bad))
   }
+  // Substitute a different valid subgroup point at each slot. The VK,
+  // powers and all P4 tables still decode, so only the folded check fails.
+  for i in 0..<8 {
+    let off = fixed + 64 * i
+    let g = at[14]
+    let start = if data[off:off + 64] == data[g:g + 64] { g + 64 } else { g }
+    let changed = zkey_test_replace(
+      data,
+      off,
+      data[start:start + 64].to_owned(),
+    )
+    assert_true(
+      (Ok(@moon-zk.plonk_zkey_from_bytes(changed[:])) catch { e => Err(e) })
+      is Err(
+        @moon-zk.ZkError::InvalidZkey("inconsistent PLONK fixed commitments"),
+      ),
+    )
+  }
   let ff = b"\xff\xff\xff\xff"
   for
     (off, patch) in [
@@ -375,6 +393,24 @@ test "bls12381 PLONK rejects malformed dimensions, sections, coordinates and sca
   }
   for bad in [groth[:], other[:], data[:11], data[:data.length() - 1]] {
     assert_true(rejects(bad))
+  }
+  // Substitute a different valid subgroup point at each slot. The VK,
+  // powers and all P4 tables still decode, so only the folded check fails.
+  for i in 0..<8 {
+    let off = fixed + 96 * i
+    let g = at[14]
+    let start = if data[off:off + 96] == data[g:g + 96] { g + 96 } else { g }
+    let changed = zkey_test_replace(
+      data,
+      off,
+      data[start:start + 96].to_owned(),
+    )
+    assert_true(
+      (Ok(@moon-zk.bls_plonk_zkey_from_bytes(changed[:])) catch { e => Err(e) })
+      is Err(
+        @moon-zk.ZkError::InvalidZkey("inconsistent PLONK fixed commitments"),
+      ),
+    )
   }
   let ff = b"\xff\xff\xff\xff"
   for

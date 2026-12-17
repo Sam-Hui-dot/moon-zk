@@ -14,7 +14,7 @@ pub struct BlsPlonkProvingKey {
   vk : BlsPlonkVerificationKey
   priv circuit : BlsPlonkCircuit
   priv fixed_poly : Array[Array[BlsFr]]
-  priv sigma_eval : Array[Array[BlsFr]]
+  priv domain : PlonkDomain[BlsFr]
 }
 
 ///|
@@ -98,7 +98,20 @@ pub fn bls_plonk_preprocess(
     tau_g2: srs.tau_g2,
     fixed_commitments,
   }
-  { vk, circuit, fixed_poly, sigma_eval: columns[5:].to_owned(), }
+  let forward = bls_fr_powers(bls_snarkjs_root(power + 2), 2 * n)
+  let scale = BlsFr::from_int(n).inv().unwrap()
+  let extended = fixed_poly.map(poly => {
+    plonk_extend(poly, BlsFr::zero(), forward, bls_radix2_fft_in_place)
+  })
+  extended.push(
+    plonk_extend(
+      Array::make(n, scale),
+      BlsFr::zero(),
+      forward,
+      bls_radix2_fft_in_place,
+    ),
+  )
+  { vk, circuit, fixed_poly, domain: plonk_domain(extended, forward, scale), }
 }
 
 ///|
@@ -170,7 +183,7 @@ fn bls_plonk_grand_product(
     for col in 0..<3 {
       let val = wires[col][row] + gamma
       numerator[row] *= val + beta_x * shifts[col]
-      denominator[row] *= val + beta * pk.sigma_eval[col][row]
+      denominator[row] *= val + beta * pk.domain.extended[5 + col][4 * row]
     }
     if denominator[row].is_zero() {
       raise ZkError::InvalidProof("degenerate permutation challenge; reblind")
@@ -199,7 +212,7 @@ fn bls_plonk_grand_product(
 ///|
 priv struct BlsPlonkQuotient {
   n : Int32
-  power : Int32
+  domain : PlonkDomain[BlsFr]
   vk : BlsPlonkVerificationKey
   fixed_poly : Array[Array[BlsFr]]
   wires : Array[Array[BlsFr]]
@@ -216,48 +229,47 @@ fn BlsPlonkQuotient::compute(
   omega : BlsFr,
 ) -> Array[BlsFr] raise ZkError {
   let n = self.n
-  // Pointwise division on the disjoint coset samples the actual quotient,
-  // whose degree is at most 3*n + 5 even when the numerator exceeds 4*n.
   let size = 4 * n
-  let omega_ext = bls_snarkjs_root(self.power + 2)
-  let shift = BlsFr::multiplicative_generator()
-  let twiddles = bls_fr_powers(omega_ext, size / 2)
-  let shift_powers = bls_fr_powers(shift, size)
-  fn on_coset(poly : Array[BlsFr]) -> Array[BlsFr] {
-    let result = Array::make(size, BlsFr::zero())
-    for i, coeff in poly {
-      result[i] = coeff * shift_powers[i]
-    }
-    bls_radix2_fft_in_place(result, twiddles)
-    result
+  let d = self.domain
+  let fixed = d.extended
+  fn evaluate4(poly : Array[BlsFr]) -> Array[BlsFr] {
+    plonk_extend(poly, BlsFr::zero(), d.forward, bls_radix2_fft_in_place)
   }
-  let wires = self.wires.map(on_coset)
-  let fixed = self.fixed_poly.map(on_coset)
-  let zs = on_coset(self.z)
+  let wires = self.wires.map(evaluate4)
+  let zs = evaluate4(self.z)
   let alpha2 = self.alpha.square()
-  // Interpolate PI - alpha² L1 once.
-  let pi = Array::make(n, BlsFr::zero())
-  for i, val in self.public {
-    pi[i] = -val
+  // L_j(X) = L_0(omega^(-j) X). For many signals use one FFT
+  // instead of a quadratic sum of rotations.
+  let sparse = self.public.length() <= 8
+  let pi = if sparse {
+    []
+  } else {
+    let coeff = Array::make(n, BlsFr::zero())
+    for i, value in self.public {
+      coeff[i] = -value
+    }
+    bls_radix2_fft_in_place(coeff, d.inverse)
+    for i in 0..<n {
+      coeff[i] *= d.scale
+    }
+    evaluate4(coeff)
   }
-  pi[0] -= alpha2
-  bls_ifft_in_place(pi, omega)
-  let pi_ext = on_coset(pi)
-  let shift_n = shift.pow(U256::from_u64(n.to_uint64()))
-  let step_n = omega_ext.pow(U256::from_u64(n.to_uint64()))
-  let zh = bls_fr_powers(step_n, 4).map(x => x * shift_n - BlsFr::one())
-  let zhi = zh.copy()
-  batch_invert(zhi, BlsFr::one(), BlsFr::is_zero, BlsFr::mul, BlsFr::inv)
-  let inv_n = BlsFr::from_int(n).inv().unwrap()
-  let mut x = shift
-  let l1 = Array::makei(size, _ => {
-    let offset = x - BlsFr::one()
-    x *= omega_ext
-    offset
-  })
-  batch_invert(l1, BlsFr::one(), BlsFr::is_zero, BlsFr::mul, BlsFr::inv)
-  x = shift
-  let result = Array::makei(size, i => {
+  let result = Array::make(size, BlsFr::zero())
+  for i in 0..<size {
+    // The numerator vanishes on H by the checked gate, permutation
+    // and boundary identities. Only evaluate on the other three cosets.
+    if i % 4 == 0 {
+      continue
+    }
+    let x = if i < 2 * n { d.forward[i] } else { -d.forward[i - 2 * n] }
+    let mut public_term = BlsFr::zero()
+    if sparse {
+      for j, value in self.public {
+        public_term -= value * fixed[8][(i + size - 4 * j) % size]
+      }
+    } else {
+      public_term = pi[i]
+    }
     let a = wires[0][i]
     let b = wires[1][i]
     let c = wires[2][i]
@@ -268,7 +280,7 @@ fn BlsPlonkQuotient::compute(
       fixed[2][i] * b +
       fixed[3][i] * c +
       fixed[4][i] +
-      pi_ext[i]
+      public_term
     let ax = a + self.gamma
     let bx = b + self.gamma
     let cx = c + self.gamma
@@ -279,24 +291,32 @@ fn BlsPlonkQuotient::compute(
     let perm = (ax + self.beta * fixed[5][i]) *
       (bx + self.beta * fixed[6][i]) *
       (cx + self.beta * fixed[7][i])
-    let boundary = alpha2 * zh[i % 4] * l1[i] * inv_n * z
-    x *= omega_ext
-    (gate + self.alpha * (identity * z - perm * z_omega) + boundary) *
-    zhi[i % 4]
-  })
-  bls_ifft_in_place(result, omega_ext)
-  let inverse = shift.inv().unwrap()
-  let mut scale = BlsFr::one()
-  for i in 0..<size {
-    result[i] *= scale
-    scale *= inverse
+    let boundary = alpha2 * fixed[8][i] * (z - BlsFr::one())
+    result[i] = gate + self.alpha * (identity * z - perm * z_omega) + boundary
   }
-  for i in (3 * n + 6)..<size {
-    if !result[i].is_zero() {
-      raise ZkError::UnsatisfiedConstraint("PLONK quotient degree")
-    }
+  let high = plonk_high_terms(
+    self.wires,
+    self.z,
+    self.fixed_poly,
+    omega,
+    d.inverse[1],
+    self.beta,
+    self.alpha,
+    BlsFr::zero(),
+  )
+  // Reverse frequencies to reuse the forward twiddles for interpolation.
+  for i in 1..<(2 * n) {
+    let tmp = result[i]
+    result[i] = result[size - i]
+    result[size - i] = tmp
   }
-  result
+  bls_radix2_fft_in_place(result, d.forward)
+  plonk_divide_vanishing(
+    result,
+    high,
+    BlsFr::from_int(size).inv().unwrap(),
+    BlsFr::zero(),
+  )
 }
 
 ///|
@@ -394,26 +414,34 @@ pub fn bls_plonk_prove(
   let (wires_eval, public) = pk.circuit.fill_wires(witness, n)
   // 1. Commit to the three blinded witness polynomials.
   let wires = []
-  let wire_commitments = []
+  let wire_points = []
+  fn interpolate(a : Array[BlsFr]) -> Unit {
+    bls_radix2_fft_in_place(a, pk.domain.inverse)
+    for i in 0..<n {
+      a[i] *= pk.domain.scale
+    }
+  }
   for i, table in wires_eval {
     let poly = table.copy()
-    bls_ifft_in_place(poly, omega)
+    interpolate(poly)
     let blinded = bls_plonk_blind(poly, masks[2 * i:2 * i + 2])
     wires.push(blinded)
-    wire_commitments.push(bls_kzg_commit(srs, blinded))
+    wire_points.push(bls_kzg_commit_projective(srs, blinded))
   }
+  let wire_commitments = bls_cell_g1_affine(wire_points)
   // 2. Commit to the blinded permutation grand product.
   let beta = bls_plonk_beta(vk, public, wire_commitments)
   let gamma = bls_plonk_hash([beta], [])
   let z_eval = bls_plonk_grand_product(pk, wires_eval, omega, beta, gamma)
-  bls_ifft_in_place(z_eval, omega)
+  interpolate(z_eval)
   let z = bls_plonk_blind(z_eval, masks[6:9])
+  // Z must be affine before alpha, long before either opening exists.
   let z_commit = bls_kzg_commit(srs, z)
   // 3. Split and blind the quotient with cancellation across boundaries.
   let alpha = bls_plonk_hash([beta, gamma], [z_commit])
   let q : BlsPlonkQuotient = {
     n,
-    power,
+    domain: pk.domain,
     vk,
     fixed_poly: pk.fixed_poly,
     wires,
@@ -431,11 +459,9 @@ pub fn bls_plonk_prove(
   t2[0] -= masks[9]
   t2.push(masks[10])
   t3[0] -= masks[10]
-  let ts = [
-    bls_kzg_commit(srs, t1),
-    bls_kzg_commit(srs, t2),
-    bls_kzg_commit(srs, t3),
-  ]
+  let ts = bls_cell_g1_affine(
+    [t1, t2, t3].map(poly => bls_kzg_commit_projective(srs, poly)),
+  )
   // 4. Evaluate the five same-point queries and the shifted grand product.
   let xi = bls_plonk_hash([alpha], ts)
   let queries = [
@@ -446,8 +472,8 @@ pub fn bls_plonk_prove(
     pk.fixed_poly[6],
   ]
   let evals = queries.map(poly => bls_polynomial_evaluate(poly, xi))
-  let shifted = bls_kzg_open(srs, z, xi * omega)
-  evals.push(shifted.value)
+  let (shifted, zw) = bls_kzg_open_projective(srs, z, xi * omega)
+  evals.push(zw)
   // 5. Open the linearization and five queries in one same-point batch.
   let linear = bls_plonk_linearize(
     vk, public, omega, beta, gamma, alpha, xi, evals,
@@ -476,12 +502,13 @@ pub fn bls_plonk_prove(
     r[0] -= weight * evals[i]
     weight *= v
   }
-  let open = bls_kzg_open(srs, r, xi)
-  if !open.value.is_zero() {
+  let (open, value) = bls_kzg_open_projective(srs, r, xi)
+  if !value.is_zero() {
     raise ZkError::InvalidProof(
       "nonzero PLONK linearization at evaluation challenge",
     )
   }
+  let openings = bls_cell_g1_affine([open, shifted])
   {
     a: wire_commitments[0],
     b: wire_commitments[1],
@@ -490,8 +517,8 @@ pub fn bls_plonk_prove(
     t1: ts[0],
     t2: ts[1],
     t3: ts[2],
-    wxi: open.proof,
-    wxiw: shifted.proof,
+    wxi: openings[0],
+    wxiw: openings[1],
     eval_a: evals[0],
     eval_b: evals[1],
     eval_c: evals[2],
@@ -554,10 +581,8 @@ fn bls_plonk_verify_checked(
   let lhs = bls_g1_msm_raw(points, weights, subgroup=true)
   let rhs = proof.wxi.to_projective() +
     proof.wxiw.to_projective().mul_subgroup(u.to_u256())
-  bls_multi_pairing([
-    (lhs.to_affine(), BlsG2::generator()),
-    (rhs.neg().to_affine(), vk.tau_g2),
-  ]).is_one()
+  let pair = bls_cell_g1_affine([lhs, rhs.neg()])
+  bls_multi_pairing([(pair[0], BlsG2::generator()), (pair[1], vk.tau_g2)]).is_one()
 }
 
 ///|
