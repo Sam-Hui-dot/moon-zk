@@ -1,6 +1,6 @@
-# moon-zk 0.6.0 · 12 月验收评审导览
+# moon-zk 0.7.0 · 12 月验收评审导览
 
-[0.6.0](../moon.mod) 已在 Mooncakes 正式发布 · [本次发布的源码改动](https://github.com/Sam-Hui-dot/moon-zk/compare/04b060f...00f5f40) · [完整对拍记录](conformance.md)
+[0.7.0](../moon.mod) 发包前评审版本 · [本次发布的源码改动](https://github.com/Sam-Hui-dot/moon-zk/compare/04b060f...00f5f40) · [完整对拍记录](conformance.md)
 
 ## 30 秒本地验收
 
@@ -8,6 +8,11 @@
 
 [一键脚本](../demo/quickstart_verify.py) · [在线 Studio](https://sam-hui-dot.github.io/moon-zk/) · [Z16 跨端与 EVM 实测](#z16-应用实测) · [电路构造与边界](conformance.md#sprint-z16-plonk-and-application-circuits)
 
+## 验证闭环实录：外部 Oracle 与负例回归拦截的代表性缺陷
+
+- **Z14（`8127451`）**：退化 BN254 密钥与非规范输入负例审计。测试明确拒绝非规范域元素、非子群点以及退化 VK / `.zkey`，并将这些拒绝路径固化到 Wasm、Wasm GC、JS 和 native 的跨目标回归中。
+- **Z13 / Z16（`e5cd531` / `43f1126`）**：`snarkjs@0.7.4` 双曲线双向对拍覆盖 PLONK `.zkey` 导入、重编码、VK 和证明互验。`plonk_zkey_wbtest.mbt` 固化批量固定承诺篡改拒绝回归，`plonk_divide_vanishing` 对商多项式高 6 项做一致性校验。
+- **Z5–Z7（2,048/2,048 BLS Oracle）**：Geth 928 条 EIP-2537、c-kzg 253 条 Deneb 和 72 条 Fulu 向量全量守门，另含 PeerDAS 63 格不足拒绝与篡改证明拒绝。
 ## Studio 历史浏览器实测
 
 以下为此前的 Edge 记录。Z16 只执行了 Web 构建和 Node 冒烟检查。
@@ -144,4 +149,4 @@ python3 -u demo/verify_arith_fuzz.py
 
 **[范围与限制](conformance.md#known-scope-boundaries)**　两条曲线均支持 Groth16 和通用 PLONK/KZG，可无损重编码导入的 PLONK `.zkey`。零公开输入时，snarkjs 0.7.4 出证会在读取 L1 时越界，MoonBit 可用该密钥出证并由 snarkjs 验签。BN254 零公开输入的 Groth16 样例触发 snarkjs 空 MSM 错误，改用 ffjavascript 与本地 EVM 核验。实现未经独立安全审计，无恒定时间、防侧信道或秘密内存擦除保证。使用方需独立认证仪式参数和验证密钥。
 
-[GitHub Actions CI](https://github.com/Sam-Hui-dot/moon-zk/actions/workflows/ci.yml) · [GitHub Pages Studio](https://sam-hui-dot.github.io/moon-zk/) · [Mooncakes 包与已发布版本](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk) · [0.6.0 发版回执](release-verification.json) · [LICENSE](../LICENSE) · [NOTICE](../NOTICE) · [第三方声明](../THIRD_PARTY_NOTICES.md) · [Pages 许可证](LICENSE)及[声明](NOTICE)
+[GitHub Actions CI](https://github.com/Sam-Hui-dot/moon-zk/actions/workflows/ci.yml) · [GitHub Pages Studio](https://sam-hui-dot.github.io/moon-zk/) · [Mooncakes 包与已发布版本](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk) · [0.7.0 发版回执（发布后填写）](release-verification.json) · [LICENSE](../LICENSE) · [NOTICE](../NOTICE) · [第三方声明](../THIRD_PARTY_NOTICES.md) · [Pages 许可证](LICENSE)及[声明](NOTICE)
