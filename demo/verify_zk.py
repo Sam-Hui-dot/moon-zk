@@ -805,6 +805,20 @@ def evm_oracle(cache: Path, *directories: Path, verbose: bool = True) -> dict[Pa
              if line.startswith("EVM_RESULT "))}
 
 
+def bls_evm_oracle(cache: Path, *directories: Path, verbose: bool = True) -> dict[Path, dict]:
+    run = subprocess.run(
+        ["node", str(ROOT / "demo" / "verify_bls_evm.cjs"), str(cache), *(str(d) for d in directories)],
+        cwd=ROOT, capture_output=True, encoding="utf-8", timeout=240,
+    )
+    if verbose:
+        print(run.stdout, end="")
+    if run.returncode:
+        raise RuntimeError(run.stderr)
+    return {Path(row["directory"]): row for row in
+            (json.loads(line.removeprefix("EVM_RESULT ")) for line in run.stdout.splitlines()
+             if line.startswith("EVM_RESULT "))}
+
+
 def verify_plonk(cli: Path, cache: Path, scratch: Path, ceremony: list[CeremonyCircuit]) -> dict:
     print("=== Shared PLONK Powers of Tau: MoonBit, snarkjs 0.7.4 and local EVM ===")
     ptau = prepare_plonk_ptau(cache, scratch / "universal")
@@ -981,7 +995,24 @@ const change = signals => [(BigInt(signals[0]) + 1n).toString(), ...signals.slic
                              str(base / f"{proof}.json"), expected=code)
             assert result == ("REJECTED" if code else "VERIFIED")
         print(f"  [PASS] {case.name} A/B/C, full VK, binary round trips, proof and public tamper rejected. Native median ms {times}")
-        rows.append({"name": case.name, "constraints": case.constraints, **times})
+        evm_dir = base / "evm-contributed"
+        evm_rep = base / "evm-contributed-repeat"
+        for dest in (evm_dir, evm_rep):
+            run_cli(cli, "bls-groth16-prove-zkey", str(case.zkey), "--witness", str(case.witness),
+                    "--out-dir", str(dest), "--solidity")
+            assert {p.name for p in dest.iterdir()} == {
+                "proof.json", "verification_key.json", "public.json", "BlsGroth16Verifier.sol", "calldata.txt",
+            }
+        evm = bls_evm_oracle(cache, evm_dir, Path("--repeat"), evm_rep)[evm_dir]
+        del evm["directory"]
+        rows.append({"name": case.name, "constraints": case.constraints, "evm": evm, **times})
+    # Also verify built-in BLS Groth16 cubic (1 public) and private_product (0 public) on Pectra EVM.
+    for name in ("cubic", "private_product"):
+        evm_dir = scratch / f"groth16-{name}-evm"
+        run_cli(cli, "bls-groth16-prove", name, "--out-dir", str(evm_dir), "--solidity")
+        evm = bls_evm_oracle(cache, evm_dir)[evm_dir]
+        del evm["directory"]
+        rows.append({"name": name, "constraints": 3 if name == "cubic" else 1, "evm": evm})
     return rows
 
 
@@ -1048,7 +1079,19 @@ def verify_bls_plonk(cli: Path, cache: Path, scratch: Path) -> dict:
             assert run_cli(cli, "bls-plonk-verify", str(wrong), str(inputs), str(proof), expected=1) == "REJECTED"
         bundles.append(out)
         times = {k: median(s[k] for s in samples) for k in ("preprocess_ms", "prove_ms", "verify_ms")}
-        rows.append(dict(name=name, gates=sample["gates"], domain=sample["domain"], samples=samples, **times))
+        evm_info = None
+        if name in ("cubic", "private_product", chain.name):
+            evm_dir = base / "evm"
+            evm_rep = base / "evm-repeat"
+            for dest in (evm_dir, evm_rep):
+                run_cli(cli, "bls-plonk-prove", *args, *extra, "--out-dir", str(dest), "--solidity")
+                assert {p.name for p in dest.iterdir()} == {
+                    "verification_key.json", "proof.json", "public.json", "BlsPlonkVerifier.sol", "calldata.txt",
+                }
+            evm_info = bls_evm_oracle(cache, evm_dir, Path("--repeat"), evm_rep)[evm_dir]
+            del evm_info["directory"]
+        rows.append(dict(name=name, gates=sample["gates"], domain=sample["domain"], samples=samples,
+                         evm=evm_info, **times))
         print(f"  [PASS] {name} native, public={len(public)}, gates={sample['gates']}, "
               f"domain={sample['domain']}, median ms {times}")
 
@@ -1335,6 +1378,8 @@ def main() -> None:
         "|---|---:|---:|---:|---|",
     ])
     for row in bls_rows:
+        if "contributed" not in row:
+            continue
         a, c = row["contributed"], row["local"]
         lines.append(f"| {row['name']} | {row['constraints']} | {a['prove_ms']:.2f} / {a['verify_ms']:.2f} | "
                      f"{c['prove_ms']:.2f} / {c['verify_ms']:.2f} | PASS / PASS / PASS |")

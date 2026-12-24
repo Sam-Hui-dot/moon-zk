@@ -116,7 +116,29 @@ Blob 含 4,096 个域元素，使用同一份 Fulu 参数。PeerDAS 首次生成
 | EdDSA · Groth16 | 1,686 | 337,572 | 209,303 |
 | EdDSA · PLONK | 6,162 | 1,233,679 | 291,653 |
 
-本地 Shanghai EVM，solc 0.8.30，优化器 200 runs，@ethereumjs/vm 8.1.1。字节数为已部署运行时代码大小，Gas 只计执行，未含交易基础费与 calldata 费用。新仪式的密钥可能改变字节数和 Gas。BLS12-381 未部署合约。
+本地 Shanghai EVM，solc 0.8.30，优化器 200 runs，@ethereumjs/vm 8.1.1。字节数为已部署运行时代码大小，Gas 只计执行，未含交易基础费与 calldata 费用。新仪式的密钥可能改变字节数和 Gas。Z16 阶段未部署 BLS12-381 合约；Z17（`main` 分支，版本号维持 0.7.0）已补齐 Pectra EIP-2537 BLS12-381 链上验证闭环，见下方实测。
+
+## Z17：Pectra EIP-2537 BLS12-381 链上验证合约与 JS bundle 实测
+
+Sprint Z17（位于 `main` 分支，`moon.mod` 版本保持 `0.7.0`）新增 `bls_groth16_export_solidity_verifier` / `bls_groth16_export_solidity_calldata` 与 `bls_plonk_export_solidity_verifier` / `bls_plonk_export_solidity_calldata`，并在 CLI 子命令（`bls-groth16-prove`、`bls-groth16-prove-zkey`、`bls-plonk-preprocess`、`bls-plonk-prove`、`bls-plonk-prove-zkey`）暴露 `--solidity` 导出选项。合约严格按以太坊最终 Pectra EIP-2537 预编译地址编码（`0x0b` G1ADD、`0x0c` G1MSM、`0x0f` PAIRING_CHECK），通过 `solc 0.8.30`（`cancun`，optimizer 200 runs，无 `--via-ir`）零警告编译。
+
+鉴于本地缓存的 `@ethereumjs/vm@8.1.1`（`@ethereumjs/evm@3.1.1`）内置的仍是 Pectra 定稿前的 9 预编译草案（`0x0b..0x13` 含 G1MUL/G2MUL、旧 Gas 表且缺子群校验），`demo/verify_bls_evm.cjs` 通过 `customPrecompiles` 挂载基于 `@noble/curves/bls12-381` 实现的最终 7 项 Pectra EIP-2537 预编译（含完整规范检查与 Pectra Gas 计费），对 11 份 BLS12-381 合约完成部署与链上验签，并拒绝 **240/240** 项敌对负例（公开输入 +1 / `>= r`、证明点与求值篡改、`>= p`、非零 16 字节高位填充、非曲线点、G1/G2 非子群点、截断 calldata 及预编译缺失的 pre-Pectra 链环境）。
+
+| BLS12-381 电路 | 协议 | 公开输入 | Runtime B | CREATE gas | Verify gas | 负例拒绝 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `private_product` | Groth16 | 0 | 1,809 | 362,197 | 172,769 | 17 / 17 |
+| `cubic` | Groth16 | 1 | 1,982 | 396,828 | 190,424 | 18 / 18 |
+| `mul-public-1` | Groth16 | 1 | 1,983 | 397,028 | 190,424 | 18 / 18 |
+| `mul-chain-120` | Groth16 | 3 | 2,353 | 471,103 | 209,184 | 20 / 20 |
+| `bls_poseidon`（868 R1CS） | Groth16 | 1 | 1,983 | 397,028 | 190,424 | 18 / 18 |
+| `bls_poseidon_merkle_d8`（3,497 R1CS） | Groth16 | 1 | 1,983 | 397,028 | 190,424 | 18 / 18 |
+| `private_product` | PLONK | 0 | 7,469 | 1,495,359 | 326,872 | 25 / 25 |
+| `cubic` | PLONK | 1 | 7,748 | 1,551,222 | 327,483 | 26 / 26 |
+| `mul-chain-16` | PLONK | 3 | 7,656 | 1,532,801 | 333,903 | 28 / 28 |
+| `bls_poseidon`（domain 2,048） | PLONK | 1 | 7,751 | 1,551,822 | 328,363 | 26 / 26 |
+| `bls_poseidon_merkle_d8`（domain 8,192） | PLONK | 1 | 7,751 | 1,551,822 | 328,583 | 26 / 26 |
+
+**Node.js 24 V8 JS bundle（`docs/moon-zk.js`）大电路实测**（单次实测，明确区别于 Z4 的无头 Edge 浏览器记录）：在 Node.js `v24.14.1` 中直接调用最新构建的 `docs/moon-zk.js`，`MoonZk.proveCircuit('eddsa_poseidon')`（7,602 约束，含本地 setup + 出证 + 验签 + SVG + Solidity 导出）耗时 **160,681.63 ms**；经 `MoonZk.proveZkey` 加载/出证/验签（ms）分别为 `poseidon_merkle_d8` Groth16 **14,913.90 / 19,712.33 / 228.47**、`eddsa_poseidon` Groth16 **49,023.57 / 44,348.33 / 256.55**、`bls_poseidon` Groth16 **38,172.62 / 17,240.50 / 488.28**、`bls_poseidon` PLONK **37,925.75 / 60,037.62 / 773.09**、`bls_poseidon_merkle_d8` Groth16 **173,158.03 / 49,674.02 / 552.85**、`bls_poseidon_merkle_d8` PLONK **150,206.27 / 192,018.39 / 833.49**。详见 [Z17 对拍记录](conformance.md#sprint-z17-pectra-eip-2537-bls12-381-solidity-verifiers)。
 
 **Z14 的 G2 历史对照**　BN254 的 G2 子群检查改用固定参数的 4 位非相邻形式。另一把 EdDSA Groth16 密钥上，Native 优化前后各跑 5 次，交替顺序。加载中位数从 3,696.91 降至 3,138.65 ms（降低 15.10%），出证从 2,638.82 变为 2,706.70 ms，验签从 28.04 变为 21.17 ms。十次证明哈希一致。
 

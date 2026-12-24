@@ -8,7 +8,7 @@ import struct
 from pathlib import Path
 
 from verify_zk import (BLS_FR, DEMO_OUT, FR_MODULUS, ROOT, CeremonyCircuit,
-                       Iden3Fixture, evm_oracle, run_ceremony, run_cli)
+                       Iden3Fixture, bls_evm_oracle, evm_oracle, run_ceremony, run_cli)
 
 
 def bls_poseidon(*, merkle=False) -> Iden3Fixture:
@@ -199,7 +199,7 @@ def verify_pair(cli, cache, case, curve, protocol, ptau):
                         case.r1cs, case.witness, directory], check=True, timeout=600)
     prefix = ("plonk-" if plonk else "") if bn else ("bls-plonk-" if plonk else "bls-groth16-")
     moon = directory / protocol
-    flags = ["--solidity"] if plonk and bn else []
+    flags = ["--solidity"] if (plonk or not bn) else []
     run_cli(cli, prefix + "prove-zkey", str(key), "--witness", str(case.witness),
             "--out-dir", str(moon), "--check-roundtrip", *flags, timeout=600)
     assert json.loads((moon / "public.json").read_text()) == case.public
@@ -236,6 +236,9 @@ def verify_pair(cli, cache, case, curve, protocol, ptau):
         assert info["num_variables"] - info["num_additions"] == case.wires
     if bn:
         row["evm"] = evm_oracle(cache, moon)[moon]
+        del row["evm"]["directory"]
+    else:
+        row["evm"] = bls_evm_oracle(cache, moon)[moon]
         del row["evm"]["directory"]
     for field, source in [("key", key), ("witness", case.witness)]:
         data = source.read_bytes()

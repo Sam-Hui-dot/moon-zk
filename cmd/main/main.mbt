@@ -12,8 +12,8 @@ let usage : String =
   #|moon-zk kzg-import CEREMONY.ptau --degree N --out FILE
   #|moon-zk [bls-]plonk-inspect-zkey CIRCUIT.zkey [--format json]
   #|moon-zk [bls-]plonk-export-vk CIRCUIT.zkey --out VK.json
-  #|moon-zk [bls-]plonk-prove-zkey CIRCUIT.zkey --witness INPUT.wtns --out-dir NEW_DIR [--check-roundtrip]
-  #|  Append --solidity for BN254 PLONK verifier and calldata.
+  #|moon-zk [bls-]plonk-prove-zkey CIRCUIT.zkey --witness INPUT.wtns --out-dir NEW_DIR [--check-roundtrip] [--solidity]
+  #|  Append --solidity for BN254 or Pectra EIP-2537 BLS12-381 PLONK verifier and calldata.
   #|moon-zk plonk-setup <circuit|FILE.r1cs> --srs FILE --out-dir NEW_DIR
   #|moon-zk plonk-prove <circuit|FILE.r1cs> --srs FILE [--witness FILE.wtns | --inputs FILE | circuit flags] --out-dir NEW_DIR
   #|moon-zk plonk-verify <vk.json> <public.json> <proof.json>
@@ -22,10 +22,10 @@ let usage : String =
   #|moon-zk bench-dual CIRCUIT --srs FILE --iters N
   #|moon-zk bench-kzg SRS --degree N --iters N
   #|moon-zk eip197 <hex_input>
-  #|moon-zk bls-groth16-prove CIRCUIT.r1cs --witness INPUT.wtns --out-dir NEW_DIR [--check-roundtrip]
-  #|moon-zk bls-groth16-prove-zkey CIRCUIT.zkey --witness INPUT.wtns --out-dir NEW_DIR [--check-roundtrip]
-  #|moon-zk bls-plonk-preprocess CIRCUIT --srs PTAU_OR_SETUP --out-dir NEW_DIR
-  #|moon-zk bls-plonk-prove CIRCUIT --srs PTAU_OR_SETUP [--witness INPUT.wtns] --out-dir NEW_DIR
+  #|moon-zk bls-groth16-prove (CIRCUIT.r1cs --witness INPUT.wtns | cubic|factor|range8|private_product) --out-dir NEW_DIR [--check-roundtrip] [--solidity]
+  #|moon-zk bls-groth16-prove-zkey CIRCUIT.zkey --witness INPUT.wtns --out-dir NEW_DIR [--check-roundtrip] [--solidity]
+  #|moon-zk bls-plonk-preprocess CIRCUIT --srs PTAU_OR_SETUP --out-dir NEW_DIR [--solidity]
+  #|moon-zk bls-plonk-prove CIRCUIT --srs PTAU_OR_SETUP [--witness INPUT.wtns] --out-dir NEW_DIR [--solidity]
   #|  CIRCUIT: cubic, factor, range8, private_product or FILE.r1cs (requires --witness to prove)
   #|moon-zk bls-plonk-verify VK.json PUBLIC.json PROOF.json
   #|moon-zk bls-groth16-verify VK.json PUBLIC.json PROOF.json

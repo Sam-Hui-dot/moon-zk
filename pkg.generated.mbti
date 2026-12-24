@@ -57,6 +57,10 @@ pub fn bls_g2_msm(Array[BlsG2], Array[BlsFr]) -> BlsG2Projective raise ZkError
 
 pub fn bls_g2_to_snarkjs_json(BlsG2) -> @json.Json
 
+pub fn bls_groth16_export_solidity_calldata(BlsProof, Array[BlsFr]) -> String
+
+pub fn bls_groth16_export_solidity_verifier(BlsVerifyingKey, contract_name? : String) -> String
+
 pub fn bls_groth16_prove(BlsProvingKey, BlsR1cs, Array[BlsFr], BytesView) -> BlsProof raise ZkError
 
 pub fn bls_groth16_prove_deterministic_for_test(BlsProvingKey, BlsR1cs, Array[BlsFr], blinding_seed~ : UInt64) -> BlsProof raise ZkError
@@ -112,6 +116,10 @@ pub fn bls_pairing_check(Array[(BlsG1, BlsG2)]) -> Bool
 pub fn bls_pairing_checked(BlsG1, BlsG2) -> BlsFp12 raise ZkError
 
 pub fn bls_plonk_compile(BlsR1cs) -> BlsPlonkCircuit raise ZkError
+
+pub fn bls_plonk_export_solidity_calldata(BlsPlonkProof, Array[BlsFr]) -> String
+
+pub fn bls_plonk_export_solidity_verifier(BlsPlonkVerificationKey, contract_name? : String) -> String
 
 pub fn bls_plonk_preprocess(BlsKzgSrs, BlsPlonkCircuit) -> BlsPlonkProvingKey raise ZkError
 

@@ -21,7 +21,7 @@
 | **snarkjs Groth16 `.zkey` v1** | Ten-section BN254 decoder with lossless round-trip, canonical field and subgroup checks, and direct Groth16 proving with external `.wtns` v2 | `zkey_test.mbt` and `demo/verify_zk.py` with contributed keys at 96, 132 and 989 constraints |
 | **Dual-curve application circuits** | Depth-8 Poseidon membership on both curves, BN254 EdDSA and BLS12-381 chained Poseidon, each in Groth16 and PLONK | [Z16](#sprint-z16-plonk-and-application-circuits), `demo/application_circuits.py` and `demo/verify_zk.py` |
 | **BN254 Poseidon Sponge & Merkle Gadgets** | Grain-LFSR `t=3, R_F=8, R_P=57, alpha=5`, Cauchy MDS, `CircuitBuilder::poseidon2`, arbitrary-depth `circuit_merkle_poseidon` | `v020_test.mbt` + CLI `prove poseidon_merkle` |
-| **EVM Solidity Verifier Export** | `export_solidity_verifier` (`Solidity ^0.8.20` using `0x06`/`0x07`/`0x08`) & `export_solidity_calldata` (EIP-197 `G2 [c1, c0]` order) | `v020_test.mbt` and `demo/verify_zk.py` (4 iden3 fixtures, Poseidon commitment, 3 contributed keys and EdDSA for Groth16, plus 8 presets and an external circuit for PLONK) |
+| **EVM Solidity Verifier Export** | BN254 `export_solidity_verifier` / `export_plonk_solidity_verifier` (EIP-196/197 `0x06`/`0x07`/`0x08`) and BLS12-381 `bls_groth16_export_solidity_verifier` / `bls_plonk_export_solidity_verifier` (Pectra EIP-2537 `0x0b`/`0x0c`/`0x0f`) + calldata exporters | `v020_test.mbt`, `bls_solidity_wbtest.mbt`, `demo/verify_zk.py` (`demo/verify_evm.cjs` for BN254 + `demo/verify_bls_evm.cjs` for 11 BLS12-381 contracts) |
 
 ## BLS12-381 oracle totals
 
@@ -35,7 +35,54 @@ The native release [oracle](../demo/verify_bls.py) passed **2,048/2,048** cases.
 | Local setup compatibility (JSON and legacy Deneb) and batch negatives | 4 + 4 |
 | Python arithmetic and encoding | 681 |
 
-The Z5–Z7 totals, timings and test counts below describe those individual runs. See Z10 for the earlier arithmetic benchmarks and Z16 for the latest same-host application and availability measurements.
+The Z5–Z7 totals, timings and test counts below describe those individual runs. See Z10 for the earlier arithmetic benchmarks, Z16 for same-host Native/Wasm application measurements, and Z17 (`main` branch, `moon.mod` version `0.7.0`) for Pectra EIP-2537 BLS12-381 Solidity verification and Node.js 24 V8 JS bundle measurements.
+
+## Sprint Z17 Pectra EIP-2537 BLS12-381 Solidity verifiers
+
+### Final Pectra EIP-2537 precompile alignment
+
+`bls_solidity.mbt` and `bls_plonk_solidity.mbt` target the final Ethereum Pectra EIP-2537 precompile table (7 precompiles at `0x0b`..`0x11`, matching `eip2537.mbt` and Geth's 928 Pectra test vectors):
+- `0x0b` `BLS12_G1ADD`: 256-byte input (two 128-byte G1 points with 64-byte big-endian `Fp` coordinates having 16 leading zero bytes), 128-byte output, 375 gas.
+- `0x0c` `BLS12_G1MSM`: `160 * k`-byte input (`(G1[128B], scalar[32B])` pairs), 128-byte output, `floor(12000 * k * discount[k] / 1000)` gas, enforces prime-order G1 subgroup membership.
+- `0x0f` `BLS12_PAIRING_CHECK`: `384 * k`-byte input (`(G1[128B], G2[256B])` pairs with `Fp2` in `[c0, c1]` order), 32-byte big-endian boolean output, `37700 + 32600 * k` gas, enforces prime-order G1 and G2 subgroup membership.
+
+During local EVM verification, inspection of the cached `@ethereumjs/vm@8.1.1` / `@ethereumjs/evm@3.1.1` revealed that it still implements the pre-Pectra draft 9-precompile layout (`0x0b` G1ADD, `0x0c` G1MUL, `0x0d` G1MSM, `0x0e` G2ADD, `0x0f` G2MUL, `0x10` G2MSM, `0x11` PAIRING, `0x12` MAP_FP_TO_G1, `0x13` MAP_FP2_TO_G2), draft gas costs (`500` / `12000*1200` / `65000+43000*k`), no subgroup checks in `NobleBLS`, and an early-return bug when any pairing entry contains infinity. Production Solidity contracts emitted by `moon-zk` strictly use the final Pectra addresses (`0x0b`, `0x0c`, `0x0f`) and check `returndatasize()` after every `staticcall` (in separate statements before `eq(returndatasize(), ...)` to avoid Yul right-to-left evaluation pitfalls). `demo/verify_bls_evm.cjs` mounts the final 7 Pectra EIP-2537 precompiles (`0x0b..0x11`) into `@ethereumjs/vm@8.1.1` via `customPrecompiles` backed by `@noble/curves/bls12-381` with full Pectra validation and gas accounting, and self-tests `0x0b`/`0x0c`/`0x0f` gas, non-subgroup rejection, and infinity-pair handling before running contract checks.
+
+### Contract checks and local Pectra EVM gas
+
+All 11 BLS12-381 contracts compiled with `solc 0.8.30` (`evmVersion: "cancun"`, optimizer enabled with 200 runs, without `--via-ir`) with zero errors and zero warnings. `BlsGroth16Verifier` encodes `_pA` (`uint256[4]`), `_pB` (`uint256[8]`, EIP-2537 `[c0, c1]` order), `_pC` (`uint256[4]`), and `_pubSignals`, rejects identity proof points, checks `< p` on `_pA` before computing `p - y`, checks `< r` on every public signal, folds `IC[1..n]` in a single `0x0c` G1MSM plus `0x0b` G1ADD (omitted when `nPublic == 0`), and performs the 4-pair `0x0f` check. `BlsPlonkVerifier` encodes 42 proof words (9 EIP-2537 G1 points x 4 words + 6 Fr evaluations), reconstructs the snarkjs 96-byte uncompressed G1 Keccak-256 Fiat-Shamir transcript, computes the 18-point LHS combination in a single `0x0c` G1MSM call, computes `Wxi + u * Wxiw` via `0x0c` + `0x0b`, and performs the 2-pair `0x0f` check.
+
+Every contract accepted its valid proof (and a second independently reblinded proof on `mul-public-1`, `mul-chain-120`, `plonk-cubic`, `plonk-private_product`, and `plonk-mul-chain-16`) and rejected all adversarial negative cases (**240/240** total): every mutated proof point, every mutated PLONK evaluation, every public signal `+1`, public signal `== r`, noncanonical `Fp == p`, nonzero 16-byte EIP-2537 top padding, off-curve G1 `(1, 1)`, non-subgroup G1 `(0, 2)`, non-subgroup G2 (Groth16), identity proof points (Groth16), unexpected public signals when `nPublic == 0`, truncated calldata (ABI revert), and execution on pre-Pectra Cancun without EIP-2537 precompiles (`returndatasize() == 0` -> `false`).
+
+| BLS12-381 Circuit | Protocol | Public | Runtime B | CREATE gas | Verify gas | Negatives rejected |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `private_product` | Groth16 | 0 | 1,809 | 362,197 | 172,769 | 17 / 17 |
+| `cubic` | Groth16 | 1 | 1,982 | 396,828 | 190,424 | 18 / 18 |
+| `mul-public-1` | Groth16 | 1 | 1,983 | 397,028 | 190,424 | 18 / 18 |
+| `mul-chain-120` | Groth16 | 3 | 2,353 | 471,103 | 209,184 | 20 / 20 |
+| `bls_poseidon` (868 R1CS) | Groth16 | 1 | 1,983 | 397,028 | 190,424 | 18 / 18 |
+| `bls_poseidon_merkle_d8` (3,497 R1CS) | Groth16 | 1 | 1,983 | 397,028 | 190,424 | 18 / 18 |
+| `private_product` | PLONK | 0 | 7,469 | 1,495,359 | 326,872 | 25 / 25 |
+| `cubic` | PLONK | 1 | 7,748 | 1,551,222 | 327,483 | 26 / 26 |
+| `mul-chain-16` | PLONK | 3 | 7,656 | 1,532,801 | 333,903 | 28 / 28 |
+| `bls_poseidon` (domain 2,048) | PLONK | 1 | 7,751 | 1,551,822 | 328,363 | 26 / 26 |
+| `bls_poseidon_merkle_d8` (domain 8,192) | PLONK | 1 | 7,751 | 1,551,822 | 328,583 | 26 / 26 |
+
+Gas counts EVM execution only (excluding transaction intrinsic and calldata gas).
+
+### Node.js 24 V8 JS bundle (`docs/moon-zk.js`) large-circuit measurements
+
+Measured on 2026-12-25 in Node.js `v24.14.1` V8 directly invoking the release JS bundle built by `demo/build_web.py` (`docs/moon-zk.js`, 1,919,125 bytes), using `webcrypto` entropy. These are single-run Node.js V8 JS bundle timings and are distinct from the Z4 headless Edge browser run (`108.5 s` for `eddsa_poseidon` in Edge 158) and the Z16 Native/Wasm/WasmGC benchmarks. Because MoonBit's JS backend emulates `UInt64` limbs in software while Wasm and Native use native 64-bit instructions, large-circuit proving in pure JS is ~17–22× slower than the Wasm target on the same Node.js 24 V8 runtime, whereas verification remains sub-second (228–833 ms).
+
+| Case (`docs/moon-zk.js`, Node.js `v24.14.1`) | Curve / Protocol | Scale | Load (ms) | Prove (ms) | Verify (ms) | Verified |
+| --- | --- | --- | ---: | ---: | ---: | :---: |
+| `proveCircuit('eddsa_poseidon')` (local setup + prove + verify + SVG + Solidity) | BN254 Groth16 | 7,602 R1CS | — | 160,681.63 (total) | included | PASS |
+| `proveZkey('poseidon_merkle_d8')` | BN254 Groth16 | 2,601 R1CS | 14,913.90 | 19,712.33 | 228.47 | PASS |
+| `proveZkey('eddsa_poseidon')` | BN254 Groth16 | 7,992 R1CS | 49,023.57 | 44,348.33 | 256.55 | PASS |
+| `proveZkey('bls_poseidon')` | BLS12-381 Groth16 | 868 R1CS | 38,172.62 | 17,240.50 | 488.28 | PASS |
+| `proveZkey('bls_poseidon')` | BLS12-381 PLONK | 1,253 gates / 2,048 | 37,925.75 | 60,037.62 | 773.09 | PASS |
+| `proveZkey('bls_poseidon_merkle_d8')` | BLS12-381 Groth16 | 3,497 R1CS | 173,158.03 | 49,674.02 | 552.85 | PASS |
+| `proveZkey('bls_poseidon_merkle_d8')` | BLS12-381 PLONK | 5,090 gates / 8,192 | 150,206.27 | 192,018.39 | 833.49 | PASS |
 
 ## Sprint Z15 GLV and PLONK batches
 
@@ -161,7 +208,7 @@ All 4,096 blob field elements come from SHA-256 of the four-byte big-endian inde
 | EdDSA · Groth16 | 1,686 | 337,572 | 209,303 |
 | EdDSA · PLONK | 6,162 | 1,233,679 | 291,653 |
 
-Local Shanghai EVM execution with solc 0.8.30 (200 optimizer runs) and @ethereumjs/vm 8.1.1. Bytes count deployed runtime code. Gas excludes transaction intrinsic and calldata costs. Ceremony keys can change these figures. BLS12-381 has no Solidity deployment in this run.
+Local Shanghai EVM execution with solc 0.8.30 (200 optimizer runs) and @ethereumjs/vm 8.1.1. Bytes count deployed runtime code. Gas excludes transaction intrinsic and calldata costs. Ceremony keys can change these figures. BLS12-381 Solidity deployment was not part of Z16 and was added in [Z17](#sprint-z17-pectra-eip-2537-bls12-381-solidity-verifiers).
 
 Ratios above 1× favor Z16 Native. JS in the next table means snarkjs 0.7.4. No ratio is reported for VK export versus full key validation.
 
@@ -574,7 +621,7 @@ On 2026-12-10, `node demo/studio_browser.js` passed against the locally served G
 
 ## Known Scope Boundaries
 
-- Both curves support Groth16 and universal PLONK/KZG. Both import snarkjs PLONK v1 keys and re-encode the imported material. Native preprocessing still produces an in-memory proving key. The binary writer does not convert a separately compiled MoonBit circuit into a snarkjs key. Baby Jubjub and Solidity verifier export use BN254.
+- Both curves support Groth16 and universal PLONK/KZG. Both import snarkjs PLONK v1 keys and re-encode the imported material. Native preprocessing still produces an in-memory proving key. The binary writer does not convert a separately compiled MoonBit circuit into a snarkjs key. Baby Jubjub uses BN254. Solidity verifier export supports both BN254 (EIP-196/197 `0x06`/`0x07`/`0x08`) and BLS12-381 (final Ethereum Pectra EIP-2537 `0x0b`/`0x0c`/`0x0f`, on `main` since Z17).
 - `groth16_setup`, `groth16_prove`, `groth16_prove_zkey` and their `bls_` counterparts require fresh, independently drawn CSPRNG bytes. Deterministic seed APIs are explicitly named for testing.
 - Local setup assumes a trusted operator who protects and discards the trapdoor. For distributed Groth16 setup, use snarkjs to run and verify both ceremony phases and distribute the authenticated key. PLONK requires an authenticated universal SRS and a pinned circuit VK. Import validates the binary format and points. The verifier pins the VK from the verified ceremony.
 - Proving holds the key and working tables in memory. The largest contributed Groth16 `.zkey` fixture uses an 8,192-point FFT domain. The largest PLONK preset uses a 32,768-point domain. The library provides no constant-time side-channel or secret-memory erasure guarantee.

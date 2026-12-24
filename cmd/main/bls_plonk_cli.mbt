@@ -18,6 +18,8 @@ async fn cmd_bls_plonk_verify(args : Array[String]) -> Int32 {
 
 ///|
 async fn cmd_bls_plonk(args : Array[String], prove : Bool) -> Int32 {
+  let solidity = args is [_, .., "--solidity"]
+  let args = if solidity { args[:args.length() - 1].to_owned() } else { args }
   let (source, path, wtns, dir) = match args {
     [_, source, "--srs", path, "--out-dir", dir] => (source, path, None, dir)
     [_, source, "--srs", path, "--witness", w, "--out-dir", dir] if prove =>
@@ -60,6 +62,7 @@ async fn cmd_bls_plonk(args : Array[String], prove : Bool) -> Int32 {
   let files = {
     "verification_key": @moon-zk.bls_plonk_vk_to_snarkjs_json(pk.vk),
   }
+  let mut calldata = None
   if prove {
     let entropy = os_entropy()
     let (proof, prove_ms) = timed_ms(() => {
@@ -76,8 +79,23 @@ async fn cmd_bls_plonk(args : Array[String], prove : Bool) -> Int32 {
     report.set("verify_ms", Json::number(verify_ms))
     files.set("proof", @moon-zk.bls_plonk_proof_to_snarkjs_json(proof))
     files.set("public", @moon-zk.bls_public_inputs_to_snarkjs_json(inputs))
+    if solidity {
+      calldata = Some(
+        @moon-zk.bls_plonk_export_solidity_calldata(proof, inputs),
+      )
+    }
   }
   @fs.mkdir(dir, recursive=true)
+  if solidity {
+    @fs.write_file(
+      "\{dir}/BlsPlonkVerifier.sol",
+      @moon-zk.bls_plonk_export_solidity_verifier(pk.vk),
+      create_mode=CreateNew,
+    )
+    if calldata is Some(raw) {
+      @fs.write_file("\{dir}/calldata.txt", raw, create_mode=CreateNew)
+    }
+  }
   for name, doc in files {
     @fs.write_file(
       "\{dir}/\{name}.json",
