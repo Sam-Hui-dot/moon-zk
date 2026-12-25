@@ -20,11 +20,11 @@ priv struct BlsPlonkAddition {
 
 ///|
 /// Compiled three-wire PLONK gate table with a witness extension recipe.
-pub struct BlsPlonkCircuit {
-  priv rows : Array[BlsPlonkRow]
-  priv additions : Array[BlsPlonkAddition]
-  priv num_wires : Int32
-  priv num_public : Int32
+struct BlsPlonkCircuit {
+  rows : Array[BlsPlonkRow]
+  additions : Array[BlsPlonkAddition]
+  num_wires : Int32
+  num_public : Int32
 }
 
 ///|

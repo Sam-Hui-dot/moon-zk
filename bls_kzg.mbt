@@ -1,9 +1,9 @@
 ///|
 /// Monomial BLS12-381 SRS: [1, tau, ..., tau^d] in G1 and [tau] in G2.
-pub struct BlsKzgSrs {
-  priv powers : Array[BlsG1]
-  priv bases : KzgBases[BlsG1]
-  priv tau_g2 : BlsG2
+struct BlsKzgSrs {
+  powers : Array[BlsG1]
+  bases : KzgBases[BlsG1]
+  tau_g2 : BlsG2
 }
 
 ///|

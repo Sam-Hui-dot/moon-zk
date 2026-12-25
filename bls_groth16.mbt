@@ -18,15 +18,15 @@ pub extend BlsVerifyingKey with Eq::{not_equal, equal}
 ///|
 /// Groth16 Proving Key.
 #derive(Debug, Eq)
-pub struct BlsProvingKey {
-  priv vk : BlsVerifyingKey
-  priv beta_g1 : BlsG1
-  priv delta_g1 : BlsG1
-  priv a_query : Array[BlsG1]
-  priv b_g1_query : Array[BlsG1]
-  priv b_g2_query : Array[BlsG2]
-  priv l_query : Array[BlsG1]
-  priv h_query : Array[BlsG1]
+struct BlsProvingKey {
+  vk : BlsVerifyingKey
+  beta_g1 : BlsG1
+  delta_g1 : BlsG1
+  a_query : Array[BlsG1]
+  b_g1_query : Array[BlsG1]
+  b_g2_query : Array[BlsG2]
+  l_query : Array[BlsG1]
+  h_query : Array[BlsG1]
 }
 
 ///|

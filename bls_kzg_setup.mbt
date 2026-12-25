@@ -1,11 +1,11 @@
 ///|
 /// Ethereum Deneb and Fulu trusted setup. Load the authenticated ceremony artifact
 /// associated with the network. The Lagrange basis is stored in blob order.
-pub struct BlsKzgSetup {
-  priv g1_lagrange : Array[BlsG1]
-  priv g1_monomial : Array[BlsG1]
-  priv g2_monomial : Array[BlsG2]
-  priv mut cell_fk20_bases : Array[Array[BlsG1]]?
+struct BlsKzgSetup {
+  g1_lagrange : Array[BlsG1]
+  g1_monomial : Array[BlsG1]
+  g2_monomial : Array[BlsG2]
+  mut cell_fk20_bases : Array[Array[BlsG1]]?
 }
 
 ///|

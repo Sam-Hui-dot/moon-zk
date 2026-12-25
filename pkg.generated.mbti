@@ -781,15 +781,11 @@ pub(all) struct BlsKzgOpening {
   proof : BlsG1
 }
 
-pub struct BlsKzgSetup {
-  // private fields
-}
+type BlsKzgSetup
 pub fn BlsKzgSetup::from_json(String) -> Self raise ZkError
 pub fn BlsKzgSetup::from_text(String) -> Self raise ZkError
 
-pub struct BlsKzgSrs {
-  // private fields
-}
+type BlsKzgSrs
 pub fn BlsKzgSrs::from_points(Array[BlsG1], BlsG2) -> Self raise ZkError
 pub fn BlsKzgSrs::max_degree(Self) -> Int32
 pub fn BlsKzgSrs::verifier_point(Self) -> BlsG2
@@ -810,9 +806,7 @@ pub fn BlsLinearCombination::sub_lc(Self, Self) -> Self
 pub fn BlsLinearCombination::to_repr(Self) -> @debug.Repr
 pub fn BlsLinearCombination::zero() -> Self
 
-pub struct BlsPlonkCircuit {
-  // private fields
-}
+type BlsPlonkCircuit
 pub fn BlsPlonkCircuit::domain_size(Self) -> Int32
 pub fn BlsPlonkCircuit::gate_count(Self) -> Int32
 
@@ -849,9 +843,7 @@ pub struct BlsPlonkVerificationKey {
   // private fields
 }
 
-pub struct BlsPlonkZkey {
-  // private fields
-}
+type BlsPlonkZkey
 
 #derive(Eq, @debug.Debug)
 pub struct BlsProof {
@@ -865,9 +857,7 @@ pub fn BlsProof::not_equal(Self, Self) -> Bool
 pub fn BlsProof::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
-pub struct BlsProvingKey {
-  // private fields
-}
+type BlsProvingKey
 pub fn BlsProvingKey::equal(Self, Self) -> Bool
 pub fn BlsProvingKey::not_equal(Self, Self) -> Bool
 pub fn BlsProvingKey::to_repr(Self) -> @debug.Repr
@@ -915,9 +905,7 @@ pub fn BlsVerifyingKey::equal(Self, Self) -> Bool
 pub fn BlsVerifyingKey::not_equal(Self, Self) -> Bool
 pub fn BlsVerifyingKey::to_repr(Self) -> @debug.Repr
 
-pub struct BlsZkey {
-  // private fields
-}
+type BlsZkey
 
 pub struct CircuitBuilder {
   name : String
@@ -1252,9 +1240,7 @@ pub(all) struct KzgOpening {
   proof : G1Affine
 }
 
-pub struct KzgSrs {
-  // private fields
-}
+type KzgSrs
 pub fn KzgSrs::from_points(Array[G1Affine], G2Affine) -> Self raise ZkError
 pub fn KzgSrs::max_degree(Self) -> Int32
 pub fn KzgSrs::verifier_point(Self) -> G2Affine
@@ -1275,9 +1261,7 @@ pub fn LinearCombination::sub_lc(Self, Self) -> Self
 pub fn LinearCombination::to_repr(Self) -> @debug.Repr
 pub fn LinearCombination::zero() -> Self
 
-pub struct PlonkCircuit {
-  // private fields
-}
+type PlonkCircuit
 pub fn PlonkCircuit::domain_size(Self) -> Int32
 pub fn PlonkCircuit::gate_count(Self) -> Int32
 
@@ -1314,9 +1298,7 @@ pub struct PlonkVerificationKey {
   // private fields
 }
 
-pub struct PlonkZkey {
-  // private fields
-}
+type PlonkZkey
 
 pub struct PlonkZkeyInfo {
   protocol : String
@@ -1452,9 +1434,7 @@ pub fn ZkRunSummary::equal(Self, Self) -> Bool
 pub fn ZkRunSummary::not_equal(Self, Self) -> Bool
 pub fn ZkRunSummary::to_repr(Self) -> @debug.Repr
 
-pub struct Zkey {
-  // private fields
-}
+type Zkey
 
 pub struct ZkeyInfo {
   protocol : String

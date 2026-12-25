@@ -1,12 +1,12 @@
 ///|
 /// An imported snarkjs Groth16 v1 key. The query tables stay private so their
 /// validated dimensions cannot be changed after decoding.
-pub struct BlsZkey {
-  priv order : Array[UInt32]
-  priv contributions : BytesView
-  priv info : ZkeyInfo
-  priv pk : BlsProvingKey
-  priv coeffs : Array[ZkeyCoefficient[BlsFr]]
+struct BlsZkey {
+  order : Array[UInt32]
+  contributions : BytesView
+  info : ZkeyInfo
+  pk : BlsProvingKey
+  coeffs : Array[ZkeyCoefficient[BlsFr]]
 }
 
 ///|

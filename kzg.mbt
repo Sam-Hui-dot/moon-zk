@@ -19,10 +19,10 @@ fn[P] kzg_bases(
 
 ///|
 /// Monomial BN254 SRS: [1, tau, ..., tau^d] in G1 and [tau] in G2.
-pub struct KzgSrs {
-  priv powers : Array[G1Affine]
-  priv bases : KzgBases[G1Affine]
-  priv tau_g2 : G2Affine
+struct KzgSrs {
+  powers : Array[G1Affine]
+  bases : KzgBases[G1Affine]
+  tau_g2 : G2Affine
 }
 
 ///|

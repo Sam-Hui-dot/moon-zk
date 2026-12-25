@@ -1,9 +1,9 @@
 ///|
 /// Validated snarkjs PLONK proving material for BN254.
-pub struct PlonkZkey {
-  priv tables : PlonkTables[Fr]
-  priv srs : KzgSrs
-  priv pk : PlonkProvingKey
+struct PlonkZkey {
+  tables : PlonkTables[Fr]
+  srs : KzgSrs
+  pk : PlonkProvingKey
 }
 
 ///|

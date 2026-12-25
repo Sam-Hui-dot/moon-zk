@@ -1,9 +1,9 @@
 ///|
 /// Validated snarkjs PLONK proving material for BLS12-381.
-pub struct BlsPlonkZkey {
-  priv tables : PlonkTables[BlsFr]
-  priv srs : BlsKzgSrs
-  priv pk : BlsPlonkProvingKey
+struct BlsPlonkZkey {
+  tables : PlonkTables[BlsFr]
+  srs : BlsKzgSrs
+  pk : BlsPlonkProvingKey
 }
 
 ///|

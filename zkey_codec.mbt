@@ -1,11 +1,11 @@
 ///|
 /// An imported snarkjs Groth16 v1 key. The query tables stay private so their
 /// validated dimensions cannot be changed after decoding.
-pub struct Zkey {
-  priv source : BytesView
-  priv info : ZkeyInfo
-  priv pk : ProvingKey
-  priv coeffs : Array[ZkeyCoefficient[Fr]]
+struct Zkey {
+  source : BytesView
+  info : ZkeyInfo
+  pk : ProvingKey
+  coeffs : Array[ZkeyCoefficient[Fr]]
 }
 
 ///|
