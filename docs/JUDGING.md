@@ -1,6 +1,6 @@
-# moon-zk 0.7.0 · 12 月验收评审导览
+# moon-zk 0.8.0 · 12 月验收评审导览
 
-[0.7.0](../moon.mod) 已在 Mooncakes 正式发布 · [本次发布的源码改动](https://github.com/Sam-Hui-dot/moon-zk/compare/b8cd469...43f1126) · [完整对拍记录](conformance.md)
+[0.8.0](../moon.mod) 已在 Mooncakes 正式发布 · [本次发布的源码改动](https://github.com/Sam-Hui-dot/moon-zk/compare/00ebb22...main) · [完整对拍记录](conformance.md)
 
 ## 30 秒本地验收
 
@@ -116,11 +116,11 @@ Blob 含 4,096 个域元素，使用同一份 Fulu 参数。PeerDAS 首次生成
 | EdDSA · Groth16 | 1,686 | 337,572 | 209,303 |
 | EdDSA · PLONK | 6,162 | 1,233,679 | 291,653 |
 
-本地 Shanghai EVM，solc 0.8.30，优化器 200 runs，@ethereumjs/vm 8.1.1。字节数为已部署运行时代码大小，Gas 只计执行，未含交易基础费与 calldata 费用。新仪式的密钥可能改变字节数和 Gas。Z16 阶段未部署 BLS12-381 合约；Z17（`main` 分支，版本号维持 0.7.0）已补齐 Pectra EIP-2537 BLS12-381 链上验证闭环，见下方实测。
+本地 Shanghai EVM，solc 0.8.30，优化器 200 runs，@ethereumjs/vm 8.1.1。字节数为已部署运行时代码大小，Gas 只计执行，未含交易基础费与 calldata 费用。新仪式的密钥可能改变字节数和 Gas。Z16 阶段未部署 BLS12-381 合约；Z17（已纳入 0.8.0 发布）已补齐 Pectra EIP-2537 BLS12-381 链上验证闭环，见下方实测。
 
 ## Z17：Pectra EIP-2537 BLS12-381 链上验证合约与 JS bundle 实测
 
-Sprint Z17（位于 `main` 分支，`moon.mod` 版本保持 `0.7.0`）新增 `bls_groth16_export_solidity_verifier` / `bls_groth16_export_solidity_calldata` 与 `bls_plonk_export_solidity_verifier` / `bls_plonk_export_solidity_calldata`，并在 CLI 子命令（`bls-groth16-prove`、`bls-groth16-prove-zkey`、`bls-plonk-preprocess`、`bls-plonk-prove`、`bls-plonk-prove-zkey`）暴露 `--solidity` 导出选项。合约严格按以太坊最终 Pectra EIP-2537 预编译地址编码（`0x0b` G1ADD、`0x0c` G1MSM、`0x0f` PAIRING_CHECK），通过 `solc 0.8.30`（`cancun`，optimizer 200 runs，无 `--via-ir`）零警告编译。
+Sprint Z17（已纳入 `0.8.0` 发布）新增 `bls_groth16_export_solidity_verifier` / `bls_groth16_export_solidity_calldata` 与 `bls_plonk_export_solidity_verifier` / `bls_plonk_export_solidity_calldata`，并在 CLI 子命令（`bls-groth16-prove`、`bls-groth16-prove-zkey`、`bls-plonk-preprocess`、`bls-plonk-prove`、`bls-plonk-prove-zkey`）暴露 `--solidity` 导出选项。合约严格按以太坊最终 Pectra EIP-2537 预编译地址编码（`0x0b` G1ADD、`0x0c` G1MSM、`0x0f` PAIRING_CHECK），通过 `solc 0.8.30`（`cancun`，optimizer 200 runs，无 `--via-ir`）零警告编译。
 
 鉴于本地缓存的 `@ethereumjs/vm@8.1.1`（`@ethereumjs/evm@3.1.1`）内置的仍是 Pectra 定稿前的 9 预编译草案（`0x0b..0x13` 含 G1MUL/G2MUL、旧 Gas 表且缺子群校验），`demo/verify_bls_evm.cjs` 通过 `customPrecompiles` 挂载基于 `@noble/curves/bls12-381` 实现的最终 7 项 Pectra EIP-2537 预编译（含完整规范检查与 Pectra Gas 计费），对 11 份 BLS12-381 合约完成部署与链上验签，并拒绝 **240/240** 项敌对负例（公开输入 +1 / `>= r`、证明点与求值篡改、`>= p`、非零 16 字节高位填充、非曲线点、G1/G2 非子群点、截断 calldata 及预编译缺失的 pre-Pectra 链环境）。
 
@@ -171,4 +171,4 @@ python3 -u demo/verify_arith_fuzz.py
 
 **[范围与限制](conformance.md#known-scope-boundaries)**　两条曲线均支持 Groth16 和通用 PLONK/KZG，可无损重编码导入的 PLONK `.zkey`。零公开输入时，snarkjs 0.7.4 出证会在读取 L1 时越界，MoonBit 可用该密钥出证并由 snarkjs 验签。BN254 零公开输入的 Groth16 样例触发 snarkjs 空 MSM 错误，改用 ffjavascript 与本地 EVM 核验。实现未经独立安全审计，无恒定时间、防侧信道或秘密内存擦除保证。使用方需独立认证仪式参数和验证密钥。
 
-[GitHub Actions CI](https://github.com/Sam-Hui-dot/moon-zk/actions/workflows/ci.yml) · [GitHub Pages Studio](https://sam-hui-dot.github.io/moon-zk/) · [Mooncakes 包与已发布版本](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk) · [0.7.0 发版回执](release-verification.json) · [LICENSE](../LICENSE) · [NOTICE](../NOTICE) · [第三方声明](../THIRD_PARTY_NOTICES.md) · [Pages 许可证](LICENSE)及[声明](NOTICE)
+[GitHub Actions CI](https://github.com/Sam-Hui-dot/moon-zk/actions/workflows/ci.yml) · [GitHub Pages Studio](https://sam-hui-dot.github.io/moon-zk/) · [Mooncakes 包与已发布版本](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk) · [0.8.0 发版回执](release-verification.json) · [LICENSE](../LICENSE) · [NOTICE](../NOTICE) · [第三方声明](../THIRD_PARTY_NOTICES.md) · [Pages 许可证](LICENSE)及[声明](NOTICE)
