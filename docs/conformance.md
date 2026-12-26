@@ -1,6 +1,6 @@
 # moon-zk Standards Conformance & Interoperability Matrix
 
-[December review guide](JUDGING.md) · Version **0.8.0** published on Mooncakes · [BLS12-381 totals](#bls12-381-oracle-totals) · [Scope boundaries](#known-scope-boundaries)
+[December review guide](JUDGING.md) · Version **0.8.1** published on Mooncakes · [BLS12-381 totals](#bls12-381-oracle-totals) · [Scope boundaries](#known-scope-boundaries)
 
 | Standard / Ecosystem Target | Implemented Scope | Verification Oracle |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ The native release [oracle](../demo/verify_bls.py) passed **2,048/2,048** cases.
 | Local setup compatibility (JSON and legacy Deneb) and batch negatives | 4 + 4 |
 | Python arithmetic and encoding | 681 |
 
-The Z5–Z7 totals, timings and test counts below describe those individual runs. See Z10 for the earlier arithmetic benchmarks, Z16 for same-host Native/Wasm application measurements, and Z17 (included in `0.8.0`) for Pectra EIP-2537 BLS12-381 Solidity verification and Node.js 24 V8 JS bundle measurements.
+The Z5–Z7 totals, timings and test counts below describe those individual runs. See Z10 for the earlier arithmetic benchmarks, Z16 for same-host Native/Wasm application measurements, and Z17 (included in `0.8.1`) for Pectra EIP-2537 BLS12-381 Solidity verification and Node.js 24 V8 JS bundle measurements.
 
 ## Sprint Z17 Pectra EIP-2537 BLS12-381 Solidity verifiers
 

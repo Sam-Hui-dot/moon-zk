@@ -19,12 +19,12 @@
 | BLS12-381 | 两次串联 Poseidon，868 | Groth16、PLONK | 182,924 / 318,363 (Pectra EIP-2537) |
 | BLS12-381 | 深度 8 Poseidon Merkle，3,497 | Groth16、PLONK | 182,924 / 318,583 (Pectra EIP-2537) |
 
-四条应用电路共用八把 snarkjs 二进制密钥做双向对拍，并在本地 EVM 完成 Groth16 与 PLONK 链上验签闭环（BN254 使用 Shanghai EIP-196/197，BLS12-381 使用 Pectra EIP-2537 `0x0b`/`0x0c`/`0x0f`）。BLS12-381 验证 Gas 已按 EIP-2929 预热所有活跃预编译地址，仅计执行开销。MoonBit 直接读入密钥和见证，双方及本地 EVM 均拒绝篡改的公开输入、证明点、非规范坐标与非子群点。每条曲线各用两个电路、每个电路四份不同的 PLONK 证明做混合批验。当前已发布版本为 0.8.0，包含 Sprint Z17 Pectra EIP-2537 链上验签闭环与 `moon 0.1.20261218` 兼容修复。
+四条应用电路共用八把 snarkjs 二进制密钥做双向对拍，并在本地 EVM 完成 Groth16 与 PLONK 链上验签闭环（BN254 使用 Shanghai EIP-196/197，BLS12-381 使用 Pectra EIP-2537 `0x0b`/`0x0c`/`0x0f`）。BLS12-381 验证 Gas 已按 EIP-2929 预热所有活跃预编译地址，仅计执行开销。MoonBit 直接读入密钥和见证，双方及本地 EVM 均拒绝篡改的公开输入、证明点、非规范坐标与非子群点。每条曲线各用两个电路、每个电路四份不同的 PLONK 证明做混合批验。当前已发布版本为 0.8.1，包含 Sprint Z17 Pectra EIP-2537 链上验签闭环与 `moon 0.1.20261218` 兼容修复。
 
 Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, with a dependency-free root library. Both curves support R1CS, Groth16, universal PLONK/KZG and bidirectional proof verification with snarkjs. BN254 also supports Ethereum EIP-196/197. BLS12-381 provides the seven Ethereum Pectra **EIP-2537** precompiles, Deneb **EIP-4844** blob KZG, Fusaka **EIP-7594** PeerDAS cell KZG, RFC 9380 hash-to-G2, and Beacon Chain BLS aggregate signatures with proof of possession. The zero-upload Browser Studio runs proofs on both curves, PeerDAS recovery, the EIP-2537 byte ABI and BLS signatures locally.
 
 - **Live Browser Studio**: https://sam-hui-dot.github.io/moon-zk/
-- `Sam-Hui-dot/moon-zk@0.8.0` is published on [Mooncakes](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk) · [0.8.0 发版回执](docs/release-verification.json)
+- `Sam-Hui-dot/moon-zk@0.8.1` is published on [Mooncakes](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk) · [0.8.1 发版回执](docs/release-verification.json)
 - **License**: Apache-2.0
 
 ## Architecture
@@ -46,7 +46,7 @@ Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, wi
 
 ## BLS12-381 Groth16
 
-Version 0.8.0 supports snarkjs 0.7.4 on `bls12381`. Use a matching private witness and a fresh output directory. For a ceremony key, verify both phases with snarkjs and pin the independently authenticated VK before accepting proofs.
+Version 0.8.1 supports snarkjs 0.7.4 on `bls12381`. Use a matching private witness and a fresh output directory. For a ceremony key, verify both phases with snarkjs and pin the independently authenticated VK before accepting proofs.
 
 ```bash
 moon build --target native --release --deny-warn cmd/main
@@ -510,7 +510,7 @@ Local Shanghai EVM execution with solc 0.8.30 (200 optimizer runs) and @ethereum
 
 ## Sprint Z17: Pectra EIP-2537 BLS12-381 Solidity verifiers & JS bundle timings
 
-Included in `0.8.0`, `bls_solidity.mbt` and `bls_plonk_solidity.mbt` export self-contained Solidity verifiers and EIP-2537 calldata targeting the final Ethereum Pectra EIP-2537 precompiles (`0x0b` G1ADD, `0x0c` G1MSM, `0x0f` PAIRING_CHECK). Contracts compile with `solc 0.8.30` (`cancun`, optimizer 200 runs, no `--via-ir`, zero warnings) and validate canonical `< p` / `< r` bounds, non-identity Groth16 proof points, and precompile `returndatasize()`.
+Included in `0.8.1`, `bls_solidity.mbt` and `bls_plonk_solidity.mbt` export self-contained Solidity verifiers and EIP-2537 calldata targeting the final Ethereum Pectra EIP-2537 precompiles (`0x0b` G1ADD, `0x0c` G1MSM, `0x0f` PAIRING_CHECK). Contracts compile with `solc 0.8.30` (`cancun`, optimizer 200 runs, no `--via-ir`, zero warnings) and validate canonical `< p` / `< r` bounds, non-identity Groth16 proof points, and precompile `returndatasize()`.
 
 Because `@ethereumjs/vm@8.1.1` (`@ethereumjs/evm@3.1.1`) ships the pre-Pectra 9-precompile draft (`0x0b..0x13` with draft gas schedule and missing subgroup checks), `demo/verify_bls_evm.cjs` mounts the final 7 Pectra precompiles (`0x0b..0x11`, gas formula `375`, `12000*k*discount/1000`, `37700+32600*k`) via `customPrecompiles` backed by `@noble/curves/bls12-381`. All 11 deployed BLS12-381 contracts accepted valid proofs and together rejected **240/240** adversarial negatives (mutated points/evals/signals, `>= r`, `>= p`, non-zero 16-byte padding, off-curve, non-subgroup G1/G2, truncated calldata, and missing precompiles on pre-Pectra Cancun). Five contracts also accepted an independently reblinded proof via `--repeat` (Groth16 `mul-public-1` and `mul-chain-120`, PLONK `cubic`, `private_product` and `mul-chain-16`).
 
