@@ -1,13 +1,13 @@
 {
   "package": "Sam-Hui-dot/moon-zk",
-  "version": "0.7.0",
-  "published_commit": "00ebb2246e6b0def20ce63b5bcb5808b4dfa656a",
-  "published_at_utc": "2026-12-20T18:18:05.532075Z",
-  "mooncakes_zip_url": "https://download.mooncakes.io/user/Sam-Hui-dot/moon-zk/0.7.0.zip",
-  "zip_bytes": 337207,
-  "zip_sha256": "591e1f00d1b29ccb099f1ef4815e8c7cd063a1d1f7c4e28bbadf248d57a9cace",
-  "zip_file_count": 120,
-  "manifest_url": "https://mooncakes.io/api/v0/manifest/Sam-Hui-dot/moon-zk/0.7.0",
+  "version": "0.8.0",
+  "published_commit": "ec47ef4a4e40bcc29c1164e1cfcf14af860e09bb",
+  "published_at_utc": "2026-12-26T08:02:49.757867Z",
+  "mooncakes_zip_url": "https://download.mooncakes.io/user/Sam-Hui-dot/moon-zk/0.8.0.zip",
+  "zip_bytes": 352805,
+  "zip_sha256": "b48e6cd2d392945da77f7375ef36b07b0f86057ee4e8a2a0afd1b7c473edf347",
+  "zip_file_count": 123,
+  "manifest_url": "https://mooncakes.io/api/v0/manifest/Sam-Hui-dot/moon-zk/0.8.0",
   "manifest_checksum_matches": true,
   "zip_contents_match_package_list": true,
   "contains_demo": false,
@@ -34,17 +34,17 @@
   ],
   "pre_publish_actions": {
     "ci": {
-      "url": "https://github.com/Sam-Hui-dot/moon-zk/actions/runs/50639938730",
+      "url": "https://github.com/Sam-Hui-dot/moon-zk/actions/runs/51917916798",
       "status": "completed",
       "conclusion": "success"
     },
     "pages": {
-      "url": "https://github.com/Sam-Hui-dot/moon-zk/actions/runs/50639938546",
+      "url": "https://github.com/Sam-Hui-dot/moon-zk/actions/runs/51917916769",
       "status": "completed",
       "conclusion": "success"
     }
   },
   "consumer_command": "moon test --deny-warn --target <target>",
   "consumer_import": "Sam-Hui-dot/moon-zk @lib in import block for \"test\"",
-  "verified_at_utc": "2026-12-20T18:20:02Z"
+  "verified_at_utc": "2026-12-26T08:04:28Z"
 }
