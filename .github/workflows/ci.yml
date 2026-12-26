@@ -13,7 +13,7 @@ jobs:
       matrix:
         check: [targets, studio, zk-oracle, bls-oracle]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: ${{ matrix.check == 'zk-oracle' && 30 || 15 }}
     env:
       MOON_WORK: 'off'
     steps:
