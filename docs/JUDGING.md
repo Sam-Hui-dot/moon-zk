@@ -1,6 +1,6 @@
 # moon-zk 0.8.1 · 12 月验收评审导览
 
-[0.8.1](../moon.mod) 已在 Mooncakes 正式发布 · [本次发布的源码改动](https://github.com/Sam-Hui-dot/moon-zk/compare/ec47ef4...main) · [完整对拍记录](conformance.md)
+[0.8.1](../moon.mod) 已在 Mooncakes 正式发布 · [本次发布的源码改动](https://github.com/Sam-Hui-dot/moon-zk/compare/ec47ef4...f0d4f5a) · [完整对拍记录](conformance.md)
 
 ## 30 秒本地验收
 
