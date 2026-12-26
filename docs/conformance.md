@@ -46,29 +46,29 @@ The Z5–Z7 totals, timings and test counts below describe those individual runs
 - `0x0c` `BLS12_G1MSM`: `160 * k`-byte input (`(G1[128B], scalar[32B])` pairs), 128-byte output, `floor(12000 * k * discount[k] / 1000)` gas, enforces prime-order G1 subgroup membership.
 - `0x0f` `BLS12_PAIRING_CHECK`: `384 * k`-byte input (`(G1[128B], G2[256B])` pairs with `Fp2` in `[c0, c1]` order), 32-byte big-endian boolean output, `37700 + 32600 * k` gas, enforces prime-order G1 and G2 subgroup membership.
 
-During local EVM verification, inspection of the cached `@ethereumjs/vm@8.1.1` / `@ethereumjs/evm@3.1.1` revealed that it still implements the pre-Pectra draft 9-precompile layout (`0x0b` G1ADD, `0x0c` G1MUL, `0x0d` G1MSM, `0x0e` G2ADD, `0x0f` G2MUL, `0x10` G2MSM, `0x11` PAIRING, `0x12` MAP_FP_TO_G1, `0x13` MAP_FP2_TO_G2), draft gas costs (`500` / `12000*1200` / `65000+43000*k`), no subgroup checks in `NobleBLS`, and an early-return bug when any pairing entry contains infinity. Production Solidity contracts emitted by `moon-zk` strictly use the final Pectra addresses (`0x0b`, `0x0c`, `0x0f`) and check `returndatasize()` after every `staticcall` (in separate statements before `eq(returndatasize(), ...)` to avoid Yul right-to-left evaluation pitfalls). `demo/verify_bls_evm.cjs` mounts the final 7 Pectra EIP-2537 precompiles (`0x0b..0x11`) into `@ethereumjs/vm@8.1.1` via `customPrecompiles` backed by `@noble/curves/bls12-381` with full Pectra validation and gas accounting, and self-tests `0x0b`/`0x0c`/`0x0f` gas, non-subgroup rejection, and infinity-pair handling before running contract checks.
+During local EVM verification, inspection of the cached `@ethereumjs/vm@8.1.1` / `@ethereumjs/evm@3.1.1` revealed that it still implements the pre-Pectra draft 9-precompile layout (`0x0b` G1ADD, `0x0c` G1MUL, `0x0d` G1MSM, `0x0e` G2ADD, `0x0f` G2MUL, `0x10` G2MSM, `0x11` PAIRING, `0x12` MAP_FP_TO_G1, `0x13` MAP_FP2_TO_G2), draft gas costs (`500` / `12000*1200` / `65000+43000*k`), no subgroup checks in `NobleBLS`, and an early-return bug when any pairing entry contains infinity. Production Solidity contracts emitted by `moon-zk` strictly use the final Pectra addresses (`0x0b`, `0x0c`, `0x0f`) and check `returndatasize()` after every `staticcall` (in separate statements before `eq(returndatasize(), ...)` to avoid Yul right-to-left evaluation pitfalls). `demo/verify_bls_evm.cjs` mounts the final 7 Pectra EIP-2537 precompiles (`0x0b..0x11`) into `@ethereumjs/vm@8.1.1` via `customPrecompiles` backed by `@noble/curves/bls12-381` with full Pectra validation and gas accounting, and self-tests `0x0b`/`0x0c`/`0x0f` gas, non-subgroup rejection, and infinity-pair handling before running contract checks. The G1MSM self-test asserts 770,472 gas for `k = 123` (discount 522).
 
 ### Contract checks and local Pectra EVM gas
 
 All 11 BLS12-381 contracts compiled with `solc 0.8.30` (`evmVersion: "cancun"`, optimizer enabled with 200 runs, without `--via-ir`) with zero errors and zero warnings. `BlsGroth16Verifier` encodes `_pA` (`uint256[4]`), `_pB` (`uint256[8]`, EIP-2537 `[c0, c1]` order), `_pC` (`uint256[4]`), and `_pubSignals`, rejects identity proof points, checks `< p` on `_pA` before computing `p - y`, checks `< r` on every public signal, folds `IC[1..n]` in a single `0x0c` G1MSM plus `0x0b` G1ADD (omitted when `nPublic == 0`), and performs the 4-pair `0x0f` check. `BlsPlonkVerifier` encodes 42 proof words (9 EIP-2537 G1 points x 4 words + 6 Fr evaluations), reconstructs the snarkjs 96-byte uncompressed G1 Keccak-256 Fiat-Shamir transcript, computes the 18-point LHS combination in a single `0x0c` G1MSM call, computes `Wxi + u * Wxiw` via `0x0c` + `0x0b`, and performs the 2-pair `0x0f` check.
 
-Every contract accepted its valid proof (and a second independently reblinded proof on `mul-public-1`, `mul-chain-120`, `plonk-cubic`, `plonk-private_product`, and `plonk-mul-chain-16`) and rejected all adversarial negative cases (**240/240** total): every mutated proof point, every mutated PLONK evaluation, every public signal `+1`, public signal `== r`, noncanonical `Fp == p`, nonzero 16-byte EIP-2537 top padding, off-curve G1 `(1, 1)`, non-subgroup G1 `(0, 2)`, non-subgroup G2 (Groth16), identity proof points (Groth16), unexpected public signals when `nPublic == 0`, truncated calldata (ABI revert), and execution on pre-Pectra Cancun without EIP-2537 precompiles (`returndatasize() == 0` -> `false`).
+All 11 contracts accepted their valid proofs (five also accepted a second independently reblinded proof via `--repeat` on `mul-public-1`, `mul-chain-120`, `plonk-cubic`, `plonk-private_product`, and `plonk-mul-chain-16`) and rejected all adversarial negative cases (**240/240** total): every mutated proof point, every mutated PLONK evaluation, every public signal `+1`, public signal `== r`, noncanonical `Fp == p`, nonzero 16-byte EIP-2537 top padding, off-curve G1 `(1, 1)`, non-subgroup G1 `(0, 2)`, non-subgroup G2 (Groth16), identity proof points (Groth16), unexpected public signals when `nPublic == 0`, truncated calldata (ABI revert), and execution on pre-Pectra Cancun without EIP-2537 precompiles (`returndatasize() == 0` -> `false`).
 
 | BLS12-381 Circuit | Protocol | Public | Runtime B | CREATE gas | Verify gas | Negatives rejected |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `private_product` | Groth16 | 0 | 1,809 | 362,197 | 172,769 | 17 / 17 |
-| `cubic` | Groth16 | 1 | 1,982 | 396,828 | 190,424 | 18 / 18 |
-| `mul-public-1` | Groth16 | 1 | 1,983 | 397,028 | 190,424 | 18 / 18 |
-| `mul-chain-120` | Groth16 | 3 | 2,353 | 471,103 | 209,184 | 20 / 20 |
-| `bls_poseidon` (868 R1CS) | Groth16 | 1 | 1,983 | 397,028 | 190,424 | 18 / 18 |
-| `bls_poseidon_merkle_d8` (3,497 R1CS) | Groth16 | 1 | 1,983 | 397,028 | 190,424 | 18 / 18 |
-| `private_product` | PLONK | 0 | 7,469 | 1,495,359 | 326,872 | 25 / 25 |
-| `cubic` | PLONK | 1 | 7,748 | 1,551,222 | 327,483 | 26 / 26 |
-| `mul-chain-16` | PLONK | 3 | 7,656 | 1,532,801 | 333,903 | 28 / 28 |
-| `bls_poseidon` (domain 2,048) | PLONK | 1 | 7,751 | 1,551,822 | 328,363 | 26 / 26 |
-| `bls_poseidon_merkle_d8` (domain 8,192) | PLONK | 1 | 7,751 | 1,551,822 | 328,583 | 26 / 26 |
+| `private_product` | Groth16 | 0 | 1,808 | 361,997 | 170,269 | 17 / 17 |
+| `cubic` | Groth16 | 1 | 1,983 | 397,028 | 182,924 | 18 / 18 |
+| `mul-public-1` | Groth16 | 1 | 1,983 | 397,028 | 182,924 | 18 / 18 |
+| `mul-chain-120` | Groth16 | 3 | 2,351 | 470,703 | 201,684 | 20 / 20 |
+| `bls_poseidon` (868 R1CS) | Groth16 | 1 | 1,983 | 397,028 | 182,924 | 18 / 18 |
+| `bls_poseidon_merkle_d8` (3,497 R1CS) | Groth16 | 1 | 1,983 | 397,028 | 182,924 | 18 / 18 |
+| `private_product` | PLONK | 0 | 7,470 | 1,495,559 | 316,863 | 25 / 25 |
+| `cubic` | PLONK | 1 | 7,748 | 1,551,222 | 317,483 | 26 / 26 |
+| `mul-chain-16` | PLONK | 3 | 7,657 | 1,533,001 | 323,903 | 28 / 28 |
+| `bls_poseidon` (domain 2,048) | PLONK | 1 | 7,751 | 1,551,822 | 318,363 | 26 / 26 |
+| `bls_poseidon_merkle_d8` (domain 8,192) | PLONK | 1 | 7,751 | 1,551,822 | 318,583 | 26 / 26 |
 
-Gas counts EVM execution only (excluding transaction intrinsic and calldata gas).
+Verify gas is the execution cost of the first valid proof. Before each top-level `runCall`, the driver resets the access set and warms all active precompiles under [EIP-2929](https://eips.ethereum.org/EIPS/eip-2929), including `0x05` (MODEXP) and the Pectra addresses `0x0b..0x11` when active. Gas figures exclude transaction intrinsic and calldata costs. Fresh verification keys can change runtime size and gas usage.
 
 ### Node.js 24 V8 JS bundle (`docs/moon-zk.js`) large-circuit measurements
 

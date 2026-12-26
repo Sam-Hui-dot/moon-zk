@@ -32,7 +32,7 @@ const G1_MSM_DISCOUNTS = [
     575, 574, 573, 572, 570, 569, 568, 567, 566, 565, 564, 563, 562, 561, 560, 559,
     558, 557, 556, 555, 554, 553, 552, 551, 550, 549, 548, 547, 547, 546, 545, 544,
     543, 542, 541, 540, 540, 539, 538, 537, 536, 536, 535, 534, 533, 532, 532, 531,
-    530, 529, 528, 528, 527, 526, 525, 525, 524, 523, 523, 522, 521, 520, 520, 519,
+    530, 529, 528, 528, 527, 526, 525, 525, 524, 523, 522, 522, 521, 520, 520, 519,
 ];
 const G2_MSM_DISCOUNTS = [
     1000, 1000, 923, 884, 855, 832, 812, 796, 782, 770, 759, 749, 740, 732, 724, 717,
@@ -348,9 +348,20 @@ async function createPrePectraVm() {
     return VM.create({ common });
 }
 
+// Each top-level runCall bypasses runTx. Start with a fresh access set and
+// warm the active precompiles (including custom Pectra addresses) per EIP-2929.
+function runCall(vm, opts) {
+    const { evm } = vm;
+    evm.journal.cleanJournal();
+    for (const address of evm.precompiles.keys()) {
+        evm.journal.addAlwaysWarmAddress(address);
+    }
+    return evm.runCall(opts);
+}
+
 async function selfTestPrecompiles() {
     const vm = await createPectraVm();
-    const callPrecompile = (hexAddr, data) => vm.evm.runCall({
+    const callPrecompile = (hexAddr, data) => runCall(vm, {
         to: Address.fromString('0x' + hexAddr.padStart(40, '0')),
         data,
         gasLimit: 1_000_000n,
@@ -367,6 +378,10 @@ async function selfTestPrecompiles() {
     assert.equal(addRes.execResult.exceptionError, undefined);
     assert.equal(addRes.execResult.executionGasUsed, 375n);
     assert.deepEqual(addRes.execResult.returnValue, new Uint8Array(128));
+    // 0x0c G1MSM: k = 123 uses the final discount of 522 per thousand.
+    const msm123 = await callPrecompile('0c', new Uint8Array(123 * 160));
+    assert.equal(msm123.execResult.exceptionError, undefined);
+    assert.equal(msm123.execResult.executionGasUsed, 770_472n);
     // 0x0c G1MSM: rejects non-subgroup G1 point even with scalar 0
     const badMsm = new Uint8Array(160);
     badMsm.set(encodeG1(bls12_381.G1.ProjectivePoint.fromAffine({ x: 0n, y: 2n })), 0);
@@ -381,7 +396,7 @@ async function selfTestPrecompiles() {
     assert.equal(pairRes.execResult.exceptionError, undefined);
     assert.equal(pairRes.execResult.executionGasUsed, 102900n);
     assert.equal(pairRes.execResult.returnValue[31], 0, 'PAIRING_CHECK infinity-pair must not short-circuit to 1');
-    console.log('  [PASS] Pectra EIP-2537 precompile adapter self-test (0x0b/0x0c/0x0f gas, subgroup, infinity-pair)');
+    console.log('  [PASS] Pectra EIP-2537 precompile adapter self-test (0x0b/0x0c/0x0f gas, G1MSM k=123: 770472 gas, subgroup, infinity-pair)');
 }
 
 async function verifyContract(directory, repeatDirectory) {
@@ -407,7 +422,7 @@ async function verifyContract(directory, repeatDirectory) {
 
     const vm = await createPectraVm();
     const gasLimit = 10_000_000n;
-    const deployment = await vm.evm.runCall({ data: bytecode, gasLimit });
+    const deployment = await runCall(vm, { data: bytecode, gasLimit });
     assert.equal(deployment.execResult.exceptionError, undefined, 'CREATE failed');
     const address = deployment.createdAddress;
     assert.ok(address, 'Missing contract address');
@@ -488,7 +503,7 @@ async function verifyContract(directory, repeatDirectory) {
         const inputs = structuredClone(original);
         mutate(inputs);
         const encoded = getBytes(abi.encodeFunctionData('verifyProof', inputs));
-        const call = await vm.evm.runCall({ to: address, data: encoded, gasLimit, isStatic: true });
+        const call = await runCall(vm, { to: address, data: encoded, gasLimit, isStatic: true });
         assert.equal(call.execResult.exceptionError, undefined, `${label} reverted unexpectedly`);
         const [ok] = abi.decodeFunctionResult('verifyProof', call.execResult.returnValue);
         assert.equal(ok, expected, label);
@@ -498,7 +513,7 @@ async function verifyContract(directory, repeatDirectory) {
 
     // Truncated calldata must revert in the ABI decoder (never return true).
     const validEncoded = getBytes(abi.encodeFunctionData('verifyProof', args));
-    const truncatedCall = await vm.evm.runCall({
+    const truncatedCall = await runCall(vm, {
         to: address,
         data: validEncoded.subarray(0, validEncoded.length - 4),
         gasLimit,
@@ -509,9 +524,9 @@ async function verifyContract(directory, repeatDirectory) {
 
     // Pre-Pectra chain guard: calling on Cancun without EIP-2537 precompiles must return false.
     const preVm = await createPrePectraVm();
-    const preDeploy = await preVm.evm.runCall({ data: bytecode, gasLimit });
+    const preDeploy = await runCall(preVm, { data: bytecode, gasLimit });
     assert.equal(preDeploy.execResult.exceptionError, undefined);
-    const preCall = await preVm.evm.runCall({
+    const preCall = await runCall(preVm, {
         to: preDeploy.createdAddress,
         data: validEncoded,
         gasLimit,

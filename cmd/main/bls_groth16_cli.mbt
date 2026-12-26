@@ -30,11 +30,11 @@ async fn cmd_bls_groth16_prove(args : Array[String], from_zkey : Bool) -> Int32 
   while i < args.length() {
     match args[i] {
       "--witness" => {
-        witness_path = Some(next_flag(args, i, "--witness"))
+        witness_path = Some(next_flag(args, i))
         i += 2
       }
       "--out-dir" => {
-        out_dir = Some(next_flag(args, i, "--out-dir"))
+        out_dir = Some(next_flag(args, i))
         i += 2
       }
       "--check-roundtrip" => {

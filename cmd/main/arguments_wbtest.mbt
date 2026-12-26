@@ -21,6 +21,82 @@ async test "inspect rejects an unknown output format" {
 }
 
 ///|
+async fn expect_invalid_option(args : Array[String], expected : String) -> Unit {
+  let result = Ok(run(args)) catch { error => Err(error) }
+  assert_true(
+    result is Err(@moon-zk.ZkError::InvalidInput(message)) &&
+    message == expected,
+  )
+}
+
+///|
+async test "a following option cannot supply a missing value" {
+  expect_invalid_option(
+    ["bls-groth16-prove", "cubic", "--out-dir", "--solidity"],
+    "--out-dir requires a value",
+  )
+  expect_invalid_option(
+    ["prove", "cubic", "--proving-key", "--local-setup"],
+    "--proving-key requires a value",
+  )
+  expect_invalid_option(
+    ["eip7594-cells", "--blob", "--cells-only"],
+    "--blob requires a value",
+  )
+  expect_invalid_option(["setup", "cubic", "--out-dir", "--solidity"], usage)
+  assert_eq(next_flag(["--x", "-1"], 0), "-1")
+}
+
+///|
+async test "single-value options cannot be repeated" {
+  expect_invalid_option(
+    [
+      "bls-groth16-prove", "cubic", "--out-dir", "a", "--solidity", "--out-dir",
+      "b",
+    ],
+    "duplicate option --out-dir",
+  )
+  expect_invalid_option(
+    ["bls-groth16-prove-zkey", "a.zkey", "--witness", "a", "--witness", "b"],
+    "duplicate option --witness",
+  )
+  expect_invalid_option(
+    ["prove", "cubic", "--x", "1", "--x", "2"],
+    "duplicate option --x",
+  )
+  expect_invalid_option(
+    ["plonk-prove", "cubic", "--srs", "a", "--srs", "b"],
+    "duplicate option --srs",
+  )
+  expect_invalid_option(
+    ["inspect", "cubic", "--format", "json", "--format", "json"],
+    "duplicate option --format",
+  )
+  expect_invalid_option(
+    ["bench", "--iters", "1", "--iters", "2"],
+    "duplicate option --iters",
+  )
+}
+
+///|
+async test "BLS Groth16 round trip is limited to file inputs" {
+  expect_invalid_option(
+    ["bls-groth16-prove", "cubic", "--out-dir", "out", "--check-roundtrip"],
+    usage,
+  )
+  assert_true(
+    usage.contains(
+      "bls-groth16-prove <cubic|factor|range8|private_product> --out-dir NEW_DIR [--solidity]",
+    ),
+  )
+  assert_true(
+    usage.contains(
+      "bls-groth16-prove CIRCUIT.r1cs --witness INPUT.wtns --out-dir NEW_DIR [--check-roundtrip]",
+    ),
+  )
+}
+
+///|
 test "named circuits reject inputs for a different circuit" {
   let result = Ok(build_named_circuit("cubic", { "val": "173" })) catch {
     error => Err(error)

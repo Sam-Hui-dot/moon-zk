@@ -16,7 +16,7 @@ fn bls_cli_address(raw : String) -> Int32 raise @moon-zk.ZkError {
 ///|
 async fn cmd_bls_eip2537(args : Array[String]) -> Int32 {
   let (operation, payload) = match args {
-    [_, op, "--file", path] =>
+    [_, op, "--file", path] if !path.has_prefix("--") =>
       (op, @moon-zk.bls_decode_hex(@fs.read_file(path).text()))
     [_, op, hex] => (op, @moon-zk.bls_decode_hex(hex))
     _ =>
@@ -76,7 +76,7 @@ async fn cmd_eip4844(args : Array[String], command : String) -> Int32 {
         "unexpected or duplicate option \{name}",
       )
     }
-    flags[name] = next_flag(args, i, name)
+    flags[name] = next_flag(args, i)
   }
   if command == "eip4844-versioned-hash" {
     let commitment = @moon-zk.bls_decode_hex(
@@ -361,7 +361,7 @@ async fn cmd_eip7594(args : Array[String], command : String) -> Int32 {
           "unexpected or duplicate option \{key}",
         )
       }
-      flags[key] = next_flag(args, i, key)
+      flags[key] = next_flag(args, i)
       i = i + 2
     }
   }
@@ -566,7 +566,8 @@ fn bls_vector_request(
 async fn cmd_bls_vectors(args : Array[String]) -> Int32 {
   let (path, setup) = match args {
     [_, path] => (path, None)
-    [_, path, "--setup", setup_path] => (path, Some(load_bls_setup(setup_path)))
+    [_, path, "--setup", setup_path] if !setup_path.has_prefix("--") =>
+      (path, Some(load_bls_setup(setup_path)))
     _ =>
       raise @moon-zk.ZkError::InvalidInput(
         "bls-vectors INPUT.json [--setup PATH]",

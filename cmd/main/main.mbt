@@ -22,7 +22,8 @@ let usage : String =
   #|moon-zk bench-dual CIRCUIT --srs FILE --iters N
   #|moon-zk bench-kzg SRS --degree N --iters N
   #|moon-zk eip197 <hex_input>
-  #|moon-zk bls-groth16-prove (CIRCUIT.r1cs --witness INPUT.wtns | cubic|factor|range8|private_product) --out-dir NEW_DIR [--check-roundtrip] [--solidity]
+  #|moon-zk bls-groth16-prove <cubic|factor|range8|private_product> --out-dir NEW_DIR [--solidity]
+  #|moon-zk bls-groth16-prove CIRCUIT.r1cs --witness INPUT.wtns --out-dir NEW_DIR [--check-roundtrip] [--solidity]
   #|moon-zk bls-groth16-prove-zkey CIRCUIT.zkey --witness INPUT.wtns --out-dir NEW_DIR [--check-roundtrip] [--solidity]
   #|moon-zk bls-plonk-preprocess CIRCUIT --srs PTAU_OR_SETUP --out-dir NEW_DIR [--solidity]
   #|moon-zk bls-plonk-prove CIRCUIT --srs PTAU_OR_SETUP [--witness INPUT.wtns] --out-dir NEW_DIR [--solidity]
@@ -70,10 +71,13 @@ fn parse_int_arg(flag : String, raw : String) -> Int32 raise @moon-zk.ZkError {
 fn next_flag(
   args : Array[String],
   index : Int32,
-  flag : String,
 ) -> String raise @moon-zk.ZkError {
-  guard index + 1 < args.length() else {
+  let flag = args[index]
+  guard index + 1 < args.length() && !args[index + 1].has_prefix("--") else {
     raise @moon-zk.ZkError::InvalidInput("\{flag} requires a value")
+  }
+  if args[:index].contains(flag) {
+    raise @moon-zk.ZkError::InvalidInput("duplicate option \{flag}")
   }
   args[index + 1]
 }
@@ -240,7 +244,7 @@ async fn emit_text(content : String, out_path : String?) -> Unit {
 
 ///|
 async fn cmd_setup(args : Array[String]) -> Int32 {
-  guard args is [_, circuit, "--out-dir", dir] else {
+  guard args is [_, circuit, "--out-dir", dir] && !dir.has_prefix("--") else {
     raise @moon-zk.ZkError::InvalidInput(usage)
   }
   let (r1cs, _) = build_named_circuit(circuit, Map([]))
@@ -293,7 +297,7 @@ fn external_circuit_digest(bytes : Bytes) -> String raise @moon-zk.ZkError {
 
 ///|
 async fn cmd_setup_r1cs(args : Array[String]) -> Int32 {
-  guard args is [_, circuit, "--out-dir", dir] else {
+  guard args is [_, circuit, "--out-dir", dir] && !dir.has_prefix("--") else {
     raise @moon-zk.ZkError::InvalidInput(usage)
   }
   let bytes = @fs.read_file(circuit).binary()
@@ -313,7 +317,10 @@ async fn cmd_prove_r1cs(args : Array[String]) -> Int32 {
       witness_file,
       "--out-dir",
       dir,
-    ] else {
+    ] &&
+    !key.has_prefix("--") &&
+    !witness_file.has_prefix("--") &&
+    !dir.has_prefix("--") else {
     raise @moon-zk.ZkError::InvalidInput(usage)
   }
   let circuit_bytes = @fs.read_file(circuit).binary()
@@ -398,6 +405,8 @@ async fn cmd_inspect_zkey(args : Array[String]) -> Int32 {
 ///|
 async fn cmd_prove_zkey(args : Array[String]) -> Int32 {
   guard args is [_, path, "--witness", witness_path, "--out-dir", dir, .. rest] &&
+    !witness_path.has_prefix("--") &&
+    !dir.has_prefix("--") &&
     (rest is [] || rest is ["--check-roundtrip"]) else {
     raise @moon-zk.ZkError::InvalidInput(usage)
   }
@@ -541,13 +550,13 @@ async fn cmd_prove(args : Array[String]) -> Int32 {
         i += 1
         continue
       }
-      "--proving-key" => key_path = Some(next_flag(args, i, flag))
-      "--out-dir" => out_dir = Some(next_flag(args, i, flag))
-      "--out-witness" => out_witness = Some(next_flag(args, i, flag))
-      "--inputs" => inputs_path = Some(next_flag(args, i, flag))
+      "--proving-key" => key_path = Some(next_flag(args, i))
+      "--out-dir" => out_dir = Some(next_flag(args, i))
+      "--out-witness" => out_witness = Some(next_flag(args, i))
+      "--inputs" => inputs_path = Some(next_flag(args, i))
       other =>
         if other.has_prefix("--") && is_input_name(other[2:].to_owned()) {
-          params.set(other[2:].to_owned(), next_flag(args, i, flag))
+          params.set(other[2:].to_owned(), next_flag(args, i))
         } else {
           raise @moon-zk.ZkError::InvalidInput("unknown flag: \{other}")
         }
@@ -691,11 +700,11 @@ async fn cmd_inspect(args : Array[String]) -> Int32 {
   while i < args.length() {
     match args[i] {
       "--format" => {
-        format = next_flag(args, i, "--format")
+        format = next_flag(args, i)
         i = i + 2
       }
       "--out" => {
-        out_path = Some(next_flag(args, i, "--out"))
+        out_path = Some(next_flag(args, i))
         i = i + 2
       }
       other => raise @moon-zk.ZkError::InvalidInput("unknown flag: \{other}")
@@ -736,11 +745,11 @@ fn cmd_bench(args : Array[String]) -> Int32 raise @moon-zk.ZkError {
   while i < args.length() {
     match args[i] {
       "--iters" => {
-        iters = parse_int_arg("--iters", next_flag(args, i, "--iters"))
+        iters = parse_int_arg("--iters", next_flag(args, i))
         i = i + 2
       }
       "--circuit" => {
-        circuit = Some(next_flag(args, i, "--circuit"))
+        circuit = Some(next_flag(args, i))
         i = i + 2
       }
       other => raise @moon-zk.ZkError::InvalidInput("unknown flag: \{other}")

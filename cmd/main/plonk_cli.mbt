@@ -1,6 +1,7 @@
 ///|
 async fn cmd_kzg_import(args : Array[String]) -> Int32 {
-  guard args is [_, ptau, "--degree", degree_raw, "--out", path] else {
+  guard args is [_, ptau, "--degree", degree_raw, "--out", path] &&
+    !path.has_prefix("--") else {
     raise @moon-zk.ZkError::InvalidInput(usage)
   }
   let degree = parse_int_arg("--degree", degree_raw)
@@ -54,7 +55,7 @@ async fn cmd_plonk(args : Array[String], prove : Bool) -> Int32 {
   let mut witness_path = None
   for i = 2; i < args.length(); i = i + 2 {
     let flag = args[i]
-    let value = next_flag(args, i, flag)
+    let value = next_flag(args, i)
     match flag {
       "--srs" => srs_path = Some(value)
       "--out-dir" => out_dir = Some(value)
@@ -151,7 +152,8 @@ async fn cmd_plonk_verify(args : Array[String]) -> Int32 {
 
 ///|
 async fn cmd_bench_dual(args : Array[String]) -> Int32 {
-  guard args is [_, name, "--srs", path, "--iters", iters] else {
+  guard args is [_, name, "--srs", path, "--iters", iters] &&
+    !path.has_prefix("--") else {
     raise @moon-zk.ZkError::InvalidInput(usage)
   }
   let count = parse_int_arg("--iters", iters)

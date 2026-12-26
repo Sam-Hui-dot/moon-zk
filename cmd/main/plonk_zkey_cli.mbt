@@ -13,8 +13,9 @@ async fn cmd_plonk_zkey(args : Array[String], bls : Bool) -> Int32 {
       "--format",
       "json",
     ] => (path, None, None, false)
-    ["plonk-export-vk" | "bls-plonk-export-vk", path, "--out", out] =>
-      (path, None, Some(out), false)
+    ["plonk-export-vk" | "bls-plonk-export-vk", path, "--out", out] if !out.has_prefix(
+        "--",
+      ) => (path, None, Some(out), false)
     [
       "plonk-prove-zkey"
       | "bls-plonk-prove-zkey",
@@ -24,7 +25,9 @@ async fn cmd_plonk_zkey(args : Array[String], bls : Bool) -> Int32 {
       "--out-dir",
       dir,
       .. rest,
-    ] if rest is [] || rest is ["--check-roundtrip"] =>
+    ] if !w.has_prefix("--") &&
+      !dir.has_prefix("--") &&
+      (rest is [] || rest is ["--check-roundtrip"]) =>
       (path, Some(@fs.read_file(w).binary()), Some(dir), rest.length() == 1)
     _ => raise @moon-zk.ZkError::InvalidInput(usage)
   }

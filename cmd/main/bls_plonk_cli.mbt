@@ -21,9 +21,12 @@ async fn cmd_bls_plonk(args : Array[String], prove : Bool) -> Int32 {
   let solidity = args is [_, .., "--solidity"]
   let args = if solidity { args[:args.length() - 1].to_owned() } else { args }
   let (source, path, wtns, dir) = match args {
-    [_, source, "--srs", path, "--out-dir", dir] => (source, path, None, dir)
-    [_, source, "--srs", path, "--witness", w, "--out-dir", dir] if prove =>
-      (source, path, Some(w), dir)
+    [_, source, "--srs", path, "--out-dir", dir] if !path.has_prefix("--") &&
+      !dir.has_prefix("--") => (source, path, None, dir)
+    [_, source, "--srs", path, "--witness", w, "--out-dir", dir] if prove &&
+      !path.has_prefix("--") &&
+      !w.has_prefix("--") &&
+      !dir.has_prefix("--") => (source, path, Some(w), dir)
     _ => raise @moon-zk.ZkError::InvalidInput(usage)
   }
   let seven = @moon-zk.BlsFr::from_int(7)
