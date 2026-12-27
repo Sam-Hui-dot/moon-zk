@@ -39,7 +39,7 @@ The Z5–Z7 totals, timings and test counts below describe those individual runs
 
 ## Sprint Z18 checked proving and Studio
 
-The core library uses only `moonbitlang/core`. The CLI uses official `moonbitlang/async`. The benchmark recorded `af3fc87` as its measured commit. The receipt also identifies the later source commit containing this guide and the receipt tools. Performance was measured against `a1d27c1` in a clean checkout with no concurrent verification jobs. The [receipt](verification-receipt.json) keeps full precision and individual samples. These branch results are separate from the 0.8.1 release receipt.
+The core library uses only `moonbitlang/core`. The CLI uses official `moonbitlang/async`. The benchmark recorded `6e22614` as its measured commit. The receipt also identifies the later documentation commit containing the refreshed tables. Performance was measured against `a1d27c1` in a clean checkout with no concurrent verification jobs. The [receipt](verification-receipt.json) keeps full precision and individual samples. These branch results are separate from the 0.8.1 release receipt.
 
 ### Reading the comparison
 
@@ -47,20 +47,24 @@ Each entry is **load / prove / verify / total** in ms. Each median uses three fr
 
 | Circuit | R1CS | Protocol | a1d27c1 | Z18 | snarkjs 0.7.4 | Δ total |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| poseidon_merkle | 989 | Groth16 | 98.7 / 150.1 / 4.1 / 254.8 | 94.3 / 138.7 / 4.2 / 238.7 | 4.7 / 89.4 / 6.8 / 101.0 | -6.3% |
-| eddsa_poseidon | 7,602 | Groth16 | 713.8 / 631.0 / 4.5 / 1,349.5 | 681.9 / 561.5 / 4.1 / 1,245.9 | 4.8 / 237.9 / 7.6 / 250.2 | -7.7% |
-| poseidon_merkle_d8 | 2,601 | Groth16 | 190.6 / 280.6 / 3.9 / 477.6 | 182.3 / 257.9 / 4.9 / 445.0 | 4.5 / 100.6 / 7.0 / 112.2 | -6.8% |
-| poseidon_merkle_d8 | 2,601 | PLONK | 447.6 / 1,251.0 / 3.6 / 1,703.4 | 399.0 / 1,035.7 / 4.4 / 1,442.1 | 0.8 / 2,190.5 / 9.8 / 2,201.5 | -15.3% |
-| eddsa_poseidon | 7,992 | Groth16 | 685.7 / 612.1 / 4.1 / 1,304.9 | 639.8 / 531.0 / 4.0 / 1,174.7 | 4.5 / 183.7 / 7.1 / 196.8 | -10.0% |
-| eddsa_poseidon | 7,992 | PLONK | 949.2 / 2,337.4 / 4.0 / 3,265.1 | 844.6 / 1,922.8 / 3.5 / 2,771.7 | 1.0 / 4,757.2 / 11.6 / 4,770.0 | -15.1% |
-| bls_poseidon | 868 | Groth16 | 403.2 / 171.7 / 5.7 / 576.8 | 371.6 / 170.4 / 6.5 / 546.7 | 5.2 / 68.7 / 7.5 / 81.5 | -5.2% |
-| bls_poseidon | 868 | PLONK | 391.7 / 528.9 / 7.0 / 927.6 | 375.9 / 540.0 / 7.0 / 919.8 | 0.8 / 628.7 / 13.8 / 643.6 | -0.8% |
-| bls_poseidon_merkle_d8 | 3,497 | Groth16 | 1,605.7 / 469.6 / 5.8 / 2,082.3 | 1,495.8 / 475.8 / 5.7 / 1,981.3 | 5.2 / 167.8 / 8.3 / 181.2 | -4.9% |
-| bls_poseidon_merkle_d8 | 3,497 | PLONK | 1,559.4 / 1,914.3 / 7.7 / 3,469.2 | 1,421.3 / 1,767.0 / 7.9 / 3,194.4 | 0.9 / 2,691.7 / 20.5 / 2,713.1 | -7.9% |
+| poseidon_merkle | 989 | Groth16 | 96.5 / 144.3 / 4.0 / 242.4 | 91.8 / 138.1 / 4.1 / 233.9 | 4.6 / 81.8 / 6.5 / 92.9 | -3.5% |
+| eddsa_poseidon | 7,602 | Groth16 | 678.7 / 612.5 / 4.0 / 1,295.2 | 647.2 / 518.8 / 3.9 / 1,179.7 | 4.5 / 202.0 / 7.0 / 213.5 | -8.9% |
+| poseidon_merkle_d8 | 2,601 | Groth16 | 185.3 / 281.7 / 3.9 / 470.9 | 177.8 / 253.0 / 4.0 / 434.8 | 4.4 / 100.2 / 6.8 / 111.4 | -7.7% |
+| poseidon_merkle_d8 | 2,601 | PLONK | 427.8 / 1,168.0 / 3.5 / 1,591.9 | 382.9 / 1,001.6 / 3.5 / 1,383.1 | 0.9 / 2,148.3 / 9.9 / 2,159.1 | -13.1% |
+| eddsa_poseidon | 7,992 | Groth16 | 695.3 / 606.9 / 4.0 / 1,306.4 | 661.1 / 547.9 / 3.9 / 1,210.1 | 4.5 / 183.9 / 7.2 / 195.9 | -7.4% |
+| eddsa_poseidon | 7,992 | PLONK | 882.4 / 2,144.0 / 3.5 / 3,052.2 | 844.0 / 1,882.5 / 3.4 / 2,720.7 | 0.9 / 4,437.1 / 10.4 / 4,448.7 | -10.9% |
+| bls_poseidon | 868 | Groth16 | 399.1 / 163.0 / 5.4 / 566.8 | 388.6 / 170.6 / 5.6 / 567.5 | 5.2 / 74.0 / 7.6 / 86.5 | +0.1% |
+| bls_poseidon | 868 | PLONK | 384.0 / 529.1 / 6.8 / 933.8 | 373.9 / 548.4 / 6.9 / 944.0 | 0.8 / 615.6 / 14.1 / 630.6 | +1.1% |
+| bls_poseidon_merkle_d8 | 3,497 | Groth16 | 1,559.9 / 456.7 / 5.4 / 2,021.8 | 1,560.4 / 481.6 / 5.8 / 2,047.8 | 5.1 / 158.2 / 8.2 / 171.3 | +1.3% |
+| bls_poseidon_merkle_d8 | 3,497 | PLONK | 1,559.8 / 1,865.4 / 8.1 / 3,433.4 | 1,430.2 / 1,719.9 / 6.9 / 3,150.9 | 0.9 / 2,258.7 / 14.1 / 2,274.1 | -8.2% |
 
-On Windows 11 with moon 0.1.20261126, moonc rc1 and Node 24.14.1, both BN254 PLONK applications beat snarkjs on total time. Both BLS PLONK provers were faster in the proving phase but lost the advantage when key loading was included. Every Groth16 total trails snarkjs. Compared with the baseline, all ten load-plus-prove-plus-verify medians fell. Two prove medians rose, by 2.1% on short BLS PLONK and by 1.3% on depth-eight BLS Groth16. Loading saved more time than those differences. Three samples characterize this host only.
+Both Native releases were built on Windows 11 with moon 0.1.20261218 and moonc v1.0.0-rc3+59b6157b9. Node 24.14.1 ran snarkjs and both Wasm targets. Seven of ten total medians fell. All six BN254 totals fell by 3.5% to 13.1%. On BLS12-381, depth-eight Merkle PLONK fell by 8.2% and Groth16 rose by 1.3%. Short Poseidon rose by 0.1% for Groth16 and 1.1% for PLONK. The three higher totals also had higher prove medians, up 5.5%, 4.6% and 3.6% respectively. Three samples per target on a single host cannot establish whether small changes will persist.
+
+Both BN254 PLONK applications beat snarkjs on total time. Both BLS PLONK provers were faster in the proving phase but lost the advantage when key loading was included. Every Groth16 total trails snarkjs.
 
 ### Profile and ablations
+
+The following profiling and window trials predate the rc3 comparison above.
 
 A separate instrumented copy of the baseline Native release C output used QueryPerformanceCounter around the key readers, subgroup tests, radix-2 transforms, MSM and Montgomery routines. Inclusive timings overlap and carry probe overhead. For the original 989 / 7,602 Groth16 circuits, G2 prime-order tests took 124.8 / 957.4 ms out of 130.3 / 979.7 ms load. G1 decoding including the curve check took 1.5 / 9.7 ms. G1 plus G2 MSM took 206.9 / 819.7 ms against 216.6 / 862.0 ms proving, FFT 2.5 / 27.5 ms. The two runs made 3.16 / 16.67 million reduced Montgomery multiplications across the whole command.
 
