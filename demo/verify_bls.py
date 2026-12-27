@@ -5,14 +5,16 @@ import json
 import random
 import re
 import shutil
+import ssl
 import subprocess
 import tarfile
 import tempfile
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timezone
 from email.utils import parsedate_to_datetime
-from http.client import IncompleteRead
+from http.client import HTTPException, IncompleteRead
 from itertools import groupby
 from pathlib import Path, PurePosixPath
 from urllib.error import HTTPError, URLError
@@ -100,11 +102,16 @@ def digest(path):
 
 def retry_after(headers):
     value = (headers or {}).get("Retry-After", "").strip()
-    if value.isdigit():
-        return int(value)
+    if value.isascii() and value.isdigit():
+        # Bound conversion even for arbitrarily long decimal headers.
+        digits = value.lstrip("0") or "0"
+        return 60 if len(digits) > 2 else min(60, int(digits))
     try:
-        return max(0, parsedate_to_datetime(value).timestamp() - time.time())
-    except (ValueError, TypeError, OverflowError):
+        date = parsedate_to_datetime(value)
+        if date.tzinfo is None:
+            date = date.replace(tzinfo=timezone.utc)
+        return min(60, max(0, date.timestamp() - time.time()))
+    except (ValueError, TypeError, OverflowError, OSError):
         return 0
 
 
@@ -135,7 +142,7 @@ def download(name, url, sha256):
             if exc.code not in (429, 500, 502, 503, 504) or attempt == 4:
                 raise
             delay = retry_after(exc.headers)
-        except (URLError, TimeoutError, ConnectionError, IncompleteRead, ValueError):
+        except (URLError, TimeoutError, ConnectionError, ssl.SSLError, HTTPException, ValueError):
             if attempt == 4:
                 raise
         finally:

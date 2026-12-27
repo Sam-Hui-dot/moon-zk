@@ -26,7 +26,7 @@ def fixtures(cli, cache, originals=False):
     if not any("batch_sha256" in row for row in rows):
         rows = verify_applications(cli, cache)
     if originals:
-        extra = json.loads((KEYS / "original.json").read_text())
+        extra = json.loads((KEYS / "original.json").read_text(encoding="utf-8"))
         if [(r["name"], r["constraints"], r["protocol"], r["curve"]) for r in extra] != [
                 ("poseidon_merkle_original", 989, "groth16", "bn128"),
                 ("eddsa_poseidon_original", 7602, "groth16", "bn128")]:
@@ -99,6 +99,7 @@ def main():
     report = dict(machine=platform.platform(), processor=platform.processor(),
                   node=subprocess.check_output(["node", "-v"], text=True).strip(),
                   moon=subprocess.check_output(["moon", "version"], text=True).strip(),
+                  moonc=subprocess.check_output(["moonc", "-v"], text=True).splitlines()[0],
                   snarkjs=SNARKJS_VERSION, iterations=args.iters, cases=cases, batches=batches)
     if args.originals:
         report["source_commit"] = source

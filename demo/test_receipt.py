@@ -1,6 +1,10 @@
 """Offline validation of the committed receipt, including rehashed bad inputs."""
 import copy
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 import generate_verification_receipt as receipt
 
@@ -18,6 +22,40 @@ class VerificationReceipt(unittest.TestCase):
 
     def test_complete(self):
         receipt.validate(self.data)
+
+    def test_replay_on_another_branch_and_detached_head(self):
+        # Exercise the real CLI and ancestry checks without switching the caller's branch.
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "replay"
+            subprocess.run(["git", "clone", "--quiet", "--local", "--no-hardlinks", "--no-checkout",
+                            str(receipt.ROOT), str(root)], check=True)
+            check = [sys.executable, "demo/generate_verification_receipt.py", "--check",
+                     "--output", str(receipt.RECEIPT)]
+            for switch in (["-b", "receipt-replay"], ["--detach"]):
+                subprocess.run(["git", "checkout", "--quiet", *switch, "HEAD"], cwd=root, check=True)
+                subprocess.run(check, cwd=root, check=True, stdout=subprocess.PIPE)
+            with (root / "README.md").open("a", encoding="utf-8") as stream:
+                stream.write("\nRelease notes\n")
+            subprocess.run(check, cwd=root, check=True, stdout=subprocess.PIPE)
+            with (root / "web/bridge.mbt").open("a", encoding="utf-8") as stream:
+                stream.write("\n// source drift\n")
+            failed = subprocess.run(check, cwd=root, capture_output=True, text=True)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("checkout differs from receipt source", failed.stderr)
+
+    def test_only_module_version_can_change(self):
+        original = 'version = "0.8.1"\nimport { "example@1.0.0" }'
+        normalize = receipt.module_without_version
+        self.assertEqual(normalize(original), normalize(original.replace("0.8.1", "0.8.2")))
+        self.assertNotEqual(normalize(original), normalize(original.replace("1.0.0", "2.0.0")))
+
+    def test_empty_branch(self):
+        self.data["branch"] = ""
+        self.reject()
+
+    def test_tool_path(self):
+        self.data["versions"]["moonc"] += r" D:\tools\moonc.exe"
+        self.reject()
 
     def test_missing_evidence(self):
         self.data["evidence_sha256"].pop("zk-oracle.json")

@@ -23,7 +23,7 @@ def main():
         blob = "".join(f"{i:064x}" for i in range(1, 4097))
         payload = base / "blob.json"
         payload.write_text(json.dumps([["blob_to_kzg_commitment", blob],
-                                       ["compute_cells_and_kzg_proofs", blob]]))
+                                       ["compute_cells_and_kzg_proofs", blob]]), encoding="utf-8")
         rows = subprocess.check_output([cli, "bls-vectors", payload, "--setup", setup], text=True)
         commitment, (_, proofs) = [json.loads(line)["result"] for line in rows.splitlines()]
         data = dict(g1=raw[4163:4227], tau64=raw[4162], commitment=commitment, proofs=proofs)

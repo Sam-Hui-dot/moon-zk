@@ -326,7 +326,8 @@ pub fn eip7594_verify_cells_compact(
   let tau = BlsG2::from_compressed(g2_power_64[:])
   if bases[0] != BlsG1::generator() ||
     bases.any(p => p.is_identity()) ||
-    tau.is_identity() {
+    tau.is_identity() ||
+    tau == BlsG2::generator() {
     raise ZkError::InvalidCurvePoint("invalid compact setup point")
   }
   verify_cell_claims(

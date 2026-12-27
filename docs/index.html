@@ -554,9 +554,13 @@
               const range = document.createRange();
               range.selectNodeContents(pre);
               const selection = getSelection();
-              selection.removeAllRanges();
-              selection.addRange(range);
-              copy.textContent = 'Selected · copy manually';
+              if (selection) {
+                selection.removeAllRanges();
+                selection.addRange(range);
+                copy.textContent = 'Selected · copy manually';
+              } else {
+                copy.textContent = 'Select and copy manually';
+              }
             }
           };
           heading.append(copy);
@@ -573,6 +577,7 @@
     const clearKey = () => {
       byId('key-exports').replaceChildren();
       keyStatus.className = 'status-bar hidden';
+      keyStatus.removeAttribute('aria-busy');
     };
     keyFields.forEach(field => field.onchange = clearKey);
     const proveKey = labRunner(keyControls, keyStatus, result => {
@@ -587,11 +592,15 @@
       try {
         if (!key.files.length || !witness.files.length) throw new Error('Choose a .zkey and its matching .wtns file.');
         keyControls.forEach(el => el.disabled = true);
+        keyStatus.className = 'status-bar';
+        keyStatus.setAttribute('aria-busy', 'true');
+        keyStatus.textContent = 'Reading local files…';
         const zkey = new Uint8Array(await key.files[0].arrayBuffer());
         const wtns = new Uint8Array(await witness.files[0].arrayBuffer());
         proveKey('proveZkey', undefined, { curve: curve.value, protocol: protocol.value, zkey, wtns });
       } catch (error) {
         keyControls.forEach(el => el.disabled = false);
+        keyStatus.setAttribute('aria-busy', 'false');
         keyStatus.className = 'status-bar status-fail';
         keyStatus.textContent = error.message;
       }

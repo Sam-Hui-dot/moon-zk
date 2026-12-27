@@ -117,3 +117,17 @@ test "Z18 point loaders reject field overflow, off-curve and torsion" {
     is Err(InvalidInput(_)),
   )
 }
+
+///|
+test "Z18 compact cell verification rejects the G2 generator as power 64" {
+  let g1 = BlsG1::generator().to_compressed()
+  let g2 = BlsG2::generator().to_compressed()
+  let bases = Array::make(cell_width, g1)
+  let cells = [Bytes::make(eip7594_bytes_per_cell, b'\x00')]
+  assert_true(
+    (Ok(eip7594_verify_cells_compact(bases, g2, g1, [0UL], cells, [g1])) catch {
+      e => Err(e)
+    })
+    is Err(InvalidCurvePoint(_)),
+  )
+}

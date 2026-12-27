@@ -19,14 +19,14 @@ def main():
             witness = out / "input.wtns"
             run_cli(cli, "prove", name, "--local-setup", "--out-dir", str(out),
                     "--out-witness", str(witness))
-            summary = json.loads((out / "summary.json").read_text())
+            summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
             assert summary["num_constraints"] == size
             cases.append(CeremonyCircuit(name + "_original", size, summary["num_wires"],
                                          summary["public_inputs"], out / "circuit.r1cs", witness))
         run_ceremony(cache, base, cases, "bn128", 13)
         rows = [verify_pair(cli, cache, case, "bn128", "groth16", base / "prepared.ptau")
                 for case in cases]
-        (KEYS / "original.json").write_text(json.dumps(rows, indent=2) + "\n")
+        (KEYS / "original.json").write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

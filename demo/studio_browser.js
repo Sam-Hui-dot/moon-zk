@@ -413,15 +413,6 @@ async function inspectBlsPrecompiles(page) {
   await page.locator('#btn-bls-tamper').click();
   await requireStatus(page, '#bls-sign-status', 'fail', /^Aggregate signature rejected$/);
   assert.equal(await page.locator('#bls-sign-output').textContent(), blsSignatureOutput);
-  const fixtures = path.join(__dirname, 'fixtures/studio');
-  await page.locator('#key-curve').selectOption('bls12381');
-  await page.locator('#key-protocol').selectOption('plonk');
-  await page.locator('#key-file').setInputFiles(path.join(fixtures, 'bls12381-plonk.zkey'));
-  await page.locator('#witness-file').setInputFiles(path.join(fixtures, 'bls12381.wtns'));
-  await page.locator('#run-key').click();
-  await page.locator('#key-status[aria-busy="false"]').waitFor();
-  await requireStatus(page, '#key-status', 'pass', /Verified locally/);
-  assert.equal(await page.locator('#key-exports pre').count(), 4);
   console.log('STUDIO_OK BLS12-381 pairing, map Fp2, aggregate signatures and malformed inputs');
 }
 

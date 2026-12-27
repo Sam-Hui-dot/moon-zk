@@ -436,7 +436,7 @@ let demo_cells : Ref[Array[Bytes]?] = Ref(None)
 ///|
 // Public monomial verifier points, commitment and cell proofs from prepare_studio.py.
 extern "js" fn demo_cell_data() -> String =
-  #|() => globalThis.MOON_ZK_CELL_DATA
+  #|() => typeof globalThis.MOON_ZK_CELL_DATA === "string" ? globalThis.MOON_ZK_CELL_DATA : ""
 
 ///|
 fn peerdas_demo_json(sample : Bytes) -> String {

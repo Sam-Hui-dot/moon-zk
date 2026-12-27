@@ -48,9 +48,9 @@ Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, wi
 
 BN254 两个应用的 PLONK 总耗时低于 snarkjs。Groth16 的逐点校验仍占用大量时间，所有 Groth16 行的总耗时都高于 snarkjs。首轮优化中，BLS 短 Poseidon 的 PLONK 出证中位数增加 0.6%。另做九轮配对测试，缩窄窗口有六轮更慢，中位数从 523.61 增至 529.43 毫秒，已对少于 4,608 项的 BLS MSM 恢复原窗口。调整后重新测量，十组总耗时都下降。BLS 短 Poseidon PLONK 和深度八 Merkle Groth16 的出证单项仍分别比基线慢 2.1% 和 1.3%，加载节省的时间抵消了这两处差异。
 
-本地运行 `python demo/build_web.py` 和 `node demo/test_studio.cjs`。在 **Local keys · BLS12-381 · PeerDAS** 页签选择曲线、协议和配套的 `.zkey` / `.wtns` 即可在 Worker 中出证和验证。可用 `demo/fixtures/studio/` 的公开乘法样例（7 × 13 = 91）。BLS 演示可展开并复制 Pectra 合约和 calldata。PeerDAS 默认对比 65 格验真恢复、63 格不足、损坏格及错误证明，显示时间、承诺和摘要。Z18 仅执行 Node 检查，未做浏览器实测。
+本地运行 `python3 demo/build_web.py` 和 `node demo/test_studio.cjs`。在 **Local keys · BLS12-381 · PeerDAS** 页签选择曲线、协议和配套的 `.zkey` / `.wtns` 即可在 Worker 中出证和验证。可用 `demo/fixtures/studio/` 的公开乘法样例（7 × 13 = 91）。BLS 演示可展开并复制 Pectra 合约和 calldata。PeerDAS 默认对比 65 格验真恢复、63 格不足、损坏格及错误证明，显示时间、承诺和摘要。Z18 仅执行 Node 检查，未做浏览器实测。
 
-运行 `python demo/generate_verification_receipt.py --check` 离线核对[机器回执](docs/verification-receipt.json)。[复现步骤、原始计时口径及消融](docs/conformance.md#sprint-z18-checked-proving-and-studio)包含全量重跑和带本机证据的校验方法。变时算术，未经第三方安全审计，无恒定时间或侧信道防护保证。使用方须独立认证仪式参数、验证密钥及预期承诺。
+运行 `python3 demo/generate_verification_receipt.py --check` 离线核对[机器回执](docs/verification-receipt.json)。[复现步骤、原始计时口径及消融](docs/conformance.md#sprint-z18-checked-proving-and-studio)包含全量重跑和带本机证据的校验方法。变时算术，未经第三方安全审计，无恒定时间或侧信道防护保证。使用方须独立认证仪式参数、验证密钥及预期承诺。
 
 ## Architecture
 

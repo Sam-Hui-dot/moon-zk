@@ -20,6 +20,7 @@ class Element {
   selectedOptions = [{dataset: {size: '256'}}];
   classList = {toggle() {}, add() {}, remove() {}};
   setAttribute(name, value) { this[name] = value; }
+  removeAttribute(name) { delete this[name]; }
   append(...nodes) { this.children.push(...nodes); }
   appendChild(node) { this.append(node); return node; }
   replaceChildren() { this.children = []; }
@@ -37,12 +38,14 @@ const get = id => {
 };
 const document = {
   createElement: () => new Element(),
+  createRange: () => ({selectNodeContents() {}}),
   getElementById: get,
   querySelectorAll: () => [],
 };
 el.set('in-x', Object.assign(new Element(), {value: '3'}));
 get('proof-system').value = 'groth16';
 let copied;
+const clipboard = {writeText: text => { copied = text; }};
 class Worker {
   constructor(url) { assert.equal(url, './prover-worker.js'); }
   postMessage(data, transfer = []) {
@@ -53,7 +56,8 @@ class Worker {
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 vm.runInNewContext(script, {
   MOON_ZK_PRESETS, MoonZk, document, Worker, Uint8Array, performance, setInterval, clearInterval,
-  navigator: {clipboard: {writeText: text => { copied = text; }}},
+  getSelection: () => null,
+  navigator: {clipboard},
 });
 const fixtures = path.join(__dirname, 'fixtures/studio');
 const file = name => new Blob([fs.readFileSync(path.join(fixtures, name))]);
@@ -76,25 +80,59 @@ async function main() {
     }
     console.log('PAGE_OK', protocol, 'view and copy');
   }
+  clipboard.writeText = () => { throw new Error('denied'); };
+  const copy = get('proof-exports').children[0].children[1].children[0];
+  await copy.onclick();
+  assert.equal(copy.textContent, 'Select and copy manually');
   await get('run-key').onclick();
   assert.match(get('key-status').textContent, /Choose/);
   for (const curve of ['bn128', 'bls12381']) {
     get('key-curve').value = curve;
-    get('key-protocol').value = 'groth16';
-    get('key-file').files = [file(curve + '-groth16.zkey')];
-    get('witness-file').files = [file(curve + '.wtns')];
-    await get('run-key').onclick();
-    assert.match(get('key-status').textContent, /Verified locally/);
-    const group = get('key-exports').children[0];
-    assert.equal(group.children.length, 9);
-    assert.deepEqual(JSON.parse(group.children[4].textContent), ['91']);
-    const dir = path.resolve(__dirname, 'out/studio', curve);
-    fs.mkdirSync(dir, {recursive:true});
-    fs.writeFileSync(path.join(dir, (curve === 'bn128' ? '' : 'Bls') + 'Groth16Verifier.sol'), group.children[6].textContent);
-    fs.writeFileSync(path.join(dir, 'calldata.txt'), group.children[8].textContent);
-    get('witness-file').onchange();
-    assert.equal(get('key-exports').children.length, 0);
-    console.log('PAGE_OK', curve, 'local files and clearing');
+    for (const protocol of ['groth16', 'plonk']) {
+      get('key-protocol').value = protocol;
+      get('key-file').files = [file(curve + '-' + protocol + '.zkey')];
+      get('witness-file').files = [file(curve + '.wtns')];
+      const status = get('key-status');
+      // Repeat with unchanged inputs so a previous completion cannot mask the read.
+      for (let run = 0; run < 2; run++) {
+        const pending = get('run-key').onclick();
+        assert.equal(status.className, 'status-bar');
+        assert.equal(status['aria-busy'], 'true');
+        assert.equal(status.textContent, 'Reading local files…');
+        assert.equal(get('key-exports').children.length, 0);
+        await pending;
+        assert.equal(status['aria-busy'], 'false');
+        assert.match(status.textContent, /Verified locally/);
+      }
+      const [group] = get('key-exports').children;
+      assert.equal(group.children.length, 9);
+      assert.equal(JSON.parse(group.children[2].textContent).protocol, protocol);
+      assert.deepEqual(JSON.parse(group.children[4].textContent), ['91']);
+      const dir = path.resolve(__dirname, 'out/studio', curve, protocol === 'plonk' ? 'plonk' : '');
+      fs.mkdirSync(dir, {recursive: true});
+      const name = (curve === 'bn128' ? '' : 'Bls') + (protocol === 'plonk' ? 'Plonk' : 'Groth16');
+      fs.writeFileSync(path.join(dir, name + 'Verifier.sol'), group.children[6].textContent);
+      fs.writeFileSync(path.join(dir, 'calldata.txt'), group.children[8].textContent);
+      get('witness-file').onchange();
+      assert.equal(status['aria-busy'], undefined);
+      assert.equal(get('key-exports').children.length, 0);
+      console.log('PAGE_OK', curve, protocol, 'local files, repeat and clearing');
+    }
+  }
+  get('key-file').files = [{arrayBuffer: async () => { throw new Error('read failed'); }}];
+  await get('run-key').onclick();
+  assert.equal(get('key-status').textContent, 'read failed');
+  assert.equal(get('key-status')['aria-busy'], 'false');
+  assert.equal(get('run-key').disabled, false);
+  const packed = globalThis.MOON_ZK_CELL_DATA;
+  try {
+    globalThis.MOON_ZK_CELL_DATA = undefined;
+    const missing = MoonZk.peerDasDemo(65);
+    assert.equal(missing.ok, false);
+    assert.match(missing.error, /wrong PeerDAS fixture size/);
+    console.log('PAGE_OK PeerDAS missing fixture');
+  } finally {
+    globalThis.MOON_ZK_CELL_DATA = packed;
   }
   for (const n of [65, 63]) {
     get('sample-count').value = String(n);

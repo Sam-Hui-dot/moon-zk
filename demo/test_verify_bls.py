@@ -1,9 +1,11 @@
 """Offline checks for the pinned vector cache."""
 import hashlib
 import io
+import ssl
 import tempfile
 import unittest
-from http.client import IncompleteRead
+from datetime import datetime, timezone
+from http.client import BadStatusLine, IncompleteRead
 from pathlib import Path
 from unittest.mock import call, patch
 from urllib.error import HTTPError, URLError
@@ -43,6 +45,25 @@ class Downloads(unittest.TestCase):
         with patch.object(bls.time, "time", return_value=3):
             self.assertEqual(bls.retry_after({"Retry-After": "Thu, 01 Jan 1970 00:00:10 GMT"}), 7)
             self.assertEqual(bls.retry_after({"Retry-After": "invalid"}), 0)
+
+    def test_asctime_is_utc(self):
+        for year in (1970, datetime.now(timezone.utc).year):
+            date = datetime(year, 1, 1, 0, 0, 10, tzinfo=timezone.utc)
+            with self.subTest(year=year), patch.object(bls.time, "time", return_value=date.timestamp() - 7):
+                self.assertEqual(bls.retry_after({"Retry-After": date.ctime()}), 7)
+
+    def test_retry_after_bounds(self):
+        for header, delay in [("²", 0), ("00004", 4), ("61", 60), ("9" * 5000, 60)]:
+            self.assertEqual(bls.retry_after({"Retry-After": header}), delay)
+        with patch.object(bls.time, "time", return_value=0):
+            self.assertEqual(bls.retry_after({"Retry-After": "Thu, 01 Jan 1970 00:02:00 GMT"}), 60)
+        with patch.object(bls, "parsedate_to_datetime", side_effect=OSError(22, "invalid date")):
+            self.assertEqual(bls.retry_after({"Retry-After": "bad date"}), 0)
+
+    def test_transport_recovery(self):
+        self.open.side_effect = [ssl.SSLEOFError(), BadStatusLine("broken"), response()]
+        self.assertEqual(self.fetch().read_bytes(), b"complete")
+        self.assertEqual(self.sleep.call_args_list, [call(1.25), call(2.25)])
 
     def test_backoff_and_truncated_body(self):
         self.open.side_effect = [URLError("reset"), TimeoutError(), IncompleteRead(b"a"),

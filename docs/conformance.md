@@ -79,26 +79,28 @@ The first full rotation at `8608e7d` showed a 0.6% increase in the short BLS PLO
 
 ### Local verification and reproduction
 
-The Node smoke test uses the local release-mode JS build and real Worker handler. Four public multiplication keys cover both curves and protocols, with changed signals and truncated files. `test_studio.cjs` runs the page script with DOM and clipboard test doubles. It also writes two public Groth16 exports for optional replay in the VM. No browser was launched. `prepare_studio.py` regenerates demo files with fresh ceremonies and extracts the first 64 G1 monomial powers and G2[64] from the digest-pinned Fulu setup. `eip7594_verify_cells_compact` checks each compressed point and uses the same batch equation as the full verifier. The caller must authenticate those powers and the expected commitment. Studio checks proofs before recovery, compares all 128 cells with the known extension, and hashes the recovered blob. The independent Native and Wasm consumer also compares regenerated proofs and the recovered LICENSE payload.
+The Node smoke test uses the local release-mode JS build and real Worker handler. Four public multiplication keys cover both curves and protocols, with changed signals and truncated files. `test_studio.cjs` runs the page script with DOM and clipboard test doubles. It also writes four public Groth16 and PLONK exports for optional replay in the VM. No browser was launched. `prepare_studio.py` regenerates demo files with fresh ceremonies and extracts the first 64 G1 monomial powers and G2[64] from the digest-pinned Fulu setup. `eip7594_verify_cells_compact` checks each compressed point and uses the same batch equation as the full verifier. The caller must authenticate those powers and the expected commitment. Studio checks proofs before recovery, compares all 128 cells with the known extension, and hashes the recovered blob. The independent Native and Wasm consumer also compares regenerated proofs and the recovered LICENSE payload.
 
-The main EVM suite verified 22 BN254 contracts with 295 negative cases and 11 Pectra contracts with 240 negatives. The additional original inputs and page exports are excluded from those totals. Gas is execution only in the local [Z17 VM](#final-pectra-eip-2537-precompile-alignment). The BLS suite counts 1,359 upstream vectors, eight local checks and 681 independent Python checks. The two-worker downloader verifies all 18 Geth file hashes and the archives before atomic replacement. It retries transient HTTP and transport errors with jitter and respects Retry-After. Offline mocks exercise failures even with a warm cache.
+The main EVM suite verified 22 BN254 contracts with 295 negative cases and 11 Pectra contracts with 240 negatives. The additional original inputs and page exports are excluded from those totals. Gas is execution only in the local [Z17 VM](#final-pectra-eip-2537-precompile-alignment). The BLS suite counts 1,359 upstream vectors, eight local checks and 681 independent Python checks. The two-worker downloader verifies all 18 Geth file hashes and the archives before atomic replacement. It retries transient HTTP and transport errors with jitter and caps Retry-After at 60 seconds. Offline mocks exercise failures even with a warm cache.
 
-Use Python 3.11+, Node 24, MoonBit and a Native compiler. Run from this branch with full Git history and the local main ref at the baseline. Build the baseline separately from an archive of `a1d27c1` with the same toolchain, using `moon build --release --target native cmd/main` with dependencies resolved, then save the executable outside the tracked tree. The example assumes a Windows executable in `demo/out/z18`. Use the corresponding executable path on Unix.
+Use Python 3.11+, Node 24, MoonBit and a Native compiler. Use a clean checkout with full Git history. The recorded branch and baseline identify the original run. Replay also works after a merge or with detached HEAD if the measured sources are unchanged. Build the baseline separately from an archive of `a1d27c1` with the same toolchain, using `moon build --release --target native cmd/main` with dependencies resolved, then save the executable outside the tracked tree. The example assumes a Windows executable in `demo/out/z18`. Use the corresponding executable path on Unix.
 
 ```sh
-python demo/generate_verification_receipt.py --check
-python demo/test_receipt.py
-python demo/test_verify_bls.py
-python demo/build_web.py
+python3 demo/generate_verification_receipt.py --check
+python3 demo/test_receipt.py
+python3 demo/test_verify_bls.py
+python3 demo/build_web.py
 node demo/test_studio.cjs
-python demo/verify_bls.py
-python demo/verify_zk.py --baseline-cli demo/out/z18/a1d27c1.exe
-python demo/prepare_original.py
-python demo/verify_peerdas_demo.py
-python demo/verify_peerdas_demo.py --target wasm
-python demo/benchmark_circuits.py --baseline-cli demo/out/z18/a1d27c1.exe --originals
-python demo/generate_verification_receipt.py --baseline-cli demo/out/z18/a1d27c1.exe --output demo/out/replay.json
-python demo/generate_verification_receipt.py --check --baseline-cli demo/out/z18/a1d27c1.exe --output demo/out/replay.json
+python3 demo/verify_bls.py
+python3 demo/verify_zk.py --baseline-cli demo/out/z18/a1d27c1-rc3.exe
+node demo/verify_evm.cjs "$PWD/demo/.snarkjs-cache" demo/out/studio/bn128 demo/out/studio/bn128/plonk
+node demo/verify_bls_evm.cjs "$PWD/demo/.snarkjs-cache" demo/out/studio/bls12381 demo/out/studio/bls12381/plonk
+python3 demo/prepare_original.py
+python3 demo/verify_peerdas_demo.py
+python3 demo/verify_peerdas_demo.py --target wasm
+python3 demo/benchmark_circuits.py --baseline-cli demo/out/z18/a1d27c1-rc3.exe --originals
+python3 demo/generate_verification_receipt.py --baseline-cli demo/out/z18/a1d27c1-rc3.exe --output demo/out/replay.json
+python3 demo/generate_verification_receipt.py --check --baseline-cli demo/out/z18/a1d27c1-rc3.exe --output demo/out/replay.json
 ```
 
 Plain `--check` validates the payload digest, schema, counts, timings, safety limits and source ancestry offline with Git history. Supplying the baseline binary also rechecks local raw reports, fixtures, archives and executable digests. JSON digests use sorted keys, compact separators and Python ASCII escaping. The payload hash excludes its own field. This detects drift, provides no signature or trusted timestamp, and cannot establish binary provenance alone. A fresh run changes ceremony keys, proofs, timings and digests. The two consumer runs must use identical LICENSE bytes. The offline check accepts either LF or CRLF checkout conventions. Use the replay output to avoid overwriting historical evidence. Arithmetic is variable-time and unaudited, with no constant-time or side-channel protection guarantee. Authenticate ceremony parameters and verification keys independently.

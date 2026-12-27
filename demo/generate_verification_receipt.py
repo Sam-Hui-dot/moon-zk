@@ -13,7 +13,6 @@ import verify_bls as bls
 from verify_zk import DEMO_OUT, ROOT, SNARKJS_CACHE, SNARKJS_VERSION, native_bin
 
 BASE = "a1d27c136bc30d0a761946dc2f160d93ed9c4d3e"
-BRANCH = "wave2/z18-prover-speed-studio-and-receipt"
 RECEIPT = ROOT / "docs/verification-receipt.json"
 OFFICIAL = {"Geth Pectra": 928, "c-kzg Deneb": 253, "c-kzg Fulu": 72,
             "Ethereum consensus-spec-tests": 80, "Ethereum bls12-381-tests": 1, "RFC 9380": 25}
@@ -194,10 +193,12 @@ def timings(report, manifest):
 
 
 def validate(data):
-    require(data["schema"] == 1 and data["branch"] == BRANCH and
+    require(data["schema"] == 1 and isinstance(data["branch"], str) and data["branch"].strip() and
             re.fullmatch("[0-9a-f]{40}", data["source_commit"]), "invalid source identity")
     require(set(data["versions"]) == {"moon", "moonc", "node", "snarkjs", "solc"}, "missing tool")
-    require(data["versions"]["solc"].startswith("0.8.30+") and data["versions"]["moon"].startswith("moon "),
+    require(data["versions"]["solc"].startswith("0.8.30+") and
+            re.fullmatch(r"moon [\w.+-]+(?: \([\w -]+\))?", data["versions"]["moon"]) and
+            re.fullmatch(r"v[\w.+-]+(?: \([\w -]+\))?", data["versions"]["moonc"]),
             "unexpected tool versions")
     require(data["safety"] == SAFETY and data["versions"]["snarkjs"] == SNARKJS_VERSION and
             all(data["versions"][k] for k in ("moon", "moonc", "node", "solc")), "missing boundary or version")
@@ -236,23 +237,43 @@ def verify_source(source, measured):
     subprocess.run(["git", "merge-base", "--is-ancestor", BASE, measured], cwd=ROOT, check=True)
     subprocess.run(["git", "merge-base", "--is-ancestor", measured, source], cwd=ROOT, check=True)
     subprocess.run(["git", "merge-base", "--is-ancestor", source, "HEAD"], cwd=ROOT, check=True)
-    # The measurement commit precedes prose, the receipt tool and the receipt itself.
-    permitted = {"README.md", "docs/JUDGING.md", "docs/conformance.md", "docs/verification-receipt.json",
-                 "demo/generate_verification_receipt.py", "demo/test_receipt.py"}
-    changed = set(command("git", "diff", "--name-only", measured, source, "--").splitlines())
-    require(set(command("git", "diff", "--name-only", source, "--").splitlines()) <=
-            {"docs/verification-receipt.json"}, "checkout differs from receipt source")
-    require(changed <= permitted, f"measured source changed: {changed - permitted}")
+    # Only documentation may change between the timed build and its source receipt.
+    docs = {"README.md", "docs/JUDGING.md", "docs/conformance.md", "docs/verification-receipt.json"}
+
+    def changed(start, *end):
+        return set(command("git", "diff", "--no-renames", "--name-only", start, *end, "--").splitlines())
+
+    drift = changed(measured, source) - docs
+    require(not drift, f"measured source changed: {drift}")
+    # Check both the committed tree and the checkout. A release may bump the
+    # package version, but never change dependencies or other module metadata.
+    allowed = docs | {"CHANGELOG.md", "docs/release-verification.json"}
+    for end in [("HEAD",), ()]:
+        drift = changed(source, *end) - allowed
+        if "moon.mod" in drift:
+            original = command("git", "show", f"{source}:moon.mod")
+            if end:
+                current = command("git", "show", "HEAD:moon.mod")
+            else:
+                current = (ROOT / "moon.mod").read_text(encoding="utf-8").strip()
+            require(module_without_version(original) == module_without_version(current),
+                    "module changed beyond release version")
+            drift.remove("moon.mod")
+        require(not drift, f"checkout differs from receipt source: {drift}")
 
 
-def generate(baseline, source=None):
+def module_without_version(text):
+    return re.sub(r'(?m)^version = "\d+\.\d+\.\d+"$', 'version = ""', text, count=1)
+
+
+def generate(baseline, source=None, branch=None):
     files = {f: read(DEMO_OUT / f) for f in EVIDENCE}
     zk = files["zk-oracle.json"]
     b = files["benchmark-circuits.json"]
     source = source or command("git", "rev-parse", "HEAD")
     verify_source(source, b["source_commit"])
-    require(command("git", "branch", "--show-current") == BRANCH, "wrong branch")
-    require(command("git", "rev-parse", "main") == BASE, "wrong baseline ref")
+    # Replay uses the original provenance even on a merged or detached checkout.
+    branch = branch or command("git", "branch", "--show-current") or "HEAD"
     require(bls.digest(baseline) == b["baseline_sha256"] and bls.digest(native_bin()) == b["native_sha256"],
             "binary digest mismatch")
     for name, expected in ARCHIVES.items():
@@ -268,9 +289,9 @@ def generate(baseline, source=None):
                     node=command("node", "-v"),
                     solc=command("node", "-p", "require('./demo/.snarkjs-cache/node_modules/solc').version()"),
                     snarkjs=read(SNARKJS_CACHE / "node_modules/snarkjs/package.json")["version"])
-    require(all(versions[k] == b[k] for k in ("moon", "node", "snarkjs")), "toolchain changed")
+    require(all(versions[k] == b[k] for k in ("moon", "moonc", "node", "snarkjs")), "toolchain changed")
     require(versions["solc"].startswith("0.8.30+"), "unexpected solc")
-    data = dict(schema=1, branch=BRANCH, source_commit=source, versions=versions,
+    data = dict(schema=1, branch=branch, source_commit=source, versions=versions,
                 evidence_sha256={k: digest(v) for k, v in files.items()},
                 bls12_381=oracle(files["bls-oracle.json"]), interop=interop(zk, manifest),
                 evm=dict(bn128=contracts(zk["contracts"]["bn128"], 22, 295),
@@ -296,7 +317,8 @@ def main():
         validate(data)
         verify_source(data["source_commit"], data["benchmark"]["measured_commit"])
         if args.baseline_cli:
-            require(data == generate(args.baseline_cli, data["source_commit"]), "local evidence differs")
+            replay = generate(args.baseline_cli, data["source_commit"], data["branch"])
+            require(data == replay, "local evidence differs")
     else:
         if not args.baseline_cli:
             parser.error("generation requires --baseline-cli from a1d27c1")

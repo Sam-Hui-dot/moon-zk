@@ -20,6 +20,8 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+          # The Studio receipt checks ancestry back to the measured baseline.
+          fetch-depth: ${{ matrix.check == 'studio' && '0' || '1' }}
       - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
@@ -173,6 +175,10 @@ jobs:
         if: matrix.check == 'studio'
         run: |
           python3 demo/build_web.py
+          node demo/test_studio.cjs
+          python3 demo/test_verify_bls.py
+          python3 demo/test_receipt.py
+          python3 demo/generate_verification_receipt.py --check
       - name: External Oracle (EIP-197 and bidirectional BN254 / BLS12-381 snarkjs@0.7.4)
         if: matrix.check == 'zk-oracle'
         run: |
@@ -189,8 +195,48 @@ jobs:
           moon -C demo/peerdas_recovery_demo fmt --check
           python3 demo/verify_peerdas_demo.py
 
+  cross-os:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      MOON_WORK: 'off'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - name: Install MoonBit on macOS
+        if: runner.os == 'macOS'
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - name: Install MoonBit on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:CI = '1'
+          irm https://cli.moonbitlang.com/install/powershell.ps1 | iex
+          "$env:USERPROFILE\.moon\bin" >> $env:GITHUB_PATH
+      - name: Check all targets and build the release CLI
+        shell: bash
+        run: |
+          moon version --all
+          moon update
+          moon fmt --check
+          for target in wasm wasm-gc js native; do
+            moon check --target "$target" --deny-warn
+            moon test --target "$target" --deny-warn
+          done
+          moon build --target native --release --deny-warn cmd/main
+
   verify:
-    needs: checks
+    needs: [checks, cross-os]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 1
@@ -198,4 +244,5 @@ jobs:
       - name: Require all verification jobs to pass
         env:
           CHECK_RESULT: ${{ needs.checks.result }}
-        run: test "$CHECK_RESULT" = success
+          CROSS_OS_RESULT: ${{ needs.cross-os.result }}
+        run: test "$CHECK_RESULT" = success && test "$CROSS_OS_RESULT" = success

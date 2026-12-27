@@ -117,9 +117,11 @@ def main() -> None:
     header = (
         "// Sam-Hui-dot/moon-zk browser bundle — Apache-2.0.\n"
         "// Links portions of moonbitlang/core (Apache-2.0) and embedded third-party components.\n"
+        "// Ethereum KZG Ceremony: 64 G1 + 1 G2 monomial points from ethereum/c-kzg-4844\n"
+        "// src/trusted_setup.txt (Apache-2.0).\n"
         "// Full license text: ./LICENSE | Third-party notices: ./NOTICE\n"
     )
-    cells = json.loads((ROOT / "demo/fixtures/studio/cells.json").read_text())
+    cells = json.loads((ROOT / "demo/fixtures/studio/cells.json").read_text(encoding="utf-8"))
     packed = "".join([*cells["g1"], cells["tau64"], cells["commitment"], *cells["proofs"]])
     header += f"globalThis.MOON_ZK_CELL_DATA = {json.dumps(packed)};\n"
     target_js.write_text(header + built_js.read_text(encoding="utf-8"), encoding="utf-8")
