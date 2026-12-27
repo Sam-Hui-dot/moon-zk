@@ -1,6 +1,6 @@
 # moon-zk Standards Conformance & Interoperability Matrix
 
-[December review guide](JUDGING.md) · Version **0.8.1** published on Mooncakes · [BLS12-381 totals](#bls12-381-oracle-totals) · [Scope boundaries](#known-scope-boundaries)
+[Review guide](JUDGING.md) · Version **0.8.1** published on Mooncakes · [BLS12-381 totals](#bls12-381-oracle-totals) · [Scope boundaries](#known-scope-boundaries)
 
 | Standard / Ecosystem Target | Implemented Scope | Verification Oracle |
 | --- | --- | --- |
@@ -36,6 +36,72 @@ The native release [oracle](../demo/verify_bls.py) passed **2,048/2,048** cases.
 | Python arithmetic and encoding | 681 |
 
 The Z5–Z7 totals, timings and test counts below describe those individual runs. See Z10 for the earlier arithmetic benchmarks, Z16 for same-host Native/Wasm application measurements, and Z17 (included in `0.8.1`) for Pectra EIP-2537 BLS12-381 Solidity verification and Node.js 24 V8 JS bundle measurements.
+
+## Sprint Z18 checked proving and Studio
+
+The core library uses only `moonbitlang/core`. The CLI uses official `moonbitlang/async`. The benchmark recorded `af3fc87` as its measured commit. The receipt also identifies the later source commit containing this guide and the receipt tools. Performance was measured against `a1d27c1` in a clean checkout with no concurrent verification jobs. The [receipt](verification-receipt.json) keeps full precision and individual samples. These branch results are separate from the 0.8.1 release receipt.
+
+### Reading the comparison
+
+Each entry is **load / prove / verify / total** in ms. Each median uses three fresh processes, alternating the starting target across Native, baseline, Wasm, Wasm GC and snarkjs. Total is the median of per-process sums. Δ compares Native totals. Startup and file I/O are excluded. snarkjs exports the VK first and reads additional sections inside prove. MoonBit validates and materializes the reusable key during load. Fixed blinding checks the same proof digest across the four MoonBit runs per round. snarkjs uses independent randomness. The 989 and 7,602 constraint rows use the original BN254 Groth16 exports. The shared depth-eight and normalized EdDSA inputs are described in [Z16](#what-the-proofs-bind).
+
+| Circuit | R1CS | Protocol | a1d27c1 | Z18 | snarkjs 0.7.4 | Δ total |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| poseidon_merkle | 989 | Groth16 | 98.7 / 150.1 / 4.1 / 254.8 | 94.3 / 138.7 / 4.2 / 238.7 | 4.7 / 89.4 / 6.8 / 101.0 | -6.3% |
+| eddsa_poseidon | 7,602 | Groth16 | 713.8 / 631.0 / 4.5 / 1,349.5 | 681.9 / 561.5 / 4.1 / 1,245.9 | 4.8 / 237.9 / 7.6 / 250.2 | -7.7% |
+| poseidon_merkle_d8 | 2,601 | Groth16 | 190.6 / 280.6 / 3.9 / 477.6 | 182.3 / 257.9 / 4.9 / 445.0 | 4.5 / 100.6 / 7.0 / 112.2 | -6.8% |
+| poseidon_merkle_d8 | 2,601 | PLONK | 447.6 / 1,251.0 / 3.6 / 1,703.4 | 399.0 / 1,035.7 / 4.4 / 1,442.1 | 0.8 / 2,190.5 / 9.8 / 2,201.5 | -15.3% |
+| eddsa_poseidon | 7,992 | Groth16 | 685.7 / 612.1 / 4.1 / 1,304.9 | 639.8 / 531.0 / 4.0 / 1,174.7 | 4.5 / 183.7 / 7.1 / 196.8 | -10.0% |
+| eddsa_poseidon | 7,992 | PLONK | 949.2 / 2,337.4 / 4.0 / 3,265.1 | 844.6 / 1,922.8 / 3.5 / 2,771.7 | 1.0 / 4,757.2 / 11.6 / 4,770.0 | -15.1% |
+| bls_poseidon | 868 | Groth16 | 403.2 / 171.7 / 5.7 / 576.8 | 371.6 / 170.4 / 6.5 / 546.7 | 5.2 / 68.7 / 7.5 / 81.5 | -5.2% |
+| bls_poseidon | 868 | PLONK | 391.7 / 528.9 / 7.0 / 927.6 | 375.9 / 540.0 / 7.0 / 919.8 | 0.8 / 628.7 / 13.8 / 643.6 | -0.8% |
+| bls_poseidon_merkle_d8 | 3,497 | Groth16 | 1,605.7 / 469.6 / 5.8 / 2,082.3 | 1,495.8 / 475.8 / 5.7 / 1,981.3 | 5.2 / 167.8 / 8.3 / 181.2 | -4.9% |
+| bls_poseidon_merkle_d8 | 3,497 | PLONK | 1,559.4 / 1,914.3 / 7.7 / 3,469.2 | 1,421.3 / 1,767.0 / 7.9 / 3,194.4 | 0.9 / 2,691.7 / 20.5 / 2,713.1 | -7.9% |
+
+On Windows 11 with moon 0.1.20261126, moonc rc1 and Node 24.14.1, both BN254 PLONK applications beat snarkjs on total time. Both BLS PLONK provers were faster in the proving phase but lost the advantage when key loading was included. Every Groth16 total trails snarkjs. Compared with the baseline, all ten load-plus-prove-plus-verify medians fell. Two prove medians rose, by 2.1% on short BLS PLONK and by 1.3% on depth-eight BLS Groth16. Loading saved more time than those differences. Three samples characterize this host only.
+
+### Profile and ablations
+
+A separate instrumented copy of the baseline Native release C output used QueryPerformanceCounter around the key readers, subgroup tests, radix-2 transforms, MSM and Montgomery routines. Inclusive timings overlap and carry probe overhead. For the original 989 / 7,602 Groth16 circuits, G2 prime-order tests took 124.8 / 957.4 ms out of 130.3 / 979.7 ms load. G1 decoding including the curve check took 1.5 / 9.7 ms. G1 plus G2 MSM took 206.9 / 819.7 ms against 216.6 / 862.0 ms proving, FFT 2.5 / 27.5 ms. The two runs made 3.16 / 16.67 million reduced Montgomery multiplications across the whole command.
+
+BLS short / depth-eight Groth16 G1 subgroup checks accounted for 455.7 / 1,809.3 ms of 524.3 / 2,075.1 ms load, with G2 checks taking 66.3 / 253.4 ms. Whole-command MSM totaled 218.3 / 582.7 ms, FFT 2.0 / 9.6 ms. For normalized BN254 EdDSA PLONK, table reading and validation took 583.1 of 1,232.9 ms load. Across load, commitments and verification, MSM took 3,224.4 ms and FFT 806.6 ms. BLS Merkle PLONK spent 1,138.5 ms decoding G1 out of 1,790.3 ms load. The scaled doubling formulas can produce different raw Jacobian coordinates for the same point. Compare affine encodings or use point equivalence. The existing GLV, batch inversion, domain caches and strict input checks remain in use.
+
+Before the new ceremonies, paired cold-process trials used the same cached keys and three rotated measurements per build. All paired proof digests matched. Each row compares with the preceding retained build.
+
+| Change | Measured median ms, before → after | Decision |
+| --- | --- | --- |
+| BN254 affine and Jacobian points by value | Depth-eight Groth16 prove 283.01 → 263.63, EdDSA PLONK prove 2,160.39 → 1,916.49 | Retained |
+| Equivalent scaled Jacobian doubling | BN254 depth-eight / EdDSA Groth16 load 188.65 → 175.05 / 698.17 → 675.96, BLS short / depth-eight 411.63 → 379.69 / 1,645.16 → 1,525.57 | Retained for load. BN depth-eight prove 255.33 → 262.41 in this pair |
+| Smaller signed windows for large affine queues | BN / BLS depth-eight PLONK prove 1,070.02 → 1,007.49 / 1,801.71 → 1,671.32. EdDSA 1,943.18 → 1,947.87, BLS short 534.08 → 538.20 | Kept for larger inputs. Restored the original BLS window below 4,608 points |
+| Deferred BN254 Fq2 sum reduction | EdDSA Groth16 prove 529.92 → 530.01, load 637.56 → 633.59 | Reverted as marginal |
+
+The first full rotation at `8608e7d` showed a 0.6% increase in the short BLS PLONK prove median. In nine additional paired runs the narrower window was slower six times. Median prove time rose from 523.61 to 529.43 ms and median total time from 899.45 to 905.14 ms. The table above uses a fresh full rotation after restoring the small BLS window. Individual timing differences include process and host noise.
+
+### Local verification and reproduction
+
+The Node smoke test uses the local release-mode JS build and real Worker handler. Four public multiplication keys cover both curves and protocols, with changed signals and truncated files. `test_studio.cjs` runs the page script with DOM and clipboard test doubles. It also writes two public Groth16 exports for optional replay in the VM. No browser was launched. `prepare_studio.py` regenerates demo files with fresh ceremonies and extracts the first 64 G1 monomial powers and G2[64] from the digest-pinned Fulu setup. `eip7594_verify_cells_compact` checks each compressed point and uses the same batch equation as the full verifier. The caller must authenticate those powers and the expected commitment. Studio checks proofs before recovery, compares all 128 cells with the known extension, and hashes the recovered blob. The independent Native and Wasm consumer also compares regenerated proofs and the recovered LICENSE payload.
+
+The main EVM suite verified 22 BN254 contracts with 295 negative cases and 11 Pectra contracts with 240 negatives. The additional original inputs and page exports are excluded from those totals. Gas is execution only in the local [Z17 VM](#final-pectra-eip-2537-precompile-alignment). The BLS suite counts 1,359 upstream vectors, eight local checks and 681 independent Python checks. The two-worker downloader verifies all 18 Geth file hashes and the archives before atomic replacement. It retries transient HTTP and transport errors with jitter and respects Retry-After. Offline mocks exercise failures even with a warm cache.
+
+Use Python 3.11+, Node 24, MoonBit and a Native compiler. Run from this branch with full Git history and the local main ref at the baseline. Build the baseline separately from an archive of `a1d27c1` with the same toolchain, using `moon build --release --target native cmd/main` with dependencies resolved, then save the executable outside the tracked tree. The example assumes a Windows executable in `demo/out/z18`. Use the corresponding executable path on Unix.
+
+```sh
+python demo/generate_verification_receipt.py --check
+python demo/test_receipt.py
+python demo/test_verify_bls.py
+python demo/build_web.py
+node demo/test_studio.cjs
+python demo/verify_bls.py
+python demo/verify_zk.py --baseline-cli demo/out/z18/a1d27c1.exe
+python demo/prepare_original.py
+python demo/verify_peerdas_demo.py
+python demo/verify_peerdas_demo.py --target wasm
+python demo/benchmark_circuits.py --baseline-cli demo/out/z18/a1d27c1.exe --originals
+python demo/generate_verification_receipt.py --baseline-cli demo/out/z18/a1d27c1.exe --output demo/out/replay.json
+python demo/generate_verification_receipt.py --check --baseline-cli demo/out/z18/a1d27c1.exe --output demo/out/replay.json
+```
+
+Plain `--check` validates the payload digest, schema, counts, timings, safety limits and source ancestry offline with Git history. Supplying the baseline binary also rechecks local raw reports, fixtures, archives and executable digests. JSON digests use sorted keys, compact separators and Python ASCII escaping. The payload hash excludes its own field. This detects drift, provides no signature or trusted timestamp, and cannot establish binary provenance alone. A fresh run changes ceremony keys, proofs, timings and digests. The two consumer runs must use identical LICENSE bytes. The offline check accepts either LF or CRLF checkout conventions. Use the replay output to avoid overwriting historical evidence. Arithmetic is variable-time and unaudited, with no constant-time or side-channel protection guarantee. Authenticate ceremony parameters and verification keys independently.
 
 ## Sprint Z17 Pectra EIP-2537 BLS12-381 Solidity verifiers
 
@@ -314,7 +380,7 @@ The three-wire prover uses the ffjavascript root derived from 5 for PLONK and th
 
 ### Studio
 
-The Node smoke test drives the Worker dispatch for local Groth16, shared-SRS PLONK and PeerDAS. It checks changed A and Wxi points, separate Web Crypto draws, and byte equality of all 128 cells after random samples of 64 and 96. A 63-cell sample fails. The interactive path caches the local extension and runs Reed–Solomon recovery without FK20 proof regeneration or KZG authentication. See [Z9](#sprint-z9-authenticated-peerdas-recovery) for authenticated recovery.
+The Node smoke test drives the Worker dispatch for local Groth16, shared-SRS PLONK and PeerDAS. It checks changed A and Wxi points, separate Web Crypto draws, and byte equality of all 128 cells after random samples of 64 and 96. A 63-cell sample fails. In that historical build the interactive path cached the local extension and ran Reed–Solomon recovery without FK20 proof regeneration or KZG authentication. See [Z9](#sprint-z9-authenticated-peerdas-recovery) for authenticated recovery.
 
 On 2026-12-15, `demo/build_web.py` passed all eight existing BN254 Groth16 presets, the PLONK, precompile, signature, external proof and missing-entropy checks, and all three new demos. In that Node 24 run the dispatch calls took 1,627 ms for BLS Groth16 and 6,019 ms for the two PLONK circuits. Recovery took 1,158 ms with 64 cells including the initial extension, then 722 ms with 96 cells using the cached extension. These are single Node samples. Browser rendering and Worker startup are outside the measurement.
 

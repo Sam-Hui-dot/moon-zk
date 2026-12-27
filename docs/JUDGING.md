@@ -1,4 +1,4 @@
-# moon-zk 0.8.1 · 12 月验收评审导览
+# moon-zk 0.8.1 · 2027 年 1 月评审导览
 
 [0.8.1](../moon.mod) 已在 Mooncakes 正式发布 · [本次发布的源码改动](https://github.com/Sam-Hui-dot/moon-zk/compare/ec47ef4...f0d4f5a) · [完整对拍记录](conformance.md)
 
@@ -7,6 +7,31 @@
 在仓库根目录执行 `python3 demo/quickstart_verify.py`。本机缓存初始化参数后用时 14.88 秒。需 Python 3.11+、MoonBit 和 Native 工具链，首次下载初始化参数需要联网。脚本并行构建独立消费者和检查根库。确认终端输出两条曲线的 `PASS`、65 格验真后恢复 128 格的结果，以及 63 格、重复索引、篡改和混入其他承诺四组拒绝结果。完整的密钥生成、双向出证和 EVM 测量另由 `demo/verify_zk.py` 执行。
 
 [一键脚本](../demo/quickstart_verify.py) · [在线 Studio](https://sam-hui-dot.github.io/moon-zk/) · [Z16 跨端与 EVM 实测](#z16-应用实测) · [电路构造与边界](conformance.md#sprint-z16-plonk-and-application-circuits)
+
+## Z18 · 双曲线出证与应用验真
+
+核心库仅依赖 MoonBit core（`moonbitlang/core`），CLI 工具使用官方 `moonbitlang/async`。两条曲线都能读取 snarkjs 密钥、用本地见证出证、交叉验证并导出以太坊合约。Z18 为开发分支结果，已发布的 0.8.1 和线上 Pages 仍按原版本看待。
+
+下表每格为**出证 / 总计**（毫秒）。总计是每轮加载、出证和验证之和的中位数，变化率相对 `a1d27c1`。Windows 11、moon 0.1.20261126、Node 24.14.1，同机串行轮换三轮，每个样本用新进程，输入已在内存。snarkjs 加载只计导出 VK，出证时继续解析密钥，MoonBit 加载含完整密钥检查。原始电路和为两种协议归一化的电路分开列出。
+
+| Circuit | R1CS | Protocol | a1d27c1 | Z18 | snarkjs 0.7.4 | Δ total |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| poseidon_merkle | 989 | Groth16 | 150.1 / 254.8 | 138.7 / 238.7 | 89.4 / 101.0 | -6.3% |
+| eddsa_poseidon | 7,602 | Groth16 | 631.0 / 1,349.5 | 561.5 / 1,245.9 | 237.9 / 250.2 | -7.7% |
+| poseidon_merkle_d8 | 2,601 | Groth16 | 280.6 / 477.6 | 257.9 / 445.0 | 100.6 / 112.2 | -6.8% |
+| poseidon_merkle_d8 | 2,601 | PLONK | 1,251.0 / 1,703.4 | 1,035.7 / 1,442.1 | 2,190.5 / 2,201.5 | -15.3% |
+| eddsa_poseidon | 7,992 | Groth16 | 612.1 / 1,304.9 | 531.0 / 1,174.7 | 183.7 / 196.8 | -10.0% |
+| eddsa_poseidon | 7,992 | PLONK | 2,337.4 / 3,265.1 | 1,922.8 / 2,771.7 | 4,757.2 / 4,770.0 | -15.1% |
+| bls_poseidon | 868 | Groth16 | 171.7 / 576.8 | 170.4 / 546.7 | 68.7 / 81.5 | -5.2% |
+| bls_poseidon | 868 | PLONK | 528.9 / 927.6 | 540.0 / 919.8 | 628.7 / 643.6 | -0.8% |
+| bls_poseidon_merkle_d8 | 3,497 | Groth16 | 469.6 / 2,082.3 | 475.8 / 1,981.3 | 167.8 / 181.2 | -4.9% |
+| bls_poseidon_merkle_d8 | 3,497 | PLONK | 1,914.3 / 3,469.2 | 1,767.0 / 3,194.4 | 2,691.7 / 2,713.1 | -7.9% |
+
+BN254 两个应用的 PLONK 总耗时低于 snarkjs。Groth16 的逐点校验仍占用大量时间，所有 Groth16 行的总耗时都高于 snarkjs。首轮优化中，BLS 短 Poseidon 的 PLONK 出证中位数增加 0.6%。另做九轮配对测试，缩窄窗口有六轮更慢，中位数从 523.61 增至 529.43 毫秒，已对少于 4,608 项的 BLS MSM 恢复原窗口。调整后重新测量，十组总耗时都下降。BLS 短 Poseidon PLONK 和深度八 Merkle Groth16 的出证单项仍分别比基线慢 2.1% 和 1.3%，加载节省的时间抵消了这两处差异。
+
+本地运行 `python demo/build_web.py` 和 `node demo/test_studio.cjs`。在 **Local keys · BLS12-381 · PeerDAS** 页签选择曲线、协议和配套的 `.zkey` / `.wtns` 即可在 Worker 中出证和验证。可用 `demo/fixtures/studio/` 的公开乘法样例（7 × 13 = 91）。BLS 演示可展开并复制 Pectra 合约和 calldata。PeerDAS 默认对比 65 格验真恢复、63 格不足、损坏格及错误证明，显示时间、承诺和摘要。Z18 仅执行 Node 检查，未做浏览器实测。
+
+运行 `python demo/generate_verification_receipt.py --check` 离线核对[机器回执](verification-receipt.json)。[复现步骤、原始计时口径及消融](conformance.md#sprint-z18-checked-proving-and-studio)包含全量重跑和带本机证据的校验方法。变时算术，未经第三方安全审计，无恒定时间或侧信道防护保证。使用方须独立认证仪式参数、验证密钥及预期承诺。
 
 ## 验证闭环实录：外部 Oracle 与负例回归拦截的代表性缺陷
 
@@ -27,7 +52,7 @@ Microsoft Edge 159.0.4402.55 无头运行，测试对象为 `demo/build_web.py` 
 
 ## 第 1 分钟 · 看两条曲线各自验证了什么
 
-moon-zk 用纯 MoonBit 实现两条曲线的 Optimal Ate 配对。[根库](../moon.pkg)只导入 MoonBit 标准库，第三方依赖为零。[命令行工具](../cmd/main/moon.pkg)另用 `moonbitlang/async` 读写文件。
+moon-zk 用纯 MoonBit 实现两条曲线的 Optimal Ate 配对。[核心库](../moon.pkg)仅依赖 `moonbitlang/core`，[CLI 工具](../cmd/main/moon.pkg)使用官方 `moonbitlang/async`。
 
 | 曲线 | 从输入到验证 |
 | --- | --- |
@@ -47,7 +72,7 @@ moon-zk 用纯 MoonBit 实现两条曲线的 Optimal Ate 配对。[根库](../mo
 
 ## 第 2 分钟 · 看恢复结果和耗时
 
-**[Studio](https://sam-hui-dot.github.io/moon-zk/) 的 BLS12-381 Proofs & PeerDAS 页签**提供 Groth16 和共用同一份本地 SRS 的双电路 PLONK 演示。选择保留 64 至 127 格后可重新采样，蓝色表示收到的格，绿色表示恢复的格。页面会比对 128 格全部字节并展示 63 格拒绝结果。演示用本地样本做纠删恢复，不生成 FK20 证明。对外来单元格的验真见下方示例。
+本地 Studio 的蓝格表示收到的单元格，绿格表示恢复出的单元格。默认 65 格，支持 64 至 128 格，直接选 63 格会报错。Worker 使用预计算的 128 份证明，对采样格按同一个固定 KZG 承诺做批验证，通过后再恢复并核对全部字节。下方独立消费程序还会重新生成和比较全部 FK20 证明。
 
 **[Z9 独立示例](../demo/peerdas_recovery_demo/main.mbt)** 将 `LICENSE` 编码为 blob，仅保留 65 个单元格。接收方用同一可信承诺 A 批量验真，恢复全部 128 个单元格和证明，逐项比对，再核对文件长度、SHA-256 和原始字节。
 
