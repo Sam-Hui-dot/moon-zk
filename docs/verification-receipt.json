@@ -1,0 +1,2012 @@
+{
+  "schema": 1,
+  "branch": "wave2/z18-prover-speed-studio-and-receipt",
+  "source_commit": "f0fac907dd5d32ebeae020c89b96b03edfcfd991",
+  "versions": {
+    "moon": "moon 0.1.20261126 (ccd306a 2026-11-26)",
+    "moonc": "v1.0.0-rc1+3c0520448 (2026-11-26)",
+    "node": "v24.14.1",
+    "solc": "0.8.30+commit.73712a01.Emscripten.clang",
+    "snarkjs": "0.7.4"
+  },
+  "evidence_sha256": {
+    "bls-oracle.json": "fba2a1fd7e10d6869ff426d296b72898ebd74c8062dc99b9b8f392e872395194",
+    "zk-oracle.json": "31fef2895d697e8479853091caabd4efbc1dee9b70d48997360ce5d6974d7173",
+    "peerdas-native.json": "73fd16abf11ac8bd6e9fa72ea81a5e3a7d17cd607c027ef75d0a007eb67f1ab5",
+    "peerdas-wasm.json": "e35f2e818ffe502275dec78f215804a8b6f719971d05eb72e955a960f2cff271",
+    "benchmark-circuits.json": "17f1ebc7f42afe19fba8b0808da313bd8dd355630adf9230bca3e0fcb1396380",
+    "application-keys/manifest.json": "995e520ca0f06edd0dcbd20aff60035ac8a6dcb08ff4aa60c476c681561460e5",
+    "application-keys/original.json": "1fb854d4a187a6e7c144caa92ff9c2a67d3a59c7a972750d32f94e1481b2b2d2"
+  },
+  "bls12_381": {
+    "official": 1359,
+    "local": 8,
+    "python": 681,
+    "suites": {
+      "Geth Pectra": 928,
+      "c-kzg Deneb": 253,
+      "c-kzg Fulu": 72,
+      "Python arithmetic and encoding": 681,
+      "Ethereum consensus-spec-tests": 80,
+      "Ethereum bls12-381-tests": 1,
+      "Batch verification negative cases": 4,
+      "RFC 9380": 25,
+      "JSON trusted setup": 2,
+      "Legacy Deneb trusted setup": 2
+    },
+    "total": 2048,
+    "passed": 2048,
+    "upstream": {
+      "geth_commit": "b9f3a3d964ed3d31e710ec7dd66da9181477ecb2",
+      "ckzg_commit": "7043f4d4dd7cedf510294d1336a24522c423d09d",
+      "consensus_version": "v1.5.0",
+      "batch_version": "v0.1.0",
+      "rfc9380_vectors_commit": "664b13592116cecc9e52fb192dcde0ade36f904e"
+    },
+    "sha256": {
+      "blsG1Add.json": "5422535e26e76c5ce11b463db4efb8031ced35e18062348a6a63bd392c555cac",
+      "blsG1Mul.json": "617b956de9b3bbbdda8c46d7702c2d82e2c93bc44c4986031875fc826a8e30d2",
+      "blsG1MultiExp.json": "b2603f681b9695e6ceb3cc7562c3c922b6db709882c26e84050774c0db7ce33a",
+      "blsG2Add.json": "dda1457ba7e3d48dc48fc37f827c69d1a76e3b40652ddfb085db8e3914baf5a0",
+      "blsG2Mul.json": "a7d52d2f6f9031dbce0a5af27b95ac81a500d3f35713b175b6e468c2a518099d",
+      "blsG2MultiExp.json": "f9b3fabe719b89883be935d7482805ac1fe734419e5ec77707dc262b0fdad926",
+      "blsMapG1.json": "0306496993880223cb3d56a718de6746dc3cfee77dae572b9ba30bbbc64d2b24",
+      "blsMapG2.json": "8e3aa0a738693ef2b2eac2f12dfad9252642c30129bf8bfeab79dd59e7186700",
+      "blsPairing.json": "163ca9fe1345bd310afe399350b008e2e649e2e0539caca5fb4e7281e1896f85",
+      "fail-blsG1Add.json": "240555c02a269e381af81fc58cca0e4a36ef186938d8e994a56da0fd2f9a2ad1",
+      "fail-blsG1Mul.json": "54328387084e0419884e06172053e876ac20efedb65a19ea736d778fde516c70",
+      "fail-blsG1MultiExp.json": "68d9429031d410a16493dc13e0be795dd0ff603609dfc943f016c4b85438ce36",
+      "fail-blsG2Add.json": "a153b084e499c1c4a5ae86c9d09869d6398212e1816ce2d33011c4f6b3e374bd",
+      "fail-blsG2Mul.json": "a75ba7cb25b8d13271e0b75e882d8fafe5995d7ca45e79dd14ae035a04d6ae60",
+      "fail-blsG2MultiExp.json": "31a6f97c0993dd46da273cc8de4cbf39293cb4a49caae949f37ca97964930dbc",
+      "fail-blsMapG1.json": "2dd3304500423bdf5aa1fa1d3886307f32b88b3cc913727d7ebc8adf0c0e8323",
+      "fail-blsMapG2.json": "101e4e994c1c265a8f49b1ea220f7ee9e9b208a63473fcd86a55a0d5e4a2bd37",
+      "fail-blsPairing.json": "438333fb984ac7adef12bfad2d797f32d7c2480f8eaacf21bed16ae22453bf79",
+      "setup.txt": "d39b9f2d047cc9dca2de58f264b6a09448ccd34db967881a6713eacacf0f26b7",
+      "ckzg.tar.gz": "f3770ae12cb5abe5991b4c09d25ae28a01b1c4f575d3107075e2970c99b7971b",
+      "consensus-general-v1.5.0.tar.gz": "708f8325edc15e567496bdbcc375128b696760e5147dd8bf619de726e4628985",
+      "bls_tests_json-v0.1.0.tar.gz": "be9f43d5977cc375b02c5699102746eb6efcb428e5ed4d8412d2ae7a3f1882fc",
+      "h2c-664b135.tar.gz": "9fe3b80a3da49af69ec75642c7176c42d794a0b46a0b43744734606f908218ad"
+    }
+  },
+  "interop": {
+    "application_keys_each_direction": 8,
+    "eip197": 7,
+    "application_directions": {
+      "bn128_groth16": {
+        "moon_to_snarkjs": 2,
+        "snarkjs_to_moon": 2
+      },
+      "bn128_plonk": {
+        "moon_to_snarkjs": 2,
+        "snarkjs_to_moon": 2
+      },
+      "bls12381_groth16": {
+        "moon_to_snarkjs": 2,
+        "snarkjs_to_moon": 2
+      },
+      "bls12381_plonk": {
+        "moon_to_snarkjs": 2,
+        "snarkjs_to_moon": 2
+      }
+    },
+    "additional_suites": {
+      "bn128_groth16": {
+        "forward": [
+          "cubic",
+          "factor",
+          "mimc7",
+          "merkle_mimc",
+          "range8",
+          "poseidon_merkle",
+          "poseidon_commit"
+        ],
+        "reverse": [
+          "mul-public-1"
+        ]
+      },
+      "bls12381_groth16": {
+        "both": [
+          "mul-public-1",
+          "mul-chain-120"
+        ]
+      },
+      "bn128_plonk": {
+        "forward": [
+          "cubic",
+          "factor",
+          "mimc7",
+          "merkle_mimc",
+          "range8",
+          "poseidon_merkle",
+          "poseidon_commit",
+          "eddsa_poseidon"
+        ],
+        "reverse": [
+          "mul-chain-96",
+          "range-2x64-zero-rhs"
+        ]
+      },
+      "bls12381_plonk": {
+        "forward": [
+          "cubic",
+          "factor",
+          "range8",
+          "private_product",
+          "mul-chain-16",
+          "ethereum"
+        ],
+        "reverse": [
+          "mul-chain-16"
+        ]
+      }
+    },
+    "binary_plonk": [
+      {
+        "name": "mul-public-1",
+        "curve": "bls12381",
+        "reverse": true,
+        "fixed_sha256": "5d289c386a424420c5d6aa906ae3ce219aaf9d9952be2303cb402a37e789efde"
+      },
+      {
+        "name": "mul-chain-16",
+        "curve": "bls12381",
+        "reverse": true,
+        "fixed_sha256": "527fece72b0fc720acc64bd89944440664727f9351bd29ce51c4076eb441d754"
+      },
+      {
+        "name": "mul-public-0",
+        "curve": "bls12381",
+        "reverse": false,
+        "fixed_sha256": "fea83dfb32c2bf33fb019f76a1d4de2deda93da5e03db9bf4660c5c616911d30"
+      },
+      {
+        "name": "mul-public-1",
+        "curve": "bn128",
+        "reverse": true,
+        "fixed_sha256": "7f6c0179086fc81a67522701d22e5996b7498b726eef9f52cc3da6e3d01a8148"
+      },
+      {
+        "name": "mul-chain-16",
+        "curve": "bn128",
+        "reverse": true,
+        "fixed_sha256": "ebba343622354c4657f89f716b6dd0eecd0a79ac99dd6b3d3880d8b80a443137"
+      },
+      {
+        "name": "mul-public-0",
+        "curve": "bn128",
+        "reverse": false,
+        "fixed_sha256": "53c7a7a67b72cc611bd98d545d4d5fb9e1d35c1a7b336317c1e19504f25eeca9"
+      }
+    ],
+    "binary_plonk_forward": 6,
+    "binary_plonk_reverse": 4,
+    "zero_public_limit": "snarkjs 0.7.4 computeT cannot prove the two zero-public PLONK cases."
+  },
+  "evm": {
+    "bn128": {
+      "verified": 22,
+      "negative_rejected": 295,
+      "gas_by_protocol": {
+        "groth16": {
+          "count": 11,
+          "createGas": {
+            "min": 244085,
+            "median": 324760,
+            "max": 337572
+          },
+          "verifyGas": {
+            "min": 184932,
+            "median": 209301,
+            "max": 209303
+          }
+        },
+        "plonk": {
+          "count": 11,
+          "createGas": {
+            "min": 1221066,
+            "median": 1233679,
+            "max": 1233879
+          },
+          "verifyGas": {
+            "min": 284849,
+            "median": 285949,
+            "max": 291763
+          }
+        }
+      },
+      "contracts": [
+        {
+          "case": "mul-public-2/mul-public-2",
+          "protocol": "groth16",
+          "runtimeBytes": 1429,
+          "createGas": 286122,
+          "verifyGas": 202833,
+          "negativeRejected": 7
+        },
+        {
+          "case": "mul-public-0/mul-public-0",
+          "protocol": "groth16",
+          "runtimeBytes": 1219,
+          "createGas": 244085,
+          "verifyGas": 184932,
+          "negativeRejected": 5
+        },
+        {
+          "case": "mul-chain-96/mul-chain-96",
+          "protocol": "groth16",
+          "runtimeBytes": 1622,
+          "createGas": 324760,
+          "verifyGas": 209301,
+          "negativeRejected": 8
+        },
+        {
+          "case": "range-2x64/range-2x64",
+          "protocol": "groth16",
+          "runtimeBytes": 1686,
+          "createGas": 337572,
+          "verifyGas": 209303,
+          "negativeRejected": 8
+        },
+        {
+          "case": "poseidon_commit",
+          "protocol": "groth16",
+          "runtimeBytes": 1494,
+          "createGas": 299135,
+          "verifyGas": 202835,
+          "negativeRejected": 7
+        },
+        {
+          "case": "ceremony/mul-chain-96/proof",
+          "protocol": "groth16",
+          "runtimeBytes": 1686,
+          "createGas": 337572,
+          "verifyGas": 209303,
+          "negativeRejected": 8
+        },
+        {
+          "case": "ceremony/range-2x64/proof",
+          "protocol": "groth16",
+          "runtimeBytes": 1686,
+          "createGas": 337572,
+          "verifyGas": 209303,
+          "negativeRejected": 8
+        },
+        {
+          "case": "ceremony/poseidon_merkle/proof",
+          "protocol": "groth16",
+          "runtimeBytes": 1314,
+          "createGas": 263104,
+          "verifyGas": 196283,
+          "negativeRejected": 6
+        },
+        {
+          "case": "poseidon_merkle_d8",
+          "protocol": "groth16",
+          "runtimeBytes": 1314,
+          "createGas": 263104,
+          "verifyGas": 196283,
+          "negativeRejected": 6
+        },
+        {
+          "case": "poseidon_merkle_d8",
+          "protocol": "plonk",
+          "runtimeBytes": 6160,
+          "createGas": 1233279,
+          "verifyGas": 285949,
+          "negativeRejected": 19
+        },
+        {
+          "case": "eddsa_poseidon",
+          "protocol": "groth16",
+          "runtimeBytes": 1684,
+          "createGas": 337172,
+          "verifyGas": 209303,
+          "negativeRejected": 8
+        },
+        {
+          "case": "eddsa_poseidon",
+          "protocol": "plonk",
+          "runtimeBytes": 6162,
+          "createGas": 1233679,
+          "verifyGas": 291653,
+          "negativeRejected": 21
+        },
+        {
+          "case": "plonk_cubic",
+          "protocol": "plonk",
+          "runtimeBytes": 6162,
+          "createGas": 1233679,
+          "verifyGas": 284849,
+          "negativeRejected": 19
+        },
+        {
+          "case": "plonk_factor",
+          "protocol": "plonk",
+          "runtimeBytes": 6161,
+          "createGas": 1233479,
+          "verifyGas": 284849,
+          "negativeRejected": 19
+        },
+        {
+          "case": "plonk_mimc7",
+          "protocol": "plonk",
+          "runtimeBytes": 6162,
+          "createGas": 1233679,
+          "verifyGas": 285179,
+          "negativeRejected": 19
+        },
+        {
+          "case": "plonk_merkle_mimc",
+          "protocol": "plonk",
+          "runtimeBytes": 6162,
+          "createGas": 1233679,
+          "verifyGas": 285289,
+          "negativeRejected": 19
+        },
+        {
+          "case": "plonk_range8",
+          "protocol": "plonk",
+          "runtimeBytes": 6162,
+          "createGas": 1233679,
+          "verifyGas": 285289,
+          "negativeRejected": 19
+        },
+        {
+          "case": "plonk_poseidon_merkle",
+          "protocol": "plonk",
+          "runtimeBytes": 6163,
+          "createGas": 1233879,
+          "verifyGas": 286059,
+          "negativeRejected": 19
+        },
+        {
+          "case": "plonk_poseidon_commit",
+          "protocol": "plonk",
+          "runtimeBytes": 6159,
+          "createGas": 1233079,
+          "verifyGas": 288746,
+          "negativeRejected": 20
+        },
+        {
+          "case": "plonk_eddsa_poseidon",
+          "protocol": "plonk",
+          "runtimeBytes": 6162,
+          "createGas": 1233679,
+          "verifyGas": 291763,
+          "negativeRejected": 21
+        },
+        {
+          "case": "plonk_external_range",
+          "protocol": "plonk",
+          "runtimeBytes": 6099,
+          "createGas": 1221066,
+          "verifyGas": 291101,
+          "negativeRejected": 21
+        },
+        {
+          "case": "groth16_eddsa_poseidon",
+          "protocol": "groth16",
+          "runtimeBytes": 1686,
+          "createGas": 337572,
+          "verifyGas": 209303,
+          "negativeRejected": 8
+        }
+      ]
+    },
+    "bls12381": {
+      "verified": 11,
+      "negative_rejected": 240,
+      "gas_by_protocol": {
+        "groth16": {
+          "count": 6,
+          "createGas": {
+            "min": 362197,
+            "median": 396928.0,
+            "max": 471103
+          },
+          "verifyGas": {
+            "min": 170269,
+            "median": 182924.0,
+            "max": 201684
+          }
+        },
+        "plonk": {
+          "count": 5,
+          "createGas": {
+            "min": 1495759,
+            "median": 1551422,
+            "max": 1551622
+          },
+          "verifyGas": {
+            "min": 316872,
+            "median": 318363,
+            "max": 323912
+          }
+        }
+      },
+      "contracts": [
+        {
+          "case": "mul-public-1",
+          "protocol": "groth16",
+          "runtimeBytes": 1983,
+          "createGas": 397028,
+          "verifyGas": 182924,
+          "negativeRejected": 18
+        },
+        {
+          "case": "mul-chain-120",
+          "protocol": "groth16",
+          "runtimeBytes": 2353,
+          "createGas": 471103,
+          "verifyGas": 201684,
+          "negativeRejected": 20
+        },
+        {
+          "case": "cubic",
+          "protocol": "groth16",
+          "runtimeBytes": 1982,
+          "createGas": 396828,
+          "verifyGas": 182924,
+          "negativeRejected": 18
+        },
+        {
+          "case": "private_product",
+          "protocol": "groth16",
+          "runtimeBytes": 1809,
+          "createGas": 362197,
+          "verifyGas": 170269,
+          "negativeRejected": 17
+        },
+        {
+          "case": "cubic",
+          "protocol": "plonk",
+          "runtimeBytes": 7750,
+          "createGas": 1551622,
+          "verifyGas": 317483,
+          "negativeRejected": 26
+        },
+        {
+          "case": "private_product",
+          "protocol": "plonk",
+          "runtimeBytes": 7471,
+          "createGas": 1495759,
+          "verifyGas": 316872,
+          "negativeRejected": 25
+        },
+        {
+          "case": "mul-chain-16",
+          "protocol": "plonk",
+          "runtimeBytes": 7656,
+          "createGas": 1532801,
+          "verifyGas": 323912,
+          "negativeRejected": 28
+        },
+        {
+          "case": "bls_poseidon",
+          "protocol": "groth16",
+          "runtimeBytes": 1983,
+          "createGas": 397028,
+          "verifyGas": 182924,
+          "negativeRejected": 18
+        },
+        {
+          "case": "bls_poseidon",
+          "protocol": "plonk",
+          "runtimeBytes": 7750,
+          "createGas": 1551622,
+          "verifyGas": 318363,
+          "negativeRejected": 26
+        },
+        {
+          "case": "bls_poseidon_merkle_d8",
+          "protocol": "groth16",
+          "runtimeBytes": 1982,
+          "createGas": 396828,
+          "verifyGas": 182924,
+          "negativeRejected": 18
+        },
+        {
+          "case": "bls_poseidon_merkle_d8",
+          "protocol": "plonk",
+          "runtimeBytes": 7749,
+          "createGas": 1551422,
+          "verifyGas": 318583,
+          "negativeRejected": 26
+        }
+      ]
+    },
+    "engine": "EthereumJS VM 8.1.1, Shanghai BN254 and custom final Pectra EIP-2537"
+  },
+  "peerdas": {
+    "native": {
+      "target": "native",
+      "received": 65,
+      "recovered": 128,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "size": 11358,
+      "rejected": [
+        "63 cells",
+        "duplicate index",
+        "changed byte",
+        "foreign commitment"
+      ],
+      "positive_ms": 5326.295,
+      "recovery_ms": 895.5801
+    },
+    "wasm": {
+      "target": "wasm",
+      "received": 65,
+      "recovered": 128,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "size": 11358,
+      "rejected": [
+        "63 cells",
+        "duplicate index",
+        "changed byte",
+        "foreign commitment"
+      ],
+      "positive_ms": 18090.424,
+      "recovery_ms": 3196.5135999999998
+    }
+  },
+  "benchmark": {
+    "measured_commit": "af3fc8783dede0609ed17f484451cf2d74152a1b",
+    "baseline_commit": "a1d27c136bc30d0a761946dc2f160d93ed9c4d3e",
+    "baseline_sha256": "ad1ee29f1c0920a32bdf58c6874f7511a2330ab2e528ab4d8eac144a390a7a8c",
+    "native_sha256": "9582406bfb2fc197e2477ac89ddf0987f1f291aeb8284176ff6d4611d50a9d9d",
+    "machine": "Windows-11-10.0.26200-SP0",
+    "processor": "Intel64 Family 6 Model 198 Stepping 2, GenuineIntel",
+    "iterations": 3,
+    "cases": [
+      {
+        "name": "poseidon_merkle_d8",
+        "curve": "bn128",
+        "protocol": "groth16",
+        "constraints": 2601,
+        "domain": 4096,
+        "key_sha256": "a071f5d5a03a429e6806400b9b792883fe493feac3ff0006deee0612af742e91",
+        "witness_sha256": "ccea06ee9580a7140f4a2be1c3b22048473bf819ab448643938e51ee40d407af",
+        "sha256": "ead6e01da90d34536b8859d762dc5986328a3fb3feef1481ddbc0c17745f980e",
+        "median_ms": {
+          "native": {
+            "load": 182.25279999999998,
+            "prove": 257.9073,
+            "verify": 4.874,
+            "total": 445.0341
+          },
+          "before": {
+            "load": 190.5945,
+            "prove": 280.6393,
+            "verify": 3.8895999999999997,
+            "total": 477.6171
+          },
+          "wasm": {
+            "load": 561.7145,
+            "prove": 780.0603,
+            "verify": 12.73440000000005,
+            "total": 1355.1725000000001
+          },
+          "wasm-gc": {
+            "load": 576.5093999999999,
+            "prove": 896.3100999999999,
+            "verify": 14.980400000000145,
+            "total": 1495.0773
+          },
+          "snarkjs": {
+            "load": 4.495800000000003,
+            "prove": 100.63330000000002,
+            "verify": 7.0197,
+            "total": 112.178
+          }
+        },
+        "samples": {
+          "native": [
+            {
+              "load": 182.25279999999998,
+              "prove": 257.9073,
+              "verify": 4.874,
+              "total": 445.0341
+            },
+            {
+              "load": 184.5074,
+              "prove": 261.2108,
+              "verify": 4.9653,
+              "total": 450.6835
+            },
+            {
+              "load": 180.34560000000002,
+              "prove": 250.83499999999998,
+              "verify": 3.886,
+              "total": 435.0666
+            }
+          ],
+          "before": [
+            {
+              "load": 191.4458,
+              "prove": 285.1823,
+              "verify": 3.8808,
+              "total": 480.5089
+            },
+            {
+              "load": 190.5945,
+              "prove": 280.6393,
+              "verify": 6.3833,
+              "total": 477.6171
+            },
+            {
+              "load": 187.6471,
+              "prove": 276.7239,
+              "verify": 3.8895999999999997,
+              "total": 468.2606
+            }
+          ],
+          "wasm": [
+            {
+              "load": 552.2646,
+              "prove": 767.8788999999999,
+              "verify": 12.73070000000007,
+              "total": 1332.8742
+            },
+            {
+              "load": 563.8910999999999,
+              "prove": 780.0603,
+              "verify": 15.1092000000001,
+              "total": 1359.0606
+            },
+            {
+              "load": 561.7145,
+              "prove": 780.7236000000001,
+              "verify": 12.73440000000005,
+              "total": 1355.1725000000001
+            }
+          ],
+          "wasm-gc": [
+            {
+              "load": 576.5093999999999,
+              "prove": 896.0917000000001,
+              "verify": 16.20119999999997,
+              "total": 1488.8022999999998
+            },
+            {
+              "load": 589.4190000000001,
+              "prove": 896.3100999999999,
+              "verify": 14.980400000000145,
+              "total": 1500.7095000000002
+            },
+            {
+              "load": 575.2206,
+              "prove": 905.2761999999998,
+              "verify": 14.580500000000029,
+              "total": 1495.0773
+            }
+          ],
+          "snarkjs": [
+            {
+              "load": 4.75739999999999,
+              "prove": 103.96999999999997,
+              "verify": 7.0197,
+              "total": 115.74709999999996
+            },
+            {
+              "load": 4.45089999999999,
+              "prove": 100.63330000000002,
+              "verify": 7.0937999999999874,
+              "total": 112.178
+            },
+            {
+              "load": 4.495800000000003,
+              "prove": 98.9855,
+              "verify": 6.836099999999988,
+              "total": 110.31739999999999
+            }
+          ]
+        }
+      },
+      {
+        "name": "poseidon_merkle_d8",
+        "curve": "bn128",
+        "protocol": "plonk",
+        "constraints": 2601,
+        "domain": 8192,
+        "key_sha256": "e7f27157ff76bb26da46c0fd357d939b371a491f5dbd61f5b9edf6aa7df89886",
+        "witness_sha256": "ccea06ee9580a7140f4a2be1c3b22048473bf819ab448643938e51ee40d407af",
+        "sha256": "d09ff45748479b95ab3a2f093ca76ca9dcb00d62d530d01308ffe0756f1191d5",
+        "median_ms": {
+          "native": {
+            "load": 398.9571,
+            "prove": 1035.742,
+            "verify": 4.3638,
+            "total": 1442.1026
+          },
+          "before": {
+            "load": 447.5937,
+            "prove": 1251.0327000000002,
+            "verify": 3.6466,
+            "total": 1703.4009000000003
+          },
+          "wasm": {
+            "load": 1037.4278,
+            "prove": 3095.2032,
+            "verify": 13.607600000000275,
+            "total": 4146.241
+          },
+          "wasm-gc": {
+            "load": 1333.2962,
+            "prove": 3845.0507,
+            "verify": 13.649500000000444,
+            "total": 5244.2582
+          },
+          "snarkjs": {
+            "load": 0.836199999999991,
+            "prove": 2190.5483,
+            "verify": 9.810100000000148,
+            "total": 2201.4582
+          }
+        },
+        "samples": {
+          "native": [
+            {
+              "load": 398.9571,
+              "prove": 1038.7817,
+              "verify": 4.3638,
+              "total": 1442.1026
+            },
+            {
+              "load": 383.484,
+              "prove": 1003.4636999999999,
+              "verify": 3.5574,
+              "total": 1390.5050999999999
+            },
+            {
+              "load": 403.0752,
+              "prove": 1035.742,
+              "verify": 4.400399999999999,
+              "total": 1443.2176
+            }
+          ],
+          "before": [
+            {
+              "load": 447.5937,
+              "prove": 1251.0327000000002,
+              "verify": 4.7745,
+              "total": 1703.4009000000003
+            },
+            {
+              "load": 427.64390000000003,
+              "prove": 1186.9402,
+              "verify": 3.5076,
+              "total": 1618.0917
+            },
+            {
+              "load": 449.97229999999996,
+              "prove": 1272.6099,
+              "verify": 3.6466,
+              "total": 1726.2287999999999
+            }
+          ],
+          "wasm": [
+            {
+              "load": 1068.2803000000001,
+              "prove": 3197.7013,
+              "verify": 13.607600000000275,
+              "total": 4279.5892
+            },
+            {
+              "load": 1034.6112,
+              "prove": 3012.2978,
+              "verify": 13.577300000000832,
+              "total": 4060.4863000000005
+            },
+            {
+              "load": 1037.4278,
+              "prove": 3095.2032,
+              "verify": 13.610000000000582,
+              "total": 4146.241
+            }
+          ],
+          "wasm-gc": [
+            {
+              "load": 1406.6951,
+              "prove": 3845.0507,
+              "verify": 17.03939999999966,
+              "total": 5268.785199999999
+            },
+            {
+              "load": 1327.7072999999998,
+              "prove": 3903.1705,
+              "verify": 13.380400000000009,
+              "total": 5244.2582
+            },
+            {
+              "load": 1333.2962,
+              "prove": 3829.1100999999994,
+              "verify": 13.649500000000444,
+              "total": 5176.0558
+            }
+          ],
+          "snarkjs": [
+            {
+              "load": 0.8589000000000055,
+              "prove": 2197.9935,
+              "verify": 9.810100000000148,
+              "total": 2208.6625000000004
+            },
+            {
+              "load": 0.820999999999998,
+              "prove": 2190.5483,
+              "verify": 10.088900000000194,
+              "total": 2201.4582
+            },
+            {
+              "load": 0.836199999999991,
+              "prove": 2181.9343,
+              "verify": 9.54340000000002,
+              "total": 2192.3139
+            }
+          ]
+        }
+      },
+      {
+        "name": "eddsa_poseidon",
+        "curve": "bn128",
+        "protocol": "groth16",
+        "constraints": 7992,
+        "domain": 8192,
+        "key_sha256": "c83fbaca814be087aa5c3c1da9fee878c94b8df2c8ea903784754476c6b9ac73",
+        "witness_sha256": "55089f6aa318e1251c0f8e4e6b777096969dfd7e2f7b447c68ca9322645e9b62",
+        "sha256": "aa9215b6d6867eddff76ea9a6501506815dbbf5306b81e5ff009f85acedd9d0b",
+        "median_ms": {
+          "native": {
+            "load": 639.7882999999999,
+            "prove": 530.9503,
+            "verify": 3.9702,
+            "total": 1174.7087999999999
+          },
+          "before": {
+            "load": 685.6712000000001,
+            "prove": 612.1386,
+            "verify": 4.1095999999999995,
+            "total": 1304.8524
+          },
+          "wasm": {
+            "load": 2044.6046000000001,
+            "prove": 1777.819,
+            "verify": 15.706099999999878,
+            "total": 3838.1297
+          },
+          "wasm-gc": {
+            "load": 2084.8512,
+            "prove": 2159.1007,
+            "verify": 15.144899999999325,
+            "total": 4259.096799999999
+          },
+          "snarkjs": {
+            "load": 4.525800000000004,
+            "prove": 183.7478,
+            "verify": 7.056200000000047,
+            "total": 196.784
+          }
+        },
+        "samples": {
+          "native": [
+            {
+              "load": 637.053,
+              "prove": 529.0275,
+              "verify": 3.9408000000000003,
+              "total": 1170.0213
+            },
+            {
+              "load": 666.9735,
+              "prove": 547.5128000000001,
+              "verify": 4.1222,
+              "total": 1218.6085
+            },
+            {
+              "load": 639.7882999999999,
+              "prove": 530.9503,
+              "verify": 3.9702,
+              "total": 1174.7087999999999
+            }
+          ],
+          "before": [
+            {
+              "load": 682.893,
+              "prove": 617.8498000000001,
+              "verify": 4.1095999999999995,
+              "total": 1304.8524
+            },
+            {
+              "load": 703.1899000000001,
+              "prove": 612.1386,
+              "verify": 3.9741000000000004,
+              "total": 1319.3026
+            },
+            {
+              "load": 685.6712000000001,
+              "prove": 606.2425,
+              "verify": 5.0394000000000005,
+              "total": 1296.9531000000002
+            }
+          ],
+          "wasm": [
+            {
+              "load": 2058.0801,
+              "prove": 1814.5599000000002,
+              "verify": 15.785500000000411,
+              "total": 3888.4255000000007
+            },
+            {
+              "load": 1987.9112999999998,
+              "prove": 1744.8580000000002,
+              "verify": 15.688499999999747,
+              "total": 3748.4577999999997
+            },
+            {
+              "load": 2044.6046000000001,
+              "prove": 1777.819,
+              "verify": 15.706099999999878,
+              "total": 3838.1297
+            }
+          ],
+          "wasm-gc": [
+            {
+              "load": 2071.7194000000004,
+              "prove": 2147.1742999999997,
+              "verify": 14.067000000000007,
+              "total": 4232.9607
+            },
+            {
+              "load": 2084.8512,
+              "prove": 2159.1007,
+              "verify": 15.144899999999325,
+              "total": 4259.096799999999
+            },
+            {
+              "load": 2185.8322000000003,
+              "prove": 2260.5471,
+              "verify": 16.95680000000084,
+              "total": 4463.3361
+            }
+          ],
+          "snarkjs": [
+            {
+              "load": 4.715599999999995,
+              "prove": 183.7478,
+              "verify": 8.789899999999989,
+              "total": 197.2533
+            },
+            {
+              "load": 4.40379999999999,
+              "prove": 183.39479999999998,
+              "verify": 7.056200000000047,
+              "total": 194.8548
+            },
+            {
+              "load": 4.525800000000004,
+              "prove": 185.54720000000003,
+              "verify": 6.710999999999956,
+              "total": 196.784
+            }
+          ]
+        }
+      },
+      {
+        "name": "eddsa_poseidon",
+        "curve": "bn128",
+        "protocol": "plonk",
+        "constraints": 7992,
+        "domain": 16384,
+        "key_sha256": "f9ef90cbbc5e99f365a3e479073629fffbb08468275d76c9ac4bf272cdaab3e6",
+        "witness_sha256": "55089f6aa318e1251c0f8e4e6b777096969dfd7e2f7b447c68ca9322645e9b62",
+        "sha256": "1dd68003108a2bddb0cac50cbd7571f069512227f450001deb8118feafe4b657",
+        "median_ms": {
+          "native": {
+            "load": 844.6183000000001,
+            "prove": 1922.7664,
+            "verify": 3.4968000000000004,
+            "total": 2771.7125
+          },
+          "before": {
+            "load": 949.1918000000001,
+            "prove": 2337.4135,
+            "verify": 3.9719000000000007,
+            "total": 3265.0697
+          },
+          "wasm": {
+            "load": 2246.1342999999997,
+            "prove": 6489.171399999999,
+            "verify": 13.677200000000084,
+            "total": 8749.811
+          },
+          "wasm-gc": {
+            "load": 3051.0552000000002,
+            "prove": 8044.072,
+            "verify": 13.682600000000093,
+            "total": 11108.8098
+          },
+          "snarkjs": {
+            "load": 0.9574999999999818,
+            "prove": 4757.242,
+            "verify": 11.609300000000076,
+            "total": 4769.973
+          }
+        },
+        "samples": {
+          "native": [
+            {
+              "load": 863.2237000000001,
+              "prove": 1950.695,
+              "verify": 3.4968000000000004,
+              "total": 2817.4155
+            },
+            {
+              "load": 834.8688,
+              "prove": 1845.4674,
+              "verify": 3.4708,
+              "total": 2683.807
+            },
+            {
+              "load": 844.6183000000001,
+              "prove": 1922.7664,
+              "verify": 4.327799999999999,
+              "total": 2771.7125
+            }
+          ],
+          "before": [
+            {
+              "load": 952.8008000000001,
+              "prove": 2351.2063,
+              "verify": 4.596900000000001,
+              "total": 3308.604
+            },
+            {
+              "load": 919.2961,
+              "prove": 2337.4135,
+              "verify": 3.9680999999999993,
+              "total": 3260.6777
+            },
+            {
+              "load": 949.1918000000001,
+              "prove": 2311.906,
+              "verify": 3.9719000000000007,
+              "total": 3265.0697
+            }
+          ],
+          "wasm": [
+            {
+              "load": 2246.1342999999997,
+              "prove": 6489.171399999999,
+              "verify": 14.505300000000716,
+              "total": 8749.811
+            },
+            {
+              "load": 2272.0757,
+              "prove": 6499.846,
+              "verify": 13.640799999999217,
+              "total": 8785.562499999998
+            },
+            {
+              "load": 2095.5157,
+              "prove": 6449.7853,
+              "verify": 13.677200000000084,
+              "total": 8558.9782
+            }
+          ],
+          "wasm-gc": [
+            {
+              "load": 3019.7808999999997,
+              "prove": 7940.2753999999995,
+              "verify": 13.716500000000451,
+              "total": 10973.772799999999
+            },
+            {
+              "load": 3095.2104000000004,
+              "prove": 8127.919500000001,
+              "verify": 12.815800000000309,
+              "total": 11235.945700000002
+            },
+            {
+              "load": 3051.0552000000002,
+              "prove": 8044.072,
+              "verify": 13.682600000000093,
+              "total": 11108.8098
+            }
+          ],
+          "snarkjs": [
+            {
+              "load": 0.9574999999999818,
+              "prove": 4757.242,
+              "verify": 11.77350000000024,
+              "total": 4769.973
+            },
+            {
+              "load": 0.8967999999999847,
+              "prove": 4796.9841,
+              "verify": 11.330200000000332,
+              "total": 4809.2111
+            },
+            {
+              "load": 1.2416000000000054,
+              "prove": 4620.4285,
+              "verify": 11.609300000000076,
+              "total": 4633.2794
+            }
+          ]
+        }
+      },
+      {
+        "name": "bls_poseidon",
+        "curve": "bls12381",
+        "protocol": "groth16",
+        "constraints": 868,
+        "domain": 1024,
+        "key_sha256": "6ed9ec132a0da5ff957e42a22731cff397c0ae4d99caa2cac709bd294b6303f0",
+        "witness_sha256": "662aa406f7ee1635efe785be5678f8fe61a2bdc5c64e02974652f86572016166",
+        "sha256": "286da564435d075c44ede3da1aa70248f7c92c99b5bd3dbbbf3c33d7b105ff88",
+        "median_ms": {
+          "native": {
+            "load": 371.5874,
+            "prove": 170.4496,
+            "verify": 6.497,
+            "total": 546.6824
+          },
+          "before": {
+            "load": 403.1737,
+            "prove": 171.7182,
+            "verify": 5.722299999999999,
+            "total": 576.8022
+          },
+          "wasm": {
+            "load": 1444.2728,
+            "prove": 649.7113999999999,
+            "verify": 22.806099999999788,
+            "total": 2117.8578
+          },
+          "wasm-gc": {
+            "load": 1509.9953,
+            "prove": 747.0720000000001,
+            "verify": 23.71259999999984,
+            "total": 2296.0313
+          },
+          "snarkjs": {
+            "load": 5.247099999999989,
+            "prove": 68.6558,
+            "verify": 7.518500000000017,
+            "total": 81.53019999999998
+          }
+        },
+        "samples": {
+          "native": [
+            {
+              "load": 361.4245,
+              "prove": 170.4496,
+              "verify": 5.3952,
+              "total": 537.2693
+            },
+            {
+              "load": 375.5869,
+              "prove": 189.1677,
+              "verify": 6.497,
+              "total": 571.2516
+            },
+            {
+              "load": 371.5874,
+              "prove": 168.4687,
+              "verify": 6.6263000000000005,
+              "total": 546.6824
+            }
+          ],
+          "before": [
+            {
+              "load": 387.0471,
+              "prove": 180.8322,
+              "verify": 6.7455,
+              "total": 574.6248
+            },
+            {
+              "load": 403.1737,
+              "prove": 168.23569999999998,
+              "verify": 5.392799999999999,
+              "total": 576.8022
+            },
+            {
+              "load": 406.7314,
+              "prove": 171.7182,
+              "verify": 5.722299999999999,
+              "total": 584.1719
+            }
+          ],
+          "wasm": [
+            {
+              "load": 1401.3172,
+              "prove": 656.1594999999998,
+              "verify": 22.538100000000213,
+              "total": 2080.0148
+            },
+            {
+              "load": 1444.2728,
+              "prove": 649.7113999999999,
+              "verify": 23.87360000000035,
+              "total": 2117.8578
+            },
+            {
+              "load": 1462.5918000000001,
+              "prove": 647.1902999999999,
+              "verify": 22.806099999999788,
+              "total": 2132.5881999999997
+            }
+          ],
+          "wasm-gc": [
+            {
+              "load": 1495.6634000000001,
+              "prove": 742.6847999999998,
+              "verify": 24.18080000000009,
+              "total": 2262.529
+            },
+            {
+              "load": 1509.9953,
+              "prove": 763.2479000000002,
+              "verify": 22.78809999999976,
+              "total": 2296.0313
+            },
+            {
+              "load": 1565.3060999999998,
+              "prove": 747.0720000000001,
+              "verify": 23.71259999999984,
+              "total": 2336.0906999999997
+            }
+          ],
+          "snarkjs": [
+            {
+              "load": 4.941399999999987,
+              "prove": 67.9708,
+              "verify": 7.465399999999988,
+              "total": 80.37759999999997
+            },
+            {
+              "load": 5.355899999999963,
+              "prove": 68.6558,
+              "verify": 7.518500000000017,
+              "total": 81.53019999999998
+            },
+            {
+              "load": 5.247099999999989,
+              "prove": 71.15140000000002,
+              "verify": 7.598900000000015,
+              "total": 83.99740000000003
+            }
+          ]
+        }
+      },
+      {
+        "name": "bls_poseidon",
+        "curve": "bls12381",
+        "protocol": "plonk",
+        "constraints": 868,
+        "domain": 2048,
+        "key_sha256": "8cabfec16486e02b41677a39dec361251890f3ba8d3089bd7d1b52417c20ce22",
+        "witness_sha256": "662aa406f7ee1635efe785be5678f8fe61a2bdc5c64e02974652f86572016166",
+        "sha256": "e072b8e6e654551f76a453fac579727806ae3151f29d9d521c313a200e217fdc",
+        "median_ms": {
+          "native": {
+            "load": 375.9042,
+            "prove": 539.9825999999999,
+            "verify": 6.9957,
+            "total": 919.8358999999999
+          },
+          "before": {
+            "load": 391.6615,
+            "prove": 528.8639000000001,
+            "verify": 7.036599999999999,
+            "total": 927.562
+          },
+          "wasm": {
+            "load": 1338.8807,
+            "prove": 1980.0402,
+            "verify": 31.943600000000057,
+            "total": 3355.9436000000005
+          },
+          "wasm-gc": {
+            "load": 1582.613,
+            "prove": 2652.91,
+            "verify": 36.94190000000025,
+            "total": 4281.3819
+          },
+          "snarkjs": {
+            "load": 0.8484000000000265,
+            "prove": 628.7094999999999,
+            "verify": 13.800400000000081,
+            "total": 643.5598
+          }
+        },
+        "samples": {
+          "native": [
+            {
+              "load": 372.8454,
+              "prove": 539.9825999999999,
+              "verify": 7.007899999999999,
+              "total": 919.8358999999999
+            },
+            {
+              "load": 387.8445,
+              "prove": 553.9296999999999,
+              "verify": 6.6205,
+              "total": 948.3947
+            },
+            {
+              "load": 375.9042,
+              "prove": 529.8291999999999,
+              "verify": 6.9957,
+              "total": 912.7290999999999
+            }
+          ],
+          "before": [
+            {
+              "load": 399.04630000000003,
+              "prove": 529.6665,
+              "verify": 7.2258000000000004,
+              "total": 935.9386000000001
+            },
+            {
+              "load": 388.0462,
+              "prove": 519.319,
+              "verify": 6.6991000000000005,
+              "total": 914.0643
+            },
+            {
+              "load": 391.6615,
+              "prove": 528.8639000000001,
+              "verify": 7.036599999999999,
+              "total": 927.562
+            }
+          ],
+          "wasm": [
+            {
+              "load": 1338.8807,
+              "prove": 1980.5675,
+              "verify": 36.49540000000025,
+              "total": 3355.9436000000005
+            },
+            {
+              "load": 1298.1614,
+              "prove": 1965.0035999999998,
+              "verify": 31.943600000000057,
+              "total": 3295.1085999999996
+            },
+            {
+              "load": 1361.9894,
+              "prove": 1980.0402,
+              "verify": 31.8742000000002,
+              "total": 3373.9038
+            }
+          ],
+          "wasm-gc": [
+            {
+              "load": 1588.3759,
+              "prove": 2652.91,
+              "verify": 40.09600000000046,
+              "total": 4281.3819
+            },
+            {
+              "load": 1497.6557,
+              "prove": 2430.1997,
+              "verify": 36.94190000000025,
+              "total": 3964.7973
+            },
+            {
+              "load": 1582.613,
+              "prove": 2689.8465000000006,
+              "verify": 36.234300000000076,
+              "total": 4308.693800000001
+            }
+          ],
+          "snarkjs": [
+            {
+              "load": 0.8484000000000265,
+              "prove": 625.7328,
+              "verify": 13.43360000000007,
+              "total": 640.0148000000002
+            },
+            {
+              "load": 0.8299999999999841,
+              "prove": 641.5187000000001,
+              "verify": 14.451099999999997,
+              "total": 656.7998
+            },
+            {
+              "load": 1.0499000000000365,
+              "prove": 628.7094999999999,
+              "verify": 13.800400000000081,
+              "total": 643.5598
+            }
+          ]
+        }
+      },
+      {
+        "name": "bls_poseidon_merkle_d8",
+        "curve": "bls12381",
+        "protocol": "groth16",
+        "constraints": 3497,
+        "domain": 4096,
+        "key_sha256": "0d2d8a111cd06d661bf5180a8bb129f16a8957e9cdf5ff5087f4886fc705648c",
+        "witness_sha256": "5e152b8816b1ef9f8a63956e18ace4769b159e7f5f5ec98c941bebba3879eb3e",
+        "sha256": "862d616e16b76d651379d5a1f9e4fbe32e5f8d35aba40c00abacf163781fae9e",
+        "median_ms": {
+          "native": {
+            "load": 1495.8079,
+            "prove": 475.8047,
+            "verify": 5.6532,
+            "total": 1981.2856
+          },
+          "before": {
+            "load": 1605.6516000000001,
+            "prove": 469.6339,
+            "verify": 5.7598,
+            "total": 2082.3389
+          },
+          "wasm": {
+            "load": 6247.7357999999995,
+            "prove": 2177.0030999999994,
+            "verify": 26.240199999998367,
+            "total": 8455.254299999999
+          },
+          "wasm-gc": {
+            "load": 6972.7734,
+            "prove": 2787.8367,
+            "verify": 31.015400000000227,
+            "total": 9781.002400000001
+          },
+          "snarkjs": {
+            "load": 5.162599999999998,
+            "prove": 167.78410000000002,
+            "verify": 8.292599999999993,
+            "total": 181.23930000000001
+          }
+        },
+        "samples": {
+          "native": [
+            {
+              "load": 1474.7648000000002,
+              "prove": 468.0052,
+              "verify": 5.6532,
+              "total": 1948.4232000000002
+            },
+            {
+              "load": 1495.8079,
+              "prove": 479.8122,
+              "verify": 5.6655,
+              "total": 1981.2856
+            },
+            {
+              "load": 1565.9761,
+              "prove": 475.8047,
+              "verify": 5.5642,
+              "total": 2047.345
+            }
+          ],
+          "before": [
+            {
+              "load": 1605.6516000000001,
+              "prove": 469.6339,
+              "verify": 7.0534,
+              "total": 2082.3389
+            },
+            {
+              "load": 1565.5656999999999,
+              "prove": 450.222,
+              "verify": 5.3581,
+              "total": 2021.1457999999998
+            },
+            {
+              "load": 1638.307,
+              "prove": 476.04470000000003,
+              "verify": 5.7598,
+              "total": 2120.1115
+            }
+          ],
+          "wasm": [
+            {
+              "load": 6272.2701,
+              "prove": 2177.0030999999994,
+              "verify": 26.240199999998367,
+              "total": 8475.513399999998
+            },
+            {
+              "load": 6203.5452000000005,
+              "prove": 2152.2730999999994,
+              "verify": 31.188500000000204,
+              "total": 8387.0068
+            },
+            {
+              "load": 6247.7357999999995,
+              "prove": 2181.3012999999996,
+              "verify": 26.21719999999914,
+              "total": 8455.254299999999
+            }
+          ],
+          "wasm-gc": [
+            {
+              "load": 6972.7734,
+              "prove": 2777.2136,
+              "verify": 31.015400000000227,
+              "total": 9781.002400000001
+            },
+            {
+              "load": 6522.720300000001,
+              "prove": 2787.8367,
+              "verify": 29.80500000000029,
+              "total": 9340.362000000001
+            },
+            {
+              "load": 7366.2572,
+              "prove": 3234.6679999999997,
+              "verify": 33.1182000000008,
+              "total": 10634.0434
+            }
+          ],
+          "snarkjs": [
+            {
+              "load": 5.005899999999997,
+              "prove": 153.8003,
+              "verify": 7.8367000000000075,
+              "total": 166.6429
+            },
+            {
+              "load": 5.162599999999998,
+              "prove": 167.78410000000002,
+              "verify": 8.292599999999993,
+              "total": 181.23930000000001
+            },
+            {
+              "load": 5.669300000000021,
+              "prove": 196.627,
+              "verify": 9.82529999999997,
+              "total": 212.1216
+            }
+          ]
+        }
+      },
+      {
+        "name": "bls_poseidon_merkle_d8",
+        "curve": "bls12381",
+        "protocol": "plonk",
+        "constraints": 3497,
+        "domain": 8192,
+        "key_sha256": "d9d0e482b4b3bc3c6d5d3e6e8822e0cedc6fea593f16d0f9a77379f216ae48f7",
+        "witness_sha256": "5e152b8816b1ef9f8a63956e18ace4769b159e7f5f5ec98c941bebba3879eb3e",
+        "sha256": "452388947087924f044d8f996ac1bdf66cde904a92c8a5ca488ca983dd7b32d8",
+        "median_ms": {
+          "native": {
+            "load": 1421.2854,
+            "prove": 1767.0052999999998,
+            "verify": 7.900799999999999,
+            "total": 3194.4408999999996
+          },
+          "before": {
+            "load": 1559.4395,
+            "prove": 1914.2773,
+            "verify": 7.683299999999999,
+            "total": 3469.2371999999996
+          },
+          "wasm": {
+            "load": 5363.054,
+            "prove": 7308.5364,
+            "verify": 36.031699999999546,
+            "total": 12707.6221
+          },
+          "wasm-gc": {
+            "load": 6308.593400000001,
+            "prove": 9228.820600000001,
+            "verify": 36.38669999999911,
+            "total": 15475.760699999999
+          },
+          "snarkjs": {
+            "load": 0.8674000000000319,
+            "prove": 2691.692,
+            "verify": 20.534700000000157,
+            "total": 2713.0941000000003
+          }
+        },
+        "samples": {
+          "native": [
+            {
+              "load": 1419.5565,
+              "prove": 1767.0052999999998,
+              "verify": 7.8791,
+              "total": 3194.4408999999996
+            },
+            {
+              "load": 1421.2854,
+              "prove": 1732.7288999999998,
+              "verify": 7.900799999999999,
+              "total": 3161.9150999999997
+            },
+            {
+              "load": 1486.6321,
+              "prove": 1837.915,
+              "verify": 8.2014,
+              "total": 3332.7485
+            }
+          ],
+          "before": [
+            {
+              "load": 1559.4395,
+              "prove": 1851.0972000000002,
+              "verify": 6.8881000000000006,
+              "total": 3417.4248000000002
+            },
+            {
+              "load": 1546.7208999999998,
+              "prove": 1914.2773,
+              "verify": 8.239,
+              "total": 3469.2371999999996
+            },
+            {
+              "load": 1603.591,
+              "prove": 1928.8429,
+              "verify": 7.683299999999999,
+              "total": 3540.1172
+            }
+          ],
+          "wasm": [
+            {
+              "load": 5363.054,
+              "prove": 7308.5364,
+              "verify": 36.031699999999546,
+              "total": 12707.6221
+            },
+            {
+              "load": 5109.7949,
+              "prove": 6843.8435,
+              "verify": 33.348699999998644,
+              "total": 11986.987099999998
+            },
+            {
+              "load": 5399.626399999999,
+              "prove": 7566.773,
+              "verify": 41.691100000000006,
+              "total": 13008.090499999998
+            }
+          ],
+          "wasm-gc": [
+            {
+              "load": 6308.593400000001,
+              "prove": 9131.029,
+              "verify": 36.13829999999871,
+              "total": 15475.760699999999
+            },
+            {
+              "load": 6077.4743,
+              "prove": 9228.820600000001,
+              "verify": 41.773300000000745,
+              "total": 15348.068200000002
+            },
+            {
+              "load": 8713.936599999997,
+              "prove": 11182.257599999999,
+              "verify": 36.38669999999911,
+              "total": 19932.580899999994
+            }
+          ],
+          "snarkjs": [
+            {
+              "load": 0.8674000000000319,
+              "prove": 2691.692,
+              "verify": 20.534700000000157,
+              "total": 2713.0941000000003
+            },
+            {
+              "load": 0.813699999999983,
+              "prove": 3116.9481,
+              "verify": 16.298499999999876,
+              "total": 3134.0603
+            },
+            {
+              "load": 1.051999999999964,
+              "prove": 2677.1227000000003,
+              "verify": 21.866699999999582,
+              "total": 2700.0414
+            }
+          ]
+        }
+      },
+      {
+        "name": "poseidon_merkle_original",
+        "curve": "bn128",
+        "protocol": "groth16",
+        "constraints": 989,
+        "domain": 1024,
+        "key_sha256": "093a8afd6818b586c053ccde18c19f1a84c4c5ae229c5617b83a00566a9aa833",
+        "witness_sha256": "b2196dc012d3c0e3966485d35fedd310f859cf7d3d266aeb7d84eebf6f20e85d",
+        "sha256": "72330290120e96f07494238270b8c86ddfe3516d781537919e54636e585f3e6c",
+        "median_ms": {
+          "native": {
+            "load": 94.32430000000001,
+            "prove": 138.74269999999999,
+            "verify": 4.1694,
+            "total": 238.67419999999998
+          },
+          "before": {
+            "load": 98.6927,
+            "prove": 150.0845,
+            "verify": 4.1362,
+            "total": 254.79549999999998
+          },
+          "wasm": {
+            "load": 294.46110000000004,
+            "prove": 426.0029,
+            "verify": 13.515600000000065,
+            "total": 733.3108999999998
+          },
+          "wasm-gc": {
+            "load": 301.39970000000005,
+            "prove": 477.472,
+            "verify": 14.329100000000038,
+            "total": 794.1003000000001
+          },
+          "snarkjs": {
+            "load": 4.729199999999992,
+            "prove": 89.42919999999998,
+            "verify": 6.82589999999999,
+            "total": 100.98429999999996
+          }
+        },
+        "samples": {
+          "native": [
+            {
+              "load": 94.32430000000001,
+              "prove": 144.8842,
+              "verify": 4.3849,
+              "total": 243.5934
+            },
+            {
+              "load": 94.3065,
+              "prove": 138.2716,
+              "verify": 4.1694,
+              "total": 236.7475
+            },
+            {
+              "load": 95.8175,
+              "prove": 138.74269999999999,
+              "verify": 4.114,
+              "total": 238.67419999999998
+            }
+          ],
+          "before": [
+            {
+              "load": 100.5748,
+              "prove": 150.0845,
+              "verify": 4.1362,
+              "total": 254.79549999999998
+            },
+            {
+              "load": 98.6927,
+              "prove": 152.11579999999998,
+              "verify": 4.062900000000001,
+              "total": 254.8714
+            },
+            {
+              "load": 97.6935,
+              "prove": 143.6534,
+              "verify": 7.135800000000001,
+              "total": 248.4827
+            }
+          ],
+          "wasm": [
+            {
+              "load": 290.06210000000004,
+              "prove": 426.0029,
+              "verify": 13.515600000000065,
+              "total": 729.5806000000001
+            },
+            {
+              "load": 295.92599999999993,
+              "prove": 424.08549999999997,
+              "verify": 13.29939999999999,
+              "total": 733.3108999999998
+            },
+            {
+              "load": 294.46110000000004,
+              "prove": 436.8843,
+              "verify": 13.629099999999996,
+              "total": 744.9745
+            }
+          ],
+          "wasm-gc": [
+            {
+              "load": 297.74749999999995,
+              "prove": 499.54990000000004,
+              "verify": 14.329100000000038,
+              "total": 811.6265
+            },
+            {
+              "load": 301.7775,
+              "prove": 450.1536,
+              "verify": 13.769300000000042,
+              "total": 765.7004
+            },
+            {
+              "load": 301.39970000000005,
+              "prove": 477.472,
+              "verify": 15.228600000000027,
+              "total": 794.1003000000001
+            }
+          ],
+          "snarkjs": [
+            {
+              "load": 5.948100000000011,
+              "prove": 90.52669999999998,
+              "verify": 8.312100000000044,
+              "total": 104.78690000000003
+            },
+            {
+              "load": 4.407900000000012,
+              "prove": 79.24479999999997,
+              "verify": 6.739000000000033,
+              "total": 90.39170000000001
+            },
+            {
+              "load": 4.729199999999992,
+              "prove": 89.42919999999998,
+              "verify": 6.82589999999999,
+              "total": 100.98429999999996
+            }
+          ]
+        }
+      },
+      {
+        "name": "eddsa_poseidon_original",
+        "curve": "bn128",
+        "protocol": "groth16",
+        "constraints": 7602,
+        "domain": 8192,
+        "key_sha256": "372795212d008b9b3f0f26e40be033b2ca8c3f7bef6196d15ddbc2d07ed78e93",
+        "witness_sha256": "01dcd63a8bc2fa7e212228242224367cddbcb99981afbc4123d09408a635c3bc",
+        "sha256": "4a13a1a8eba1f9b73c5c29675fdf933ef16514cfe2793b585e0e3c30276bcd8e",
+        "median_ms": {
+          "native": {
+            "load": 681.86,
+            "prove": 561.5242000000001,
+            "verify": 4.0834,
+            "total": 1245.9347
+          },
+          "before": {
+            "load": 713.8352,
+            "prove": 631.0248,
+            "verify": 4.5371,
+            "total": 1349.5312000000001
+          },
+          "wasm": {
+            "load": 2071.6429,
+            "prove": 1895.1428999999996,
+            "verify": 17.60219999999981,
+            "total": 3980.0769999999993
+          },
+          "wasm-gc": {
+            "load": 3017.587,
+            "prove": 3087.8432000000003,
+            "verify": 21.113000000000284,
+            "total": 6233.475
+          },
+          "snarkjs": {
+            "load": 4.7823999999999955,
+            "prove": 237.87520000000006,
+            "verify": 7.613699999999994,
+            "total": 250.1757
+          }
+        },
+        "samples": {
+          "native": [
+            {
+              "load": 675.7961,
+              "prove": 561.5242000000001,
+              "verify": 3.9408000000000003,
+              "total": 1241.2611000000002
+            },
+            {
+              "load": 695.1852,
+              "prove": 582.7977,
+              "verify": 4.2812,
+              "total": 1282.2640999999999
+            },
+            {
+              "load": 681.86,
+              "prove": 559.9912999999999,
+              "verify": 4.0834,
+              "total": 1245.9347
+            }
+          ],
+          "before": [
+            {
+              "load": 713.8352,
+              "prove": 631.0248,
+              "verify": 4.671200000000001,
+              "total": 1349.5312000000001
+            },
+            {
+              "load": 708.9771,
+              "prove": 617.3866999999999,
+              "verify": 4.201599999999999,
+              "total": 1330.5654
+            },
+            {
+              "load": 715.6566,
+              "prove": 648.0613,
+              "verify": 4.5371,
+              "total": 1368.2549999999999
+            }
+          ],
+          "wasm": [
+            {
+              "load": 2075.0399,
+              "prove": 1881.9166,
+              "verify": 15.596799999999803,
+              "total": 3972.5533
+            },
+            {
+              "load": 2047.5928,
+              "prove": 1914.8819999999996,
+              "verify": 17.60219999999981,
+              "total": 3980.0769999999993
+            },
+            {
+              "load": 2071.6429,
+              "prove": 1895.1428999999996,
+              "verify": 20.883699999999862,
+              "total": 3987.669499999999
+            }
+          ],
+          "wasm-gc": [
+            {
+              "load": 2353.5606,
+              "prove": 2279.5033,
+              "verify": 15.664700000000268,
+              "total": 4648.7286
+            },
+            {
+              "load": 3891.1807000000003,
+              "prove": 3087.8432000000003,
+              "verify": 21.113000000000284,
+              "total": 7000.136900000001
+            },
+            {
+              "load": 3017.587,
+              "prove": 3191.9651000000003,
+              "verify": 23.92290000000048,
+              "total": 6233.475
+            }
+          ],
+          "snarkjs": [
+            {
+              "load": 4.7823999999999955,
+              "prove": 226.3981,
+              "verify": 7.3045999999999935,
+              "total": 238.4851
+            },
+            {
+              "load": 4.817000000000007,
+              "prove": 269.57969999999995,
+              "verify": 8.84170000000006,
+              "total": 283.2384
+            },
+            {
+              "load": 4.686799999999948,
+              "prove": 237.87520000000006,
+              "verify": 7.613699999999994,
+              "total": 250.1757
+            }
+          ]
+        }
+      }
+    ],
+    "scope": "Serial rotated fresh processes, in-memory load + prove + verify. snarkjs load is VK export."
+  },
+  "safety": [
+    "Variable-time arithmetic. No constant-time or side-channel protection guarantee.",
+    "No independent third-party security audit.",
+    "Users must independently authenticate ceremony parameters, verification keys and expected commitments.",
+    "Demo witnesses and local setups only. EVM execution gas excludes transaction costs and uses a local VM."
+  ],
+  "payload_sha256": "314cd79d614b214ea8f8350820461a5f20bcfbd1b78fd5323725e36ded0e42d9"
+}
