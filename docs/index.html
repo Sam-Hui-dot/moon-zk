@@ -141,7 +141,14 @@
       color: #cbd5e1;
     }
     .lab { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr)); gap: 20px; }
-    .lab .card { min-width: 0; }
+    .lab .card { min-width: 0; overflow-wrap: anywhere; }
+    #key-card { grid-column: 1 / -1; }
+    .lab .artifact { white-space: pre-wrap; max-height: 300px; }
+    .lab .artifact:focus { outline: 2px solid var(--accent); }
+    .lab .artifact-title { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; }
+    .lab .artifact-title button { background: var(--border); color: var(--text); }
+    #cell-checks { font: 0.85rem/1.7 ui-monospace, monospace; }
+    #cell-checks strong { color: var(--pass); }
     .lab h2 { margin: 0 0 8px; font-size: 1.05rem; }
     .lab .status-bar { margin: 16px 0 0; white-space: pre-line; }
     .lab button:disabled { opacity: .55; cursor: wait; }
@@ -175,7 +182,7 @@
     <div class="tabs">
       <button class="tab-btn active" id="tab-prover">BN254 Prover</button>
       <button class="tab-btn" id="tab-verifier">External snarkjs Proof Verifier</button>
-      <button class="tab-btn" id="tab-lab">BLS12-381 Proofs &amp; PeerDAS</button>
+      <button class="tab-btn" id="tab-lab">Local keys · BLS12-381 · PeerDAS</button>
       <button class="tab-btn" id="tab-bls">BLS12-381 / EIP-2537</button>
     </div>
 
@@ -254,12 +261,13 @@
     <div id="panel-lab" class="lab hidden">
       <section class="card">
         <h2>BLS12-381 proofs</h2>
-        <div class="subtitle">Prove 3³ + 3 + 5 = 35 with Groth16, or share one PLONK SRS across that circuit and 7 × 13 = 91. Each run uses a fresh local demo setup and checks a modified proof.</div>
+        <div class="subtitle">Prove 3³ + 3 + 5 = 35 with Groth16, or share one PLONK SRS across that circuit and 7 × 13 = 91. Each run uses a fresh demo setup and checks a modified proof. Inspect the Pectra EIP-2537 verifier (0x0b, 0x0c, 0x0f) and calldata below.</div>
         <div class="actions">
           <button class="btn btn-primary" id="run-groth16">Run Groth16</button>
           <button class="btn btn-primary" id="run-plonk">Run shared SRS PLONK</button>
         </div>
         <div id="proof-status" role="status" class="status-bar hidden"></div>
+        <div id="proof-exports"></div>
         <details id="proof-details" class="hidden">
           <summary>Public signals and proofs</summary>
           <pre id="lab-proof"></pre>
@@ -267,17 +275,31 @@
       </section>
       <section class="card">
         <h2>PeerDAS recovery</h2>
-        <div class="subtitle">Keep a random sample from a local 128-cell extension. Reed–Solomon recovery needs at least 64 cells. This demo compares bytes with the original, without KZG authentication.</div>
+        <div class="subtitle">Authenticate a random sample against one pinned KZG commitment. Compare recovery with a short sample, a changed cell and a mismatched proof.</div>
         <div class="field">
-          <label for="sample-count">Cells to keep · <output id="kept" for="sample-count">64</output> / 128</label>
-          <input id="sample-count" type="range" min="63" max="127" value="64">
+          <label for="sample-count">Cells to keep · <output id="kept" for="sample-count">65</output> / 128</label>
+          <input id="sample-count" type="range" min="63" max="128" value="65">
         </div>
         <div id="cell-map" role="img" aria-label="128 cells before sampling"></div>
         <div class="subtitle"><span style="color:var(--accent)">■ Sampled</span> &nbsp; <span style="color:var(--pass)">■ Recovered</span> &nbsp; · &nbsp; 2,048 bytes per cell</div>
         <div class="actions">
-          <button class="btn btn-primary" id="run-peerdas">Sample &amp; recover</button>
+          <button class="btn btn-primary" id="run-peerdas">Authenticate &amp; compare</button>
         </div>
         <div id="cell-status" class="status-bar hidden" role="status"></div>
+        <div id="cell-checks"></div>
+      </section>
+      <section id="key-card" class="card">
+        <h2>Prove with local files</h2>
+        <div class="subtitle">Files stay in this tab. A Worker loads the key, proves and verifies locally. Authenticate the ceremony and verification key independently. Large keys may take several minutes and substantial memory.</div>
+        <div class="json-grid">
+          <div class="field"><label for="key-curve">Curve</label><select id="key-curve"><option value="bn128">BN254</option><option value="bls12381">BLS12-381</option></select></div>
+          <div class="field"><label for="key-protocol">Protocol</label><select id="key-protocol"><option value="groth16">Groth16</option><option value="plonk">PLONK</option></select></div>
+          <div class="field"><label for="key-file">Proving key (.zkey)</label><input id="key-file" type="file" accept=".zkey"></div>
+          <div class="field"><label for="witness-file">Private witness (.wtns)</label><input id="witness-file" type="file" accept=".wtns"></div>
+        </div>
+        <div class="actions"><button class="btn btn-primary" id="run-key">Prove &amp; verify locally</button></div>
+        <div id="key-status" class="status-bar hidden" role="status"></div>
+        <div id="key-exports"></div>
       </section>
     </div>
     <div id="panel-bls" class="card hidden">
@@ -462,12 +484,13 @@
     // Separate queues keep resampling independent of either prover.
     function labRunner(buttons, status, render) {
       let worker;
-      return (demo, count) => {
+      return (demo, count, files = {}) => {
         const started = performance.now();
         buttons.forEach(b => b.disabled = true);
         status.className = 'status-bar';
         status.setAttribute('aria-busy', 'true');
         const label = demo === 'peerdas' ? 'Recovering from ' + count + ' samples'
+          : demo === 'proveZkey' ? 'Loading key, proving and verifying locally'
           : demo === 'plonk' ? 'Proving two circuits and checking their openings' : 'Proving cubic and checking point A';
         status.textContent = label + '…';
         const timer = setInterval(() => {
@@ -495,12 +518,84 @@
             worker = undefined;
             finish({ error: event.message || 'Worker failed' });
           };
-          worker.postMessage({ demo, count });
+          worker.postMessage({ demo, count, ...files }, files.zkey ? [files.zkey.buffer, files.wtns.buffer] : []);
         } catch (error) {
           finish({ error: error.message });
         }
       };
     }
+    function showArtifacts(box, rows, includeProof = false) {
+      box.replaceChildren();
+      for (const row of rows) {
+        const group = document.createElement('details');
+        const title = document.createElement('summary');
+        const chain = row.proof.curve === 'bls12381' ? 'Pectra EIP-2537' : 'BN254 EIP-197';
+        title.textContent = [row.circuit, chain, 'Solidity & calldata'].filter(Boolean).join(' · ');
+        group.append(title);
+        const artifacts = [['Solidity verifier', row.solidity], ['Calldata', row.calldata]];
+        if (includeProof) artifacts.unshift(['Proof', JSON.stringify(row.proof, null, 2)], ['Public signals', JSON.stringify(row.public)]);
+        for (const [label, text] of artifacts) {
+          const heading = document.createElement('div');
+          heading.className = 'artifact-title';
+          heading.textContent = label;
+          const copy = document.createElement('button');
+          copy.className = 'btn';
+          copy.textContent = 'Copy';
+          copy.setAttribute('aria-label', 'Copy ' + label);
+          const pre = document.createElement('pre');
+          pre.tabIndex = 0;
+          pre.className = 'artifact';
+          pre.textContent = text;
+          copy.onclick = async () => {
+            try {
+              await navigator.clipboard.writeText(text);
+              copy.textContent = 'Copied';
+            } catch {
+              const range = document.createRange();
+              range.selectNodeContents(pre);
+              const selection = getSelection();
+              selection.removeAllRanges();
+              selection.addRange(range);
+              copy.textContent = 'Selected · copy manually';
+            }
+          };
+          heading.append(copy);
+          group.append(heading, pre);
+        }
+        box.append(group);
+      }
+    }
+    const byId = id => document.getElementById(id);
+    const keyFields = ['key-curve', 'key-protocol', 'key-file', 'witness-file'].map(byId);
+    const keyStatus = byId('key-status');
+    const keyButton = byId('run-key');
+    const keyControls = [keyButton, ...keyFields];
+    const clearKey = () => {
+      byId('key-exports').replaceChildren();
+      keyStatus.className = 'status-bar hidden';
+    };
+    keyFields.forEach(field => field.onchange = clearKey);
+    const proveKey = labRunner(keyControls, keyStatus, result => {
+      if (!result.verified) throw new Error('Proof rejected');
+      showArtifacts(byId('key-exports'), [result], true);
+      return 'Verified locally · load ' + result.loadMs.toFixed(1) + ' ms · prove ' +
+        result.proveMs.toFixed(1) + ' ms · verify ' + result.verifyMs.toFixed(1) + ' ms';
+    });
+    keyButton.onclick = async () => {
+      clearKey();
+      const [curve, protocol, key, witness] = keyFields;
+      try {
+        if (!key.files.length || !witness.files.length) throw new Error('Choose a .zkey and its matching .wtns file.');
+        keyControls.forEach(el => el.disabled = true);
+        const zkey = new Uint8Array(await key.files[0].arrayBuffer());
+        const wtns = new Uint8Array(await witness.files[0].arrayBuffer());
+        proveKey('proveZkey', undefined, { curve: curve.value, protocol: protocol.value, zkey, wtns });
+      } catch (error) {
+        keyControls.forEach(el => el.disabled = false);
+        keyStatus.className = 'status-bar status-fail';
+        keyStatus.textContent = error.message;
+      }
+    };
     const grothBtn = document.getElementById('run-groth16');
     const plonkBtn = document.getElementById('run-plonk');
     const details = document.getElementById('proof-details');
@@ -508,14 +603,15 @@
       const rows = demo === 'plonk' ? result.circuits : [result];
       if (!rows.every(r => r.verified && r.tamperRejected)) throw new Error('Proof or tamper check failed');
       if (demo === 'plonk' && (rows.length !== 2 || rows[0].tauG2 !== rows[1].tauG2)) throw new Error('SRS mismatch');
-      document.getElementById('lab-proof').textContent = JSON.stringify(rows, null, 2);
+      showArtifacts(byId('proof-exports'), rows);
+      byId('lab-proof').textContent = JSON.stringify(rows.map(({solidity, calldata, ...item}) => item), null, 2);
       details.classList.remove('hidden');
       return demo === 'plonk'
         ? 'Cubic and factor verified with one SRS. Both changed Wxi openings rejected.'
         : 'Cubic verified. Changed Groth16 point A rejected.';
     });
-    grothBtn.onclick = () => { details.classList.add('hidden'); runProof('groth16'); };
-    plonkBtn.onclick = () => { details.classList.add('hidden'); runProof('plonk'); };
+    grothBtn.onclick = () => { details.classList.add('hidden'); byId('proof-exports').replaceChildren(); runProof('groth16'); };
+    plonkBtn.onclick = () => { details.classList.add('hidden'); byId('proof-exports').replaceChildren(); runProof('plonk'); };
 
     const slider = document.getElementById('sample-count');
     const recoverBtn = document.getElementById('run-peerdas');
@@ -523,6 +619,7 @@
     const cellStatus = document.getElementById('cell-status');
     const tiles = Array.from({ length: 128 }, () => cellMap.appendChild(document.createElement('span')));
     slider.oninput = () => {
+      byId('cell-checks').replaceChildren();
       document.getElementById('kept').value = slider.value;
       tiles.forEach(tile => { tile.className = ''; tile.title = ''; });
       cellMap.setAttribute('aria-label', '128 cells before sampling');
@@ -530,6 +627,24 @@
     };
     const recover = labRunner([slider, recoverBtn], cellStatus, result => {
       if (!result.matched || result.total !== 128 || !result.shortRejected) throw new Error('Recovery or threshold check failed');
+      if (!result.damagedRejected || !result.proofRejected) throw new Error('Invalid KZG claim accepted');
+      const checks = byId('cell-checks');
+      for (const [text, ms] of [
+        [result.sample.length + ' → 128 · commitment verified', result.recoveryMs],
+        ['63 cells · rejected', result.shortMs],
+        ['Changed cell and wrong proof · both rejected', result.invalidMs],
+      ]) {
+        const line = document.createElement('p');
+        const label = document.createElement('strong');
+        label.textContent = text;
+        line.append(label, ' · ' + ms.toFixed(2) + ' ms');
+        checks.append(line);
+      }
+      for (const text of ['KZG 0x' + result.commitment, 'Blob SHA-256 ' + result.sha256]) {
+        const line = document.createElement('p');
+        line.textContent = text;
+        checks.append(line);
+      }
       const sampled = new Set(result.sample);
       tiles.forEach((tile, i) => {
         tile.className = sampled.has(i) ? 'sampled' : 'restored';

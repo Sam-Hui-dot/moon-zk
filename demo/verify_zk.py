@@ -925,6 +925,7 @@ def verify_plonk(cli: Path, cache: Path, scratch: Path, ceremony: list[CeremonyC
     for row, out in zip(rows, outputs, strict=True):
         row.update({key: evm[out][key] for key in ("createGas", "verifyGas", "runtimeBytes")})
     return {"ptau_sha256": ptau_digest, "mzks_sha256": srs_digest, "rows": rows, "reverse": reverse,
+            "contracts": {d.name: row for d, row in evm.items()},
             "eddsa_groth16": evm[eddsa_groth], "external_range": evm[range_out]}
 
 
@@ -1423,6 +1424,30 @@ def main() -> None:
                      f"{evm.get('verifyGas', 'n/a')} |")
     summary_path = DEMO_OUT / "zk-oracle-summary.md"
     summary_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # Emit only after all cross-verifiers, tamper tests and EVM calls have succeeded.
+    def contract(case, row):
+        return dict(case=case, **{k: row[k] for k in
+                    ("protocol", "runtimeBytes", "createGas", "verifyGas", "negativeRejected")})
+
+    bls_contracts = [contract(r["name"], r["evm"]) for r in
+                     [*bls_rows, *bls_plonk["rows"], *applications]
+                     if r.get("evm", {}) and r["evm"].get("curve") == "bls12381"]
+    bn_contracts = [contract("/".join(d.relative_to(scratch).parts), row) for d, row in evm_results.items()]
+    bn_contracts += [contract(r["name"], r["evm"]) for r in applications if r["curve"] == "bn128"]
+    bn_contracts += [contract(name, row) for name, row in plonk_results["contracts"].items()]
+    results = {
+        "snarkjs": SNARKJS_VERSION, "eip197": len(eip_res),
+        "contracts": {"bn128": bn_contracts, "bls12381": bls_contracts},
+        "applications": applications,
+        "additional_suites": {
+            "bn128_groth16": {"forward": [r["circuit"] for r in dir_a], "reverse": ["mul-public-1"]},
+            "bls12381_groth16": {"both": [r["name"] for r in bls_rows if "contributed" in r]},
+            "bn128_plonk": {"forward": [r["circuit"] for r in plonk_results["rows"]], "reverse": plonk_results["reverse"]},
+            "bls12381_plonk": {"forward": [r["name"] for r in bls_plonk["rows"]], "reverse": [bls_plonk["reverse"]]},
+        },
+        "binary_plonk": [{k: r[k] for k in ("name", "curve", "reverse", "fixed_sha256")} for r in binary_rows],
+    }
+    (DEMO_OUT / "zk-oracle.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
     print(f"\nALL ORACLES PASSED! Summary written to {summary_path}")
 
 

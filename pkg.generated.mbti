@@ -275,6 +275,8 @@ pub fn eip7594_recover_cells_and_kzg_proofs(BlsKzgSetup, Array[UInt64], Array[By
 
 pub fn eip7594_verify_cell_kzg_proof_batch(BlsKzgSetup, Array[Bytes], Array[UInt64], Array[Bytes], Array[Bytes]) -> Bool raise ZkError
 
+pub fn eip7594_verify_cells_compact(Array[Bytes], Bytes, Bytes, Array[UInt64], Array[Bytes], Array[Bytes]) -> Bool raise ZkError
+
 pub fn encode_iden3_r1cs(R1cs) -> Bytes
 
 pub fn encode_iden3_wtns(Array[Fr]) -> Bytes

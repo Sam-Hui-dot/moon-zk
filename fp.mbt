@@ -253,3 +253,14 @@ pub impl Mul for Fp with fn mul(self, other) {
 pub impl Neg for Fp with fn neg(self) {
   self.neg()
 }
+
+///|
+// For odd representatives add p before shifting. 2p < 2^256.
+fn Fp::half(self : Fp) -> Fp {
+  let n = if (self.v.l0 & 1UL) == 0UL {
+    self.v
+  } else {
+    self.v.sum_words(fp_modulus).low
+  }
+  { v: n.shr1(), }
+}

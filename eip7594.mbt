@@ -294,6 +294,61 @@ pub fn eip7594_verify_cell_kzg_proof_batch(
     return true
   }
   setup.require_cell_setup()
+  verify_cell_claims(
+    setup.g1_monomial[:cell_width].to_owned(),
+    setup.g2_monomial[cell_width],
+    commitments,
+    cell_indices,
+    cells,
+    proofs,
+  )
+}
+
+///|
+/// Verify a nonempty batch against a single independently authenticated
+/// commitment. The caller must authenticate the compressed monomial setup
+/// G1[0..64) and G2[64] against the network ceremony before use.
+pub fn eip7594_verify_cells_compact(
+  g1_powers : Array[Bytes],
+  g2_power_64 : Bytes,
+  commitment : Bytes,
+  indices : Array[UInt64],
+  cells : Array[Bytes],
+  proofs : Array[Bytes],
+) -> Bool raise ZkError {
+  if g1_powers.length() != cell_width ||
+    cells.is_empty() ||
+    indices.length() != cells.length() ||
+    proofs.length() != cells.length() {
+    raise ZkError::InvalidInput("invalid compact cell batch dimensions")
+  }
+  let bases = g1_powers.map(raw => BlsG1::from_compressed(raw[:]))
+  let tau = BlsG2::from_compressed(g2_power_64[:])
+  if bases[0] != BlsG1::generator() ||
+    bases.any(p => p.is_identity()) ||
+    tau.is_identity() {
+    raise ZkError::InvalidCurvePoint("invalid compact setup point")
+  }
+  verify_cell_claims(
+    bases,
+    tau,
+    Array::make(cells.length(), commitment),
+    indices,
+    cells,
+    proofs,
+  )
+}
+
+///|
+fn verify_cell_claims(
+  low_bases : Array[BlsG1],
+  tau_64 : BlsG2,
+  commitments : Array[Bytes],
+  cell_indices : Array[UInt64],
+  cells : Array[Bytes],
+  proofs : Array[Bytes],
+) -> Bool raise ZkError {
+  let count = cells.length()
   let commitment_indices : Array[Int32] = Array(capacity=count)
   let unique_commitments : Array[Bytes] = []
   let commitment_points : Array[BlsG1] = []
@@ -360,14 +415,10 @@ pub fn eip7594_verify_cell_kzg_proof_batch(
       }
     }
   }
-  let low_bases = setup.g1_monomial[:cell_width].to_owned()
   let lhs = bls_g1_msm_raw(proof_points, weights, subgroup=true).to_affine()
   let rhs = bls_g1_msm_raw(commitment_points, commitment_weights, subgroup=true)
     .sub(bls_g1_msm_raw(low_bases, interpolation, subgroup=true))
     .add(bls_g1_msm_raw(proof_points, shifted_proof_weights, subgroup=true))
     .to_affine()
-  bls_pairing_check([
-    (lhs.neg(), setup.g2_monomial[cell_width]),
-    (rhs, setup.g2_monomial[0]),
-  ])
+  bls_pairing_check([(lhs.neg(), tau_64), (rhs, BlsG2::generator())])
 }

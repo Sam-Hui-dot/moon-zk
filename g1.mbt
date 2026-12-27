@@ -5,6 +5,7 @@ let g1_b : Fp = Fp::from_u64(3UL)
 ///|
 /// Affine point on BN254 G1 (y^2 = x^3 + 3 over F_p).
 #derive(Debug, Eq, Hash)
+#valtype
 pub struct G1Affine {
   x : Fp
   y : Fp
@@ -23,6 +24,7 @@ pub extend G1Affine with Hash::{hash, hash_combine}
 ///|
 /// Jacobian projective point on BN254 G1 (represents affine (x/z^2, y/z^3), infinity when z == 0).
 #derive(Debug, Eq, Hash)
+#valtype
 pub struct G1Projective {
   x : Fp
   y : Fp
@@ -190,21 +192,20 @@ fn g1_batch_to_affine(points : Array[G1Projective]) -> Array[G1Affine] {
 }
 
 ///|
-/// Jacobian doubling for a = 0 curve (dbl-2009-l).
+/// Jacobian doubling for a = 0.
 pub fn G1Projective::double(self : G1Projective) -> G1Projective {
   if self.is_identity() || self.y.is_zero() {
     return G1Projective::identity()
   }
+  // Scale the usual Jacobian result by (1/4, 1/8, 1/2).
+  // M = 3 X² / 2, S = X Y². This saves repeated field additions.
   let a = self.x.square()
+  let m = a.add(a.half())
   let b = self.y.square()
-  let c = b.square()
-  let d = self.x.add(b).square().sub(a).sub(c).double()
-  let e = a.double().add(a)
-  let f = e.square()
-  let x3 = f.sub(d.double())
-  let c8 = c.double().double().double()
-  let y3 = e.mul(d.sub(x3)).sub(c8)
-  let z3 = self.y.mul(self.z).double()
+  let s = self.x.mul(b)
+  let x3 = m.square().sub(s.double())
+  let y3 = m.mul(s.sub(x3)).sub(b.square())
+  let z3 = self.y.mul(self.z)
   { x: x3, y: y3, z: z3, }
 }
 
@@ -519,12 +520,16 @@ fn msm_window_width(n : Int32) -> Int32 {
 
 ///|
 fn large_msm_width(n : Int32) -> Int32 {
-  if n >= 49152 {
+  // Affine bucket reduction makes insertions cheaper than the final
+  // projective running sums. Trade an extra window for half the buckets.
+  if n >= 98304 {
     13
-  } else if n >= 16384 {
+  } else if n >= 32768 {
     12
-  } else if n >= 8192 {
+  } else if n >= 16384 {
     11
+  } else if n >= 2048 {
+    msm_window_width(n / 2)
   } else {
     msm_window_width(n)
   }

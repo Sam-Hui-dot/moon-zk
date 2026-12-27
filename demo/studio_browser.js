@@ -296,6 +296,13 @@ async function inspectLab(page, capture = async () => {}) {
       assert.equal(result[0].tauG2, result[1].tauG2);
     }
     await page.locator('#proof-details > summary').click();
+    const outputs = page.locator('#proof-exports details');
+    assert.equal(await outputs.count(), result.length);
+    for (let i = 0; i < result.length; i++) {
+      const [source, args] = await outputs.nth(i).locator('pre').allTextContents();
+      for (const addr of ['0x0b', '0x0c', '0x0f']) assert.ok(source.includes('staticcall(gas(), ' + addr));
+      assert.deepEqual(JSON.parse(args).at(-1), result[i].public);
+    }
     await capture(frame, '#panel-lab');
   }
   const slider = page.locator('#sample-count');
@@ -309,6 +316,7 @@ async function inspectLab(page, capture = async () => {}) {
   assert.equal(await page.locator('#cell-map > .sampled').count(), 65);
   assert.equal(await page.locator('#cell-map > .restored').count(), 63);
   assert.equal(await page.locator('#cell-map > span').count(), 128);
+  assert.match(await page.locator('#cell-checks').innerText(), /commitment verified[\s\S]+both rejected[\s\S]+Blob SHA-256/);
   await capture('07-recover', '#panel-lab');
   await slider.fill('63');
   assert.equal(await page.locator('#kept').innerText(), '63');
@@ -317,6 +325,15 @@ async function inspectLab(page, capture = async () => {}) {
   await requireStatus(page, '#cell-status', 'fail', /64 to 128/);
   assert.equal(await page.locator('#cell-map > :is(.sampled, .restored)').count(), 0);
   await capture('08-threshold', '#panel-lab');
+  const fixtures = path.join(__dirname, 'fixtures/studio');
+  await page.locator('#key-curve').selectOption('bls12381');
+  await page.locator('#key-protocol').selectOption('plonk');
+  await page.locator('#key-file').setInputFiles(path.join(fixtures, 'bls12381-plonk.zkey'));
+  await page.locator('#witness-file').setInputFiles(path.join(fixtures, 'bls12381.wtns'));
+  await page.locator('#run-key').click();
+  await page.locator('#key-status[aria-busy="false"]').waitFor();
+  await requireStatus(page, '#key-status', 'pass', /Verified locally/);
+  assert.equal(await page.locator('#key-exports pre').count(), 4);
   console.log('STUDIO_OK BLS12-381 Groth16 and shared-SRS PLONK verified; 65/128 byte match; 63 rejected');
 }
 
@@ -396,6 +413,15 @@ async function inspectBlsPrecompiles(page) {
   await page.locator('#btn-bls-tamper').click();
   await requireStatus(page, '#bls-sign-status', 'fail', /^Aggregate signature rejected$/);
   assert.equal(await page.locator('#bls-sign-output').textContent(), blsSignatureOutput);
+  const fixtures = path.join(__dirname, 'fixtures/studio');
+  await page.locator('#key-curve').selectOption('bls12381');
+  await page.locator('#key-protocol').selectOption('plonk');
+  await page.locator('#key-file').setInputFiles(path.join(fixtures, 'bls12381-plonk.zkey'));
+  await page.locator('#witness-file').setInputFiles(path.join(fixtures, 'bls12381.wtns'));
+  await page.locator('#run-key').click();
+  await page.locator('#key-status[aria-busy="false"]').waitFor();
+  await requireStatus(page, '#key-status', 'pass', /Verified locally/);
+  assert.equal(await page.locator('#key-exports pre').count(), 4);
   console.log('STUDIO_OK BLS12-381 pairing, map Fp2, aggregate signatures and malformed inputs');
 }
 

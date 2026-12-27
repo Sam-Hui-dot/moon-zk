@@ -119,6 +119,9 @@ def main() -> None:
         "// Links portions of moonbitlang/core (Apache-2.0) and embedded third-party components.\n"
         "// Full license text: ./LICENSE | Third-party notices: ./NOTICE\n"
     )
+    cells = json.loads((ROOT / "demo/fixtures/studio/cells.json").read_text())
+    packed = "".join([*cells["g1"], cells["tau64"], cells["commitment"], *cells["proofs"]])
+    header += f"globalThis.MOON_ZK_CELL_DATA = {json.dumps(packed)};\n"
     target_js.write_text(header + built_js.read_text(encoding="utf-8"), encoding="utf-8")
     print(f"Wrote {target_js} ({target_js.stat().st_size} bytes) + docs/LICENSE + docs/NOTICE")
 
@@ -238,17 +241,65 @@ const fresh = requests.slice(before);
 if (fresh.length !== 5 || fresh.some(b => b.length !== 2048) ||
     new Set(fresh.map(b => b.toString('hex'))).size !== 5) throw new Error('BLS entropy reuse');
 console.log('WEB_SMOKE_OK BLS PLONK cubic/factor same_srs=true changed_Wxi=rejected');
-for (const count of [64, 96]) {
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const hash = require('node:crypto').createHash('sha256');
+for (let i = 1; i <= 4096; i++) {
+  const field = Buffer.alloc(32);
+  field.writeUInt32BE(i, 28);
+  hash.update(field);
+}
+const digest = hash.digest('hex');
+function checkExport(row) {
+  assert.match(row.solidity, /function verifyProof\(/);
+  const args = JSON.parse(row.calldata);
+  assert.deepEqual(args.at(-1), row.public);
+  if (row.proof.curve === 'bls12381') {
+    for (const addr of ['0x0b', '0x0c', '0x0f']) assert.ok(row.solidity.includes('staticcall(gas(), ' + addr));
+    assert.match(row.solidity, /contract Bls(Groth16|Plonk)Verifier/);
+  }
+}
+[groth, ...shared.circuits].forEach(checkExport);
+console.log('WEB_SMOKE_OK Pectra contracts and calldata 3/3');
+const read = file => new Uint8Array(fs.readFileSync('demo/fixtures/studio/' + file));
+for (const curve of ['bn128', 'bls12381']) {
+  for (const protocol of ['groth16', 'plonk']) {
+    const zkey = read(curve + '-' + protocol + '.zkey');
+    const witness = () => read(curve + '.wtns');
+    const send = (key, wtns) => dispatch({demo: 'proveZkey', curve, protocol, zkey: key, wtns});
+    const input = witness();
+    const proof = send(zkey, input);
+    assert.ok(proof.ok && proof.verified, proof.error);
+    assert.ok(input.every(b => !b));
+    assert.equal(proof.curve, curve);
+    assert.equal(proof.protocol, protocol);
+    assert.deepEqual(proof.public, ['91']);
+    checkExport(proof);
+    const bad = witness();
+    bad[108] ^= 1;
+    assert.equal(send(zkey, bad).ok, false);
+    assert.equal(send(zkey.slice(0, -1), witness()).ok, false);
+    assert.equal(send(zkey, witness().slice(0, -1)).ok, false);
+    assert.equal(Z.proveZkey(curve, protocol, zkey, witness()).verified, true);
+    console.log('WEB_SMOKE_OK proveZkey', curve, protocol, 'verified=true changed_signal/truncated_key/truncated_witness=rejected');
+  }
+}
+assert.equal(dispatch({demo: 'proveZkey'}).ok, false);
+assert.equal(dispatch({demo: 'unknown'}).ok, false);
+for (const count of [64, 65, 96]) {
   const cells = dispatch({ demo: 'peerdas', count });
-  if (!cells.ok || !cells.matched || !cells.shortRejected || cells.total !== 128 ||
+  if (!cells.ok || !cells.matched || !cells.shortRejected || !cells.damagedRejected ||
+      !cells.proofRejected || cells.sha256 !== digest || !/^[0-9a-f]{96}$/.test(cells.commitment) ||
+      ![cells.recoveryMs, cells.shortMs, cells.invalidMs].every(v => Number.isFinite(v) && v >= 0) || cells.total !== 128 ||
       cells.sample.length !== count || cells.sample.some((x, i, a) => x < 0 || x >= 128 || (i && a[i-1] >= x))) {
     throw new Error('PeerDAS worker failed: ' + JSON.stringify(cells));
   }
-  console.log('WEB_SMOKE_OK PeerDAS sampled=' + count, 'matched=128 short_63=rejected');
+  console.log('WEB_SMOKE_OK PeerDAS sampled=' + count, 'matched=128 authenticated=true short_63/damaged/proof=rejected');
 }
 const short = dispatch({ demo: 'peerdas', count: 63 });
 if (short.ok || !short.error.includes('64 to 128')) throw new Error('PeerDAS threshold check failed');
 globalThis.window.crypto = undefined;
+assert.equal(Z.proveZkey('bn128', 'groth16', read('bn128-groth16.zkey'), read('bn128.wtns')).ok, false);
 if (Z.blsGroth16Demo().ok || Z.blsPlonkDemo().ok) throw new Error('BLS proving without Web Crypto');
 if (Z.proveCircuit('cubic').ok) throw new Error('proving succeeded without Web Crypto');
 console.log('WEB_SMOKE_OK missing_web_crypto rejected=true');

@@ -89,7 +89,8 @@ async function verifyContract(directory, repeatDirectory) {
         console.log(`  [PASS] ${label} => ${ok} (${call.execResult.executionGasUsed} execution gas)`);
     }
     console.log('EVM_RESULT ' + JSON.stringify({
-        directory, protocol: plonk ? 'plonk' : 'groth16', runtimeBytes: code.length, verifyGas, createGas: Number(deployment.execResult.executionGasUsed),
+        directory, negativeRejected: cases.filter(([, expected]) => !expected).length,
+        protocol: plonk ? 'plonk' : 'groth16', runtimeBytes: code.length, verifyGas, createGas: Number(deployment.execResult.executionGasUsed),
     }));
 }
 

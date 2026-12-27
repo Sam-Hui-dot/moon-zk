@@ -434,6 +434,11 @@ fn bls_plonk_demo_json(setup : Bytes, first : Bytes, second : Bytes) -> String {
 let demo_cells : Ref[Array[Bytes]?] = Ref(None)
 
 ///|
+// Public monomial verifier points, commitment and cell proofs from prepare_studio.py.
+extern "js" fn demo_cell_data() -> String =
+  #|() => globalThis.MOON_ZK_CELL_DATA
+
+///|
 fn peerdas_demo_json(sample : Bytes) -> String {
   try {
     let cells = match demo_cells.val {
@@ -456,7 +461,43 @@ fn peerdas_demo_json(sample : Bytes) -> String {
       }
       available.push(cells[i.to_int()])
     }
+    if indices.length() < 64 {
+      ignore(@moon-zk.eip7594_recover_cells(indices, available))
+      raise @moon-zk.ZkError::InvalidInput("unexpected short recovery")
+    }
+    let raw = @moon-zk.bls_decode_hex(demo_cell_data())
+    guard raw.length() == (64 + 2 + 1 + 128) * 48 else {
+      raise @moon-zk.ZkError::InvalidInput("wrong PeerDAS fixture size")
+    }
+    fn point(i : Int32) -> Bytes {
+      raw[48 * i:48 * (i + 1)].to_owned()
+    }
+    let bases = Array::makei(64, point)
+    let tau = raw[3072:3168].to_owned()
+    let expected = point(66)
+    let proofs = indices.map(i => point(67 + i.to_int()))
+    fn authenticate(
+      batch : Array[Bytes],
+      claims : Array[Bytes],
+    ) -> Bool raise @moon-zk.ZkError {
+      @moon-zk.eip7594_verify_cells_compact(
+        bases, tau, expected, indices, batch, claims,
+      )
+    }
+    let start = perf_now()
+    guard authenticate(available, proofs) else {
+      raise @moon-zk.ZkError::InvalidProof(
+        "sample does not match the pinned commitment",
+      )
+    }
     let restored = @moon-zk.eip7594_recover_cells(indices, available)
+    let recovered = perf_now()
+    let payload = Buffer()
+    for cell in restored[:64] {
+      payload.write_bytesview(cell[:])
+    }
+    let digest = @moon-zk.sha256(payload.to_bytes()[:])
+    let short_start = perf_now()
     let short_rejected = try {
       ignore(
         @moon-zk.eip7594_recover_cells(
@@ -469,8 +510,24 @@ fn peerdas_demo_json(sample : Bytes) -> String {
       @moon-zk.ZkError::InvalidInput(_) => true
       err => raise err
     }
+    let short = perf_now()
+    let damaged = available.copy()
+    let bytes = available[0].to_array()
+    bytes[31] = bytes[31] ^ b'\x01'
+    damaged[0] = Bytes::from_array(bytes)
+    let damaged_rejected = !authenticate(damaged, proofs)
+    let wrong = proofs.copy()
+    wrong[0] = proofs[1]
+    let proof_rejected = !authenticate(available, wrong)
     Json::object({
       "ok": Json::boolean(true),
+      "commitment": Json::string(@moon-zk.bls_encode_hex(expected[:])),
+      "sha256": Json::string(@moon-zk.bls_encode_hex(digest[:])),
+      "recoveryMs": Json::number(recovered - start),
+      "shortMs": Json::number(short - short_start),
+      "invalidMs": Json::number(perf_now() - short),
+      "damagedRejected": Json::boolean(damaged_rejected),
+      "proofRejected": Json::boolean(proof_rejected),
       "matched": Json::boolean(restored == cells),
       "total": Json::number(restored.length().to_double()),
       "sample": Json::array(
@@ -503,6 +560,11 @@ fn prove_zkey_json(
         let key = @moon-zk.zkey_from_bytes(zkey_bytes[:])
         let load_ms = perf_now() - t0
         let vk = @moon-zk.zkey_verification_key(key)
+        guard witness.length() >= vk.ic.length() else {
+          raise @moon-zk.ZkError::InvalidInput(
+            "witness shorter than public inputs",
+          )
+        }
         let inputs = witness[1:vk.ic.length()].to_owned()
         let t1 = perf_now()
         let proof = @moon-zk.groth16_prove_zkey(key, witness, entropy[:])
@@ -532,6 +594,11 @@ fn prove_zkey_json(
         let key = @moon-zk.plonk_zkey_from_bytes(zkey_bytes[:])
         let load_ms = perf_now() - t0
         let vk = @moon-zk.plonk_zkey_verification_key(key)
+        guard witness.length() >= 1 + vk.num_public else {
+          raise @moon-zk.ZkError::InvalidInput(
+            "witness shorter than public inputs",
+          )
+        }
         let inputs = witness[1:1 + vk.num_public].to_owned()
         let t1 = perf_now()
         let proof = @moon-zk.plonk_prove_zkey(key, witness, entropy[:])
@@ -561,6 +628,11 @@ fn prove_zkey_json(
         let key = @moon-zk.bls_zkey_from_bytes(zkey_bytes[:])
         let load_ms = perf_now() - t0
         let vk = @moon-zk.bls_zkey_verification_key(key)
+        guard witness.length() >= vk.ic.length() else {
+          raise @moon-zk.ZkError::InvalidInput(
+            "witness shorter than public inputs",
+          )
+        }
         let inputs = witness[1:vk.ic.length()].to_owned()
         let t1 = perf_now()
         let proof = @moon-zk.bls_groth16_prove_zkey(key, witness, entropy[:])
@@ -592,6 +664,11 @@ fn prove_zkey_json(
         let key = @moon-zk.bls_plonk_zkey_from_bytes(zkey_bytes[:])
         let load_ms = perf_now() - t0
         let vk = @moon-zk.bls_plonk_zkey_verification_key(key)
+        guard witness.length() >= 1 + vk.num_public else {
+          raise @moon-zk.ZkError::InvalidInput(
+            "witness shorter than public inputs",
+          )
+        }
         let inputs = witness[1:1 + vk.num_public].to_owned()
         let t1 = perf_now()
         let proof = @moon-zk.bls_plonk_prove_zkey(key, witness, entropy[:])
@@ -661,7 +738,7 @@ extern "js" fn register_browser_api(
   #|      proveZkeyFn(curve, protocol, zkeyBytes, wtnsBytes, entropy)),
   #|    blsGroth16Demo: () => withEntropy(2, grothFn),
   #|    blsPlonkDemo: () => withEntropy(3, plonkFn),
-  #|    peerDasDemo: (count = 64) => {
+  #|    peerDasDemo: (count = 65) => {
   #|      if (!Number.isInteger(count) || count < 0 || count > 128) return { ok: false, error: 'Invalid sample size' };
   #|      const indices = Uint8Array.from({length: 128}, (_, i) => i);
   #|      for (let i = 127; i > 0; i--) {

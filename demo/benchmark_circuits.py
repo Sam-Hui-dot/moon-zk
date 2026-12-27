@@ -14,22 +14,29 @@ from verify_bls import trusted_setup
 from verify_zk import BLS_FR, DEMO_OUT, ROOT, SNARKJS_VERSION, ensure_native_cli, ensure_oracles
 
 
-def fixtures(cli, cache):
+def fixtures(cli, cache, originals=False):
     manifest = KEYS / "manifest.json"
     if not manifest.exists():
-        return verify_applications(cli, cache)
+        verify_applications(cli, cache)
     rows = json.loads(manifest.read_text(encoding="utf-8"))
     expected = [(curve, name, protocol) for curve, names in CASES.items()
                 for name in names for protocol in ("groth16", "plonk")]
     if [(row["curve"], row["name"], row["protocol"]) for row in rows] != expected:
         raise ValueError("Application set changed. Regenerate with demo/verify_zk.py.")
+    if not any("batch_sha256" in row for row in rows):
+        rows = verify_applications(cli, cache)
+    if originals:
+        extra = json.loads((KEYS / "original.json").read_text())
+        if [(r["name"], r["constraints"], r["protocol"], r["curve"]) for r in extra] != [
+                ("poseidon_merkle_original", 989, "groth16", "bn128"),
+                ("eddsa_poseidon_original", 7602, "groth16", "bn128")]:
+            raise ValueError("Regenerate original circuits with demo/prepare_original.py")
+        rows.extend(extra)
     for row in rows:
         for field in ("key", "witness"):
             path = KEYS / row[field]
             if path.parent != KEYS or hashlib.sha256(path.read_bytes()).hexdigest() != row[field + "_sha256"]:
                 raise ValueError("Fixture mismatch. Regenerate with demo/verify_zk.py.")
-    if not any("batch_sha256" in row for row in rows):
-        return verify_applications(cli, cache)  # Upgrade pre-batch fixtures.
     for curve in CASES:
         path = KEYS / f"{curve}-batch.json"
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -70,14 +77,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--iters", type=int, default=3)
     parser.add_argument("--baseline-cli", type=Path, help="Also time an earlier native bench-application binary")
+    parser.add_argument("--originals", action="store_true", help="Also time unnormalized Groth16 inputs from prepare_original.py")
     args = parser.parse_args()
     if args.iters < 3:
         parser.error("Use at least three samples")
+    if args.originals:
+        if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
+            parser.error("--originals requires a clean checkout for the recorded comparison")
+        source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     cli = ensure_native_cli()
     cache = ensure_oracles()
     subprocess.run(["moon", "build", "--target", "wasm,wasm-gc", "--release", "--deny-warn",
                     "cmd/wasmbench"], cwd=ROOT, check=True)
-    cases = fixtures(cli, cache)
+    cases = fixtures(cli, cache, args.originals)
     blob = KEYS / "blob.bin"
     blob.write_bytes(b"".join((int.from_bytes(hashlib.sha256(i.to_bytes(4, "big")).digest(), "big")
                                % BLS_FR).to_bytes(32, "big") for i in range(4096)))
@@ -88,6 +100,8 @@ def main():
                   node=subprocess.check_output(["node", "-v"], text=True).strip(),
                   moon=subprocess.check_output(["moon", "version"], text=True).strip(),
                   snarkjs=SNARKJS_VERSION, iterations=args.iters, cases=cases, batches=batches)
+    if args.originals:
+        report["source_commit"] = source
     if args.baseline_cli:
         report["baseline_sha256"] = hashlib.sha256(args.baseline_cli.read_bytes()).hexdigest()
     report["native_sha256"] = hashlib.sha256(cli.read_bytes()).hexdigest()
@@ -118,6 +132,8 @@ def main():
                     digest = sample.pop("sha256")
                     if row.setdefault("sha256", digest) != digest:
                         raise ValueError("Inconsistent proof digest")
+                if not batch and mode != "blob":
+                    sample["total"] = sum(sample[k] for k in ("load", "prove", "verify"))
                 samples[target].append(sample)
                 print(row["name"], mode, i + 1, target, sample, flush=True)
         row["median_ms"] = {
@@ -131,6 +147,9 @@ def main():
             row["speedup"] = {k: row["median_ms"]["before"][k] / v
                               for k, v in row["median_ms"]["native"].items()}
         print("PASS", row["name"], mode, row["median_ms"], flush=True)
+    if args.originals and (subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT) or
+                           subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip() != source):
+        raise ValueError("Checkout changed while timing")
     (DEMO_OUT / "benchmark-circuits.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
 

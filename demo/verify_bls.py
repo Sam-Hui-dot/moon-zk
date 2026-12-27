@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import random
 import re
 import shutil
 import subprocess
@@ -10,8 +11,11 @@ import tempfile
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from email.utils import parsedate_to_datetime
+from http.client import IncompleteRead
 from itertools import groupby
 from pathlib import Path, PurePosixPath
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from bls_arithmetic_oracle import P, arithmetic_cases
@@ -21,6 +25,26 @@ CACHE = ROOT / "demo" / ".bls-cache"
 GETH_COMMIT = "b9f3a3d964ed3d31e710ec7dd66da9181477ecb2"
 CKZG_COMMIT = "7043f4d4dd7cedf510294d1336a24522c423d09d"
 GETH_BASE = f"https://raw.githubusercontent.com/ethereum/go-ethereum/{GETH_COMMIT}/core/vm/testdata/precompiles"
+GETH_SHA256 = {
+    "blsG1Add.json": "5422535e26e76c5ce11b463db4efb8031ced35e18062348a6a63bd392c555cac",
+    "blsG1Mul.json": "617b956de9b3bbbdda8c46d7702c2d82e2c93bc44c4986031875fc826a8e30d2",
+    "blsG1MultiExp.json": "b2603f681b9695e6ceb3cc7562c3c922b6db709882c26e84050774c0db7ce33a",
+    "blsG2Add.json": "dda1457ba7e3d48dc48fc37f827c69d1a76e3b40652ddfb085db8e3914baf5a0",
+    "blsG2Mul.json": "a7d52d2f6f9031dbce0a5af27b95ac81a500d3f35713b175b6e468c2a518099d",
+    "blsG2MultiExp.json": "f9b3fabe719b89883be935d7482805ac1fe734419e5ec77707dc262b0fdad926",
+    "blsMapG1.json": "0306496993880223cb3d56a718de6746dc3cfee77dae572b9ba30bbbc64d2b24",
+    "blsMapG2.json": "8e3aa0a738693ef2b2eac2f12dfad9252642c30129bf8bfeab79dd59e7186700",
+    "blsPairing.json": "163ca9fe1345bd310afe399350b008e2e649e2e0539caca5fb4e7281e1896f85",
+    "fail-blsG1Add.json": "240555c02a269e381af81fc58cca0e4a36ef186938d8e994a56da0fd2f9a2ad1",
+    "fail-blsG1Mul.json": "54328387084e0419884e06172053e876ac20efedb65a19ea736d778fde516c70",
+    "fail-blsG1MultiExp.json": "68d9429031d410a16493dc13e0be795dd0ff603609dfc943f016c4b85438ce36",
+    "fail-blsG2Add.json": "a153b084e499c1c4a5ae86c9d09869d6398212e1816ce2d33011c4f6b3e374bd",
+    "fail-blsG2Mul.json": "a75ba7cb25b8d13271e0b75e882d8fafe5995d7ca45e79dd14ae035a04d6ae60",
+    "fail-blsG2MultiExp.json": "31a6f97c0993dd46da273cc8de4cbf39293cb4a49caae949f37ca97964930dbc",
+    "fail-blsMapG1.json": "2dd3304500423bdf5aa1fa1d3886307f32b88b3cc913727d7ebc8adf0c0e8323",
+    "fail-blsMapG2.json": "101e4e994c1c265a8f49b1ea220f7ee9e9b208a63473fcd86a55a0d5e4a2bd37",
+    "fail-blsPairing.json": "438333fb984ac7adef12bfad2d797f32d7c2480f8eaacf21bed16ae22453bf79"
+}
 CKZG_BASE = f"https://raw.githubusercontent.com/ethereum/c-kzg-4844/{CKZG_COMMIT}"
 CKZG_ARCHIVE = f"https://codeload.github.com/ethereum/c-kzg-4844/tar.gz/{CKZG_COMMIT}"
 CKZG_SHA256 = "f3770ae12cb5abe5991b4c09d25ae28a01b1c4f575d3107075e2970c99b7971b"
@@ -74,29 +98,50 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def download(name, url, sha256=None):
+def retry_after(headers):
+    value = (headers or {}).get("Retry-After", "").strip()
+    if value.isdigit():
+        return int(value)
+    try:
+        return max(0, parsedate_to_datetime(value).timestamp() - time.time())
+    except (ValueError, TypeError, OverflowError):
+        return 0
+
+
+def download(name, url, sha256):
     CACHE.mkdir(parents=True, exist_ok=True)
     path = CACHE / name
-    if path.exists() and (sha256 is None or digest(path) == sha256):
+    if path.is_file() and digest(path) == sha256:
         return path
     request = Request(url, headers={"User-Agent": "moon-zk-conformance"})
-    for attempt in range(3):
+    for attempt in range(5):
+        temp = None
+        delay = 0
         try:
             with tempfile.NamedTemporaryFile(dir=CACHE, delete=False) as stream:
                 temp = Path(stream.name)
                 with urlopen(request, timeout=45) as response:
+                    length = response.headers.get("Content-Length")
                     shutil.copyfileobj(response, stream)
-            if sha256 is not None and digest(temp) != sha256:
+                    if length is not None and stream.tell() != int(length):
+                        raise IncompleteRead(b"")
+            if digest(temp) != sha256:
+                # A proxy may truncate a response without a Content-Length.
                 raise ValueError(f"unexpected SHA-256 for {url}")
             temp.replace(path)
             return path
-        except OSError:
-            if attempt == 2:
+        except HTTPError as exc:
+            exc.close()
+            if exc.code not in (429, 500, 502, 503, 504) or attempt == 4:
                 raise
-            time.sleep(2**attempt)
+            delay = retry_after(exc.headers)
+        except (URLError, TimeoutError, ConnectionError, IncompleteRead, ValueError):
+            if attempt == 4:
+                raise
         finally:
-            if "temp" in locals():
+            if temp is not None:
                 temp.unlink(missing_ok=True)
+        time.sleep(max(delay, 2**attempt + random.uniform(0, 1)))
     raise AssertionError("unreachable")
 
 
@@ -107,8 +152,8 @@ def trusted_setup():
 def geth_cases():
     sources = [(address, prefix + f"bls{name}.json")
                for address, names in EIP2537.items() for name in names for prefix in ("", "fail-")]
-    with ThreadPoolExecutor(max_workers=6) as executor:
-        files = list(executor.map(lambda item: download(item[1], f"{GETH_BASE}/{item[1]}"), sources))
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        files = list(executor.map(lambda item: download(item[1], f"{GETH_BASE}/{item[1]}", GETH_SHA256[item[1]]), sources))
     for (address, name), path in zip(sources, files):
         for vector in json.loads(path.read_text(encoding="utf-8")):
             expected = ({"error": GETH_ERRORS[vector["ExpectedError"]]} if "ExpectedError" in vector

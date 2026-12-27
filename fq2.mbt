@@ -152,3 +152,8 @@ pub impl Mul for Fq2 with fn mul(self, other) {
 pub impl Neg for Fq2 with fn neg(self) {
   self.neg()
 }
+
+///|
+fn Fq2::half(self : Fq2) -> Fq2 {
+  { c0: self.c0.half(), c1: self.c1.half(), }
+}

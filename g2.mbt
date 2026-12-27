@@ -60,6 +60,7 @@ let g2_frob2_y : Fp = Fp::from_raw(
 ///|
 /// Affine point on BN254 G2 (y^2 = x^3 + 3/(9+u) over F_{p^2}).
 #derive(Debug, Eq, Hash)
+#valtype
 pub struct G2Affine {
   x : Fq2
   y : Fq2
@@ -78,6 +79,7 @@ pub extend G2Affine with Hash::{hash, hash_combine}
 ///|
 /// Jacobian projective point on BN254 G2.
 #derive(Debug, Eq, Hash)
+#valtype
 pub struct G2Projective {
   x : Fq2
   y : Fq2
@@ -367,16 +369,15 @@ pub fn G2Projective::double(self : G2Projective) -> G2Projective {
   if self.is_identity() || self.y.is_zero() {
     return G2Projective::identity()
   }
+  // Scale the usual Jacobian result by (1/4, 1/8, 1/2).
+  // M = 3 X² / 2, S = X Y². This saves repeated field additions.
   let a = self.x.square()
+  let m = a.add(a.half())
   let b = self.y.square()
-  let c = b.square()
-  let d = self.x.add(b).square().sub(a).sub(c).double()
-  let e = a.double().add(a)
-  let f = e.square()
-  let x3 = f.sub(d.double())
-  let c8 = c.double().double().double()
-  let y3 = e.mul(d.sub(x3)).sub(c8)
-  let z3 = self.y.mul(self.z).double()
+  let s = self.x.mul(b)
+  let x3 = m.square().sub(s.double())
+  let y3 = m.mul(s.sub(x3)).sub(b.square())
+  let z3 = self.y.mul(self.z)
   { x: x3, y: y3, z: z3, }
 }
 
