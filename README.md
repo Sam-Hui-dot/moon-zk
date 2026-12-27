@@ -182,7 +182,29 @@ The first 11 rows use native `bench-bls` with cached FK20 bases. The last four u
 
 These are short local runs. For instance, baseline blob verification ranged from 27.5875 to 49.6659 ms. The ratios describe these samples and include host variability. [Reproduction and algorithm details](docs/conformance.md#sprint-z10-bls12-381-performance)
 
-## Library
+## Installation & Library Usage
+
+Version `0.8.1` is published on [Mooncakes](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk) ([0.8.1 release receipt](docs/release-verification.json)). The root library depends only on `moonbitlang/core` (the repository CLI additionally uses `moonbitlang/async@0.22.4`).
+
+Install from Mooncakes:
+
+```bash
+moon add Sam-Hui-dot/moon-zk@0.8.1
+```
+
+Or declare the dependency in `moon.mod` and import the package in `moon.pkg`:
+
+```moonbit
+// moon.mod
+import {
+  "Sam-Hui-dot/moon-zk@0.8.1",
+}
+
+// moon.pkg
+import {
+  "Sam-Hui-dot/moon-zk" @zk,
+}
+```
 
 Call setup and proving with separately drawn, secret CSPRNG bytes. This example uses MoonBit core's `@env.rand` on native. The root library also accepts entropy from hosts targeting Wasm, Wasm GC, and JS.
 
