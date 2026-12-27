@@ -452,7 +452,9 @@ fn bls_g1_msm_raw(
     }
   }
   let n = points.length()
-  let width = large_msm_width(n)
+  // Small BLS affine queues still benefit from the original window:
+  // the extra passes cost more than the shorter projective reduction.
+  let width = if n < 4608 { msm_window_width(n) } else { large_msm_width(n) }
   let bucket_count = 1 << (width - 1)
   let buckets = FixedArray::make(bucket_count, identity)
   let batch = if n >= 2048 {
