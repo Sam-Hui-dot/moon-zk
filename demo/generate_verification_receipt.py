@@ -237,33 +237,44 @@ def verify_source(source, measured):
     subprocess.run(["git", "merge-base", "--is-ancestor", BASE, measured], cwd=ROOT, check=True)
     subprocess.run(["git", "merge-base", "--is-ancestor", measured, source], cwd=ROOT, check=True)
     subprocess.run(["git", "merge-base", "--is-ancestor", source, "HEAD"], cwd=ROOT, check=True)
-    # Only documentation may change between the timed build and its source receipt.
+    # Allow only documentation and receipt maintenance after measurement.
     docs = {"README.md", "docs/JUDGING.md", "docs/conformance.md", "docs/verification-receipt.json"}
 
     def changed(start, *end):
         return set(command("git", "diff", "--no-renames", "--name-only", start, *end, "--").splitlines())
 
-    drift = changed(measured, source) - docs
+    drift = changed(measured, source) - docs - {"demo/generate_verification_receipt.py", "demo/test_receipt.py"}
     require(not drift, f"measured source changed: {drift}")
     # Check both the committed tree and the checkout. A release may bump the
     # package version, but never change dependencies or other module metadata.
     allowed = docs | {"CHANGELOG.md", "docs/release-verification.json"}
     for end in [("HEAD",), ()]:
         drift = changed(source, *end) - allowed
-        if "moon.mod" in drift:
-            original = command("git", "show", f"{source}:moon.mod")
+        for path, normalize in (("moon.mod", module_without_version),
+                                (".github/workflows/ci.yml", ci_without_version)):
+            if path not in drift:
+                continue
+            original = subprocess.check_output(["git", "show", f"{source}:{path}"], cwd=ROOT,
+                                               text=True, encoding="utf-8")
             if end:
-                current = command("git", "show", "HEAD:moon.mod")
+                current = subprocess.check_output(["git", "show", f"HEAD:{path}"], cwd=ROOT,
+                                                  text=True, encoding="utf-8")
             else:
-                current = (ROOT / "moon.mod").read_text(encoding="utf-8").strip()
-            require(module_without_version(original) == module_without_version(current),
-                    "module changed beyond release version")
-            drift.remove("moon.mod")
+                current = (ROOT / path).read_text(encoding="utf-8")
+            require(normalize(original) == normalize(current), f"{path} changed beyond release version")
+            drift.remove(path)
         require(not drift, f"checkout differs from receipt source: {drift}")
 
 
 def module_without_version(text):
     return re.sub(r'(?m)^version = "\d+\.\d+\.\d+"$', 'version = ""', text, count=1)
+
+
+def ci_without_version(text):
+    normalized, count = re.subn(r'(?m)^([ \t]*)"Sam-Hui-dot/moon-zk@\d+\.\d+\.\d+"(,?)$',
+                                r'\1"Sam-Hui-dot/moon-zk@"\2', text)
+    require(count == 1, "expected one CI consumer version pin")
+    return normalized
 
 
 def generate(baseline, source=None, branch=None):

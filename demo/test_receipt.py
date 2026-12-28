@@ -49,6 +49,19 @@ class VerificationReceipt(unittest.TestCase):
         self.assertEqual(normalize(original), normalize(original.replace("0.8.1", "0.8.2")))
         self.assertNotEqual(normalize(original), normalize(original.replace("1.0.0", "2.0.0")))
 
+    def test_only_ci_consumer_version_can_change(self):
+        original = '  "Sam-Hui-dot/moon-zk@0.8.1",\n  "example@1.0.0",\n  timeout-minutes: 30'
+        normalize = receipt.ci_without_version
+        bumped = original.replace("0.8.1", "0.9.0")
+        self.assertEqual(normalize(original), normalize(bumped))
+        for old, new in [("1.0.0", "2.0.0"), ("30", "60"), ('",', '"'), ("  ", " ")]:
+            self.assertNotEqual(normalize(original), normalize(bumped.replace(old, new)))
+        for bad in ("", "0.9", "0x9x0", "0.9.0-rc1"):
+            with self.assertRaises(ValueError):
+                normalize(original.replace("0.8.1", bad))
+        with self.assertRaises(ValueError):
+            normalize(bumped + "\n" + original)
+
     def test_empty_branch(self):
         self.data["branch"] = ""
         self.reject()
