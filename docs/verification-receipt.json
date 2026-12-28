@@ -1,7 +1,8 @@
 {
-  "schema": 1,
-  "branch": "main",
-  "source_commit": "de4231b67e7bc7f9840225036ac932c3206ce3e2",
+  "schema": 2,
+  "source_sha256": "8eeb30a1e7f085660f95e4f7df2e788de9a748b959525de030b16b980f46b3d6",
+  "branch": "wave4/z19-circom-and-zkey-perf",
+  "source_commit": "832105ae76a0c92f5f2875091f582290878ade28",
   "versions": {
     "moon": "moon 0.1.20261218 (6ec65ea 2026-12-18)",
     "moonc": "v1.0.0-rc3+59b6157b9 (2026-12-22)",
@@ -10,13 +11,16 @@
     "snarkjs": "0.7.4"
   },
   "evidence_sha256": {
-    "bls-oracle.json": "3e5c6d932c4cd8e4622a7e3f3e7b6f96cd93d7bd8ae96d2c37e5d8ce4936fa2a",
-    "zk-oracle.json": "68e3956404f3af4b600042044f46455f3244338e5d34b8f9e1f761a325c952a1",
-    "peerdas-native.json": "5472c5c0700e05ab0c87844a131a3dc3251a353679b0836c07e019de65b44f33",
-    "peerdas-wasm.json": "a741ea3a32ef9c9e2714381d702b040c80a448bdc544ebfc835654ded456cae3",
-    "benchmark-circuits.json": "1010f7cddf97350f51ee64f15786b92ffc1ae2b17542a63ecfb4057d94bc35a6",
-    "application-keys/manifest.json": "41e419b14063a43ff78461fa79e4c927e755c9d253ebeb23ca0ee4a3626d7041",
-    "application-keys/original.json": "f241763b2d5c06f5db3545e7b5668008daa5992a61ad7492d54567efe9835333"
+    "bls-oracle.json": "34e62fe8a9e3bf59562f570bda2c1075d010fee1dd6597e8d6703780a1f4ef05",
+    "zk-oracle.json": "749f50a2f032909a63b757022c483a56a370f660bbcf5043584c96982758b7ac",
+    "peerdas-native.json": "bb32820394b632bdecb9ac2748fc735a75ea7cd2b7145da1658a0ec0c0890c31",
+    "peerdas-wasm.json": "1ef1703de1f16fd3df13f9938ee4bbd354a1fa26f4ccd511fd49a3944e38c1a4",
+    "application-keys/manifest.json": "c6bb6f6ed742a3ddbbaae76b39ee903d9da66c9bb4dbd60ad6d5a98db7201e06",
+    "z19/benchmark.json": "eb00a30ac28abaf18e5df58911896ff126c8393a6d9f1edaa7b048bdce381e9b",
+    "z19/circom.json": "f8acd6bd914eb7a5e6ab1532318053f2041a31949b3f046bce3386a90460c677",
+    "z19/profile-base.json": "19f4450fb91d23ca2b01ae81d2da5e9a380bffddb2fc5aff316be09d716569ff",
+    "z19/profile-z19.json": "d5417ba1f94889bd88a93f1b6b5086f1033691236c3bdc5b1c9a27533a56b80e",
+    "z19/ablation.json": "083ecbc871785b83dbbc11adb182d0a7e775e6935aacf782a44a0262d37780a8"
   },
   "bls12_381": {
     "official": 1359,
@@ -146,37 +150,37 @@
         "name": "mul-public-1",
         "curve": "bls12381",
         "reverse": true,
-        "fixed_sha256": "c5060f38d14b8ca25b053c82c93dc706e885a73aa56fa8ea74d996d06ea4110e"
+        "fixed_sha256": "582500563113529956017037e2847107a119cc2254773b59fc9a5655e35455f1"
       },
       {
         "name": "mul-chain-16",
         "curve": "bls12381",
         "reverse": true,
-        "fixed_sha256": "57b43157ea35d2c68031d99ba751171fe388f6f749857bd9f62613734592c045"
+        "fixed_sha256": "48412a3ccdca5ed0db9970a7329e592ce6a014722bcb85cb55b46d61c719b177"
       },
       {
         "name": "mul-public-0",
         "curve": "bls12381",
         "reverse": false,
-        "fixed_sha256": "93f99bf2798bccc38677bd91a223b5e84cffa098ef93857ed2fd195be4f642dd"
+        "fixed_sha256": "4149399278de0ed8360191ca814052c56f716c78cfeae0af1b41e8d47f630bd8"
       },
       {
         "name": "mul-public-1",
         "curve": "bn128",
         "reverse": true,
-        "fixed_sha256": "c3429787147969787fcc49312cef706171595f9c40b4035c37506330e6b9dd76"
+        "fixed_sha256": "6920c1c2a3300e5fc0b95ec77a615a31b38441efef80f3325c0f721b2c565e4e"
       },
       {
         "name": "mul-chain-16",
         "curve": "bn128",
         "reverse": true,
-        "fixed_sha256": "b83fbb5763ce53604206a1907c38dfa09b46c3a87bab5573f36c2f0965a6ca74"
+        "fixed_sha256": "f2de5d272de09bcb4eeeeb2104275fc5fc1caa26fc1aea8363243fb3ad756a73"
       },
       {
         "name": "mul-public-0",
         "curve": "bn128",
         "reverse": false,
-        "fixed_sha256": "b885a35d26f574314688164c1caefefc863e75e2f3333858e75ede9474dc1015"
+        "fixed_sha256": "04a261a0fc9b816570b89f5aeeb29cf3a7b9891e24763dbe0e8e83ef1e13564c"
       }
     ],
     "binary_plonk_forward": 6,
@@ -204,7 +208,7 @@
         "plonk": {
           "count": 11,
           "createGas": {
-            "min": 1220866,
+            "min": 1221066,
             "median": 1233679,
             "max": 1233879
           },
@@ -219,8 +223,8 @@
         {
           "case": "mul-public-2/mul-public-2",
           "protocol": "groth16",
-          "runtimeBytes": 1430,
-          "createGas": 286322,
+          "runtimeBytes": 1429,
+          "createGas": 286122,
           "verifyGas": 202833,
           "negativeRejected": 7
         },
@@ -251,8 +255,8 @@
         {
           "case": "poseidon_commit",
           "protocol": "groth16",
-          "runtimeBytes": 1494,
-          "createGas": 299135,
+          "runtimeBytes": 1492,
+          "createGas": 298735,
           "verifyGas": 202835,
           "negativeRejected": 7
         },
@@ -275,8 +279,8 @@
         {
           "case": "ceremony/poseidon_merkle/proof",
           "protocol": "groth16",
-          "runtimeBytes": 1314,
-          "createGas": 263104,
+          "runtimeBytes": 1313,
+          "createGas": 262904,
           "verifyGas": 196283,
           "negativeRejected": 6
         },
@@ -291,8 +295,8 @@
         {
           "case": "poseidon_merkle_d8",
           "protocol": "plonk",
-          "runtimeBytes": 6159,
-          "createGas": 1233079,
+          "runtimeBytes": 6160,
+          "createGas": 1233279,
           "verifyGas": 285949,
           "negativeRejected": 19
         },
@@ -339,8 +343,8 @@
         {
           "case": "plonk_merkle_mimc",
           "protocol": "plonk",
-          "runtimeBytes": 6160,
-          "createGas": 1233279,
+          "runtimeBytes": 6162,
+          "createGas": 1233679,
           "verifyGas": 285289,
           "negativeRejected": 19
         },
@@ -371,24 +375,24 @@
         {
           "case": "plonk_eddsa_poseidon",
           "protocol": "plonk",
-          "runtimeBytes": 6163,
-          "createGas": 1233879,
+          "runtimeBytes": 6162,
+          "createGas": 1233679,
           "verifyGas": 291763,
           "negativeRejected": 21
         },
         {
           "case": "plonk_external_range",
           "protocol": "plonk",
-          "runtimeBytes": 6098,
-          "createGas": 1220866,
+          "runtimeBytes": 6099,
+          "createGas": 1221066,
           "verifyGas": 291101,
           "negativeRejected": 21
         },
         {
           "case": "groth16_eddsa_poseidon",
           "protocol": "groth16",
-          "runtimeBytes": 1686,
-          "createGas": 337572,
+          "runtimeBytes": 1684,
+          "createGas": 337172,
           "verifyGas": 209303,
           "negativeRejected": 8
         }
@@ -401,8 +405,8 @@
         "groth16": {
           "count": 6,
           "createGas": {
-            "min": 362197,
-            "median": 396828.0,
+            "min": 361997,
+            "median": 397028.0,
             "max": 470903
           },
           "verifyGas": {
@@ -416,11 +420,11 @@
           "createGas": {
             "min": 1495759,
             "median": 1551422,
-            "max": 1551822
+            "max": 1551622
           },
           "verifyGas": {
-            "min": 316872,
-            "median": 318372,
+            "min": 316863,
+            "median": 318363,
             "max": 323912
           }
         }
@@ -429,8 +433,8 @@
         {
           "case": "mul-public-1",
           "protocol": "groth16",
-          "runtimeBytes": 1982,
-          "createGas": 396828,
+          "runtimeBytes": 1983,
+          "createGas": 397028,
           "verifyGas": 182924,
           "negativeRejected": 18
         },
@@ -445,25 +449,25 @@
         {
           "case": "cubic",
           "protocol": "groth16",
-          "runtimeBytes": 1982,
-          "createGas": 396828,
+          "runtimeBytes": 1983,
+          "createGas": 397028,
           "verifyGas": 182924,
           "negativeRejected": 18
         },
         {
           "case": "private_product",
           "protocol": "groth16",
-          "runtimeBytes": 1809,
-          "createGas": 362197,
+          "runtimeBytes": 1808,
+          "createGas": 361997,
           "verifyGas": 170269,
           "negativeRejected": 17
         },
         {
           "case": "cubic",
           "protocol": "plonk",
-          "runtimeBytes": 7750,
-          "createGas": 1551622,
-          "verifyGas": 317483,
+          "runtimeBytes": 7749,
+          "createGas": 1551422,
+          "verifyGas": 317492,
           "negativeRejected": 26
         },
         {
@@ -471,7 +475,7 @@
           "protocol": "plonk",
           "runtimeBytes": 7471,
           "createGas": 1495759,
-          "verifyGas": 316872,
+          "verifyGas": 316863,
           "negativeRejected": 25
         },
         {
@@ -485,8 +489,8 @@
         {
           "case": "bls_poseidon",
           "protocol": "groth16",
-          "runtimeBytes": 1982,
-          "createGas": 396828,
+          "runtimeBytes": 1983,
+          "createGas": 397028,
           "verifyGas": 182924,
           "negativeRejected": 18
         },
@@ -495,7 +499,7 @@
           "protocol": "plonk",
           "runtimeBytes": 7749,
           "createGas": 1551422,
-          "verifyGas": 318372,
+          "verifyGas": 318363,
           "negativeRejected": 26
         },
         {
@@ -509,9 +513,9 @@
         {
           "case": "bls_poseidon_merkle_d8",
           "protocol": "plonk",
-          "runtimeBytes": 7751,
-          "createGas": 1551822,
-          "verifyGas": 318592,
+          "runtimeBytes": 7750,
+          "createGas": 1551622,
+          "verifyGas": 318583,
           "negativeRejected": 26
         }
       ]
@@ -531,8 +535,8 @@
         "changed byte",
         "foreign commitment"
       ],
-      "positive_ms": 4296.5912,
-      "recovery_ms": 737.5579
+      "positive_ms": 4520.2221,
+      "recovery_ms": 816.4594
     },
     "wasm": {
       "target": "wasm",
@@ -546,8 +550,8 @@
         "changed byte",
         "foreign commitment"
       ],
-      "positive_ms": 5676.4192,
-      "recovery_ms": 932.8546
+      "positive_ms": 5586.1184,
+      "recovery_ms": 1030.7930999999999
     }
   },
   "benchmark": {
@@ -2002,11 +2006,1714 @@
     ],
     "scope": "Serial rotated fresh processes, in-memory load + prove + verify. snarkjs load is VK export."
   },
+  "z19": {
+    "baseline_commit": "34bd66ae9c8bfc792d47ba86d4613f0a49cdd44d",
+    "baseline_sha256": "14372ea6829cd91f4afefa768a71a74e5f21b9ea17b98b87e0fccf102317d289",
+    "native_sha256": "0c47aa297a0e6ac6b4fd5c106f5d378e8a942689ae7b55faab8e6264a8efc32a",
+    "machine": "Windows-11-10.0.26200-SP0",
+    "processor": "Intel64 Family 6 Model 198 Stepping 2, GenuineIntel",
+    "iterations": 5,
+    "scope": "Five alternating fresh processes on identical files. Milliseconds. Total = in-memory load + prove + verify. Wall includes startup, file I/O, self-check and exit. snarkjs load exports only the VK, prove includes further decoding. Profiling uses separate instrumented binaries.",
+    "cases": [
+      {
+        "name": "eddsa_poseidon_original",
+        "curve": "bn128",
+        "protocol": "groth16",
+        "constraints": 7602,
+        "domain": 8192,
+        "key_sha256": "d9502c54cc44b32d5c81360fadccbd650ec48b51cc6e114ae9af3f08ac17afaf",
+        "witness_sha256": "01dcd63a8bc2fa7e212228242224367cddbcb99981afbc4123d09408a635c3bc",
+        "samples": {
+          "before": [
+            {
+              "load": 677.6504,
+              "prove": 540.2118,
+              "verify": 3.9631,
+              "total": 1221.8253,
+              "wall": 1249.8345
+            },
+            {
+              "load": 675.3029,
+              "prove": 544.5378,
+              "verify": 5.0527,
+              "total": 1224.8934,
+              "wall": 1251.7717
+            },
+            {
+              "load": 657.3266,
+              "prove": 570.2588,
+              "verify": 4.0842,
+              "total": 1231.6696,
+              "wall": 1262.8567
+            },
+            {
+              "load": 659.8055,
+              "prove": 535.8507000000001,
+              "verify": 4.5399,
+              "total": 1200.1961000000001,
+              "wall": 1228.8941
+            },
+            {
+              "load": 657.4678,
+              "prove": 547.1023,
+              "verify": 4.0992,
+              "total": 1208.6693,
+              "wall": 1235.2208
+            }
+          ],
+          "native": [
+            {
+              "load": 644.4986,
+              "prove": 509.0595,
+              "verify": 3.8673,
+              "total": 1157.4254,
+              "wall": 1188.3088
+            },
+            {
+              "load": 647.0299,
+              "prove": 509.3326,
+              "verify": 3.94,
+              "total": 1160.3025,
+              "wall": 1190.6643
+            },
+            {
+              "load": 656.0299,
+              "prove": 524.4902000000001,
+              "verify": 3.8501999999999996,
+              "total": 1184.3703,
+              "wall": 1212.4512
+            },
+            {
+              "load": 662.0942,
+              "prove": 512.4533,
+              "verify": 3.8731999999999998,
+              "total": 1178.4207000000001,
+              "wall": 1207.5675
+            },
+            {
+              "load": 658.3328,
+              "prove": 526.6750999999999,
+              "verify": 4.610399999999999,
+              "total": 1189.6182999999999,
+              "wall": 1222.3534
+            }
+          ],
+          "snarkjs": [
+            {
+              "load": 5.026800000000009,
+              "prove": 216.45,
+              "verify": 7.761099999999999,
+              "total": 229.2379,
+              "wall": 724.0726
+            },
+            {
+              "load": 4.52940000000001,
+              "prove": 217.8925,
+              "verify": 7.570599999999956,
+              "total": 229.99249999999998,
+              "wall": 710.8906
+            },
+            {
+              "load": 4.670099999999991,
+              "prove": 210.71230000000003,
+              "verify": 7.40809999999999,
+              "total": 222.7905,
+              "wall": 711.6771
+            },
+            {
+              "load": 4.747100000000017,
+              "prove": 217.1863,
+              "verify": 7.348599999999976,
+              "total": 229.28199999999998,
+              "wall": 712.5691
+            },
+            {
+              "load": 4.6464,
+              "prove": 215.52710000000002,
+              "verify": 6.813199999999995,
+              "total": 226.9867,
+              "wall": 722.085
+            }
+          ]
+        },
+        "sha256": "f9bc9968ffe8a5a7e6d363405e47cc9eff617a942f2d2bebf2918c687754a7f2",
+        "median_ms": {
+          "before": {
+            "load": 659.8055,
+            "prove": 544.5378,
+            "verify": 4.0992,
+            "total": 1221.8253,
+            "wall": 1249.8345
+          },
+          "native": {
+            "load": 656.0299,
+            "prove": 512.4533,
+            "verify": 3.8731999999999998,
+            "total": 1178.4207000000001,
+            "wall": 1207.5675
+          },
+          "snarkjs": {
+            "load": 4.670099999999991,
+            "prove": 216.45,
+            "verify": 7.40809999999999,
+            "total": 229.2379,
+            "wall": 712.5691
+          }
+        }
+      },
+      {
+        "name": "poseidon_merkle_d8",
+        "curve": "bn128",
+        "protocol": "groth16",
+        "constraints": 2601,
+        "domain": 4096,
+        "key_sha256": "42e8dcff18e650253b5752d415870c3ec48393fc7221c1df38d13f2502e849e8",
+        "witness_sha256": "ccea06ee9580a7140f4a2be1c3b22048473bf819ab448643938e51ee40d407af",
+        "samples": {
+          "before": [
+            {
+              "load": 175.3941,
+              "prove": 257.66159999999996,
+              "verify": 4.0602,
+              "total": 437.11589999999995,
+              "wall": 462.3596
+            },
+            {
+              "load": 182.6531,
+              "prove": 256.7744,
+              "verify": 4.0804,
+              "total": 443.5079,
+              "wall": 468.6204
+            },
+            {
+              "load": 182.0655,
+              "prove": 262.1797,
+              "verify": 4.0607999999999995,
+              "total": 448.306,
+              "wall": 477.6605
+            },
+            {
+              "load": 187.8979,
+              "prove": 259.88480000000004,
+              "verify": 4.566,
+              "total": 452.3487,
+              "wall": 482.6293
+            },
+            {
+              "load": 179.0379,
+              "prove": 261.5358,
+              "verify": 3.9588,
+              "total": 444.5325,
+              "wall": 470.5525
+            }
+          ],
+          "native": [
+            {
+              "load": 178.4824,
+              "prove": 243.64479999999998,
+              "verify": 3.9909999999999997,
+              "total": 426.1182,
+              "wall": 453.2313
+            },
+            {
+              "load": 177.37240000000003,
+              "prove": 243.44310000000002,
+              "verify": 3.8216,
+              "total": 424.63710000000003,
+              "wall": 451.8625
+            },
+            {
+              "load": 176.5284,
+              "prove": 249.1889,
+              "verify": 4.660400000000001,
+              "total": 430.3777,
+              "wall": 453.9705
+            },
+            {
+              "load": 176.4903,
+              "prove": 250.2781,
+              "verify": 4.3074,
+              "total": 431.07579999999996,
+              "wall": 454.7444
+            },
+            {
+              "load": 182.39860000000002,
+              "prove": 241.7755,
+              "verify": 3.8256000000000006,
+              "total": 427.9997,
+              "wall": 454.1948
+            }
+          ],
+          "snarkjs": [
+            {
+              "load": 4.835800000000006,
+              "prove": 122.1465,
+              "verify": 6.969100000000026,
+              "total": 133.95140000000004,
+              "wall": 642.6573
+            },
+            {
+              "load": 4.620800000000003,
+              "prove": 106.9608,
+              "verify": 7.282899999999984,
+              "total": 118.86449999999999,
+              "wall": 603.384
+            },
+            {
+              "load": 4.762799999999999,
+              "prove": 112.9837,
+              "verify": 7.257200000000012,
+              "total": 125.00370000000001,
+              "wall": 622.3582
+            },
+            {
+              "load": 5.013000000000034,
+              "prove": 114.9796,
+              "verify": 8.251899999999978,
+              "total": 128.24450000000002,
+              "wall": 633.0397
+            },
+            {
+              "load": 4.765699999999981,
+              "prove": 111.00489999999999,
+              "verify": 6.667700000000025,
+              "total": 122.4383,
+              "wall": 604.9478
+            }
+          ]
+        },
+        "sha256": "1d75628a4cdbab77400ce0d9b79f365e0897f59533eb732ac5925129abf9c9f4",
+        "median_ms": {
+          "before": {
+            "load": 182.0655,
+            "prove": 259.88480000000004,
+            "verify": 4.0607999999999995,
+            "total": 444.5325,
+            "wall": 470.5525
+          },
+          "native": {
+            "load": 177.37240000000003,
+            "prove": 243.64479999999998,
+            "verify": 3.9909999999999997,
+            "total": 427.9997,
+            "wall": 453.9705
+          },
+          "snarkjs": {
+            "load": 4.765699999999981,
+            "prove": 112.9837,
+            "verify": 7.257200000000012,
+            "total": 125.00370000000001,
+            "wall": 622.3582
+          }
+        }
+      },
+      {
+        "name": "poseidon_merkle_d8",
+        "curve": "bn128",
+        "protocol": "plonk",
+        "constraints": 2601,
+        "domain": 8192,
+        "key_sha256": "f753e42935f14c2764f9936b524ef4df6a38818e83800de5271ebdae2b23cb3d",
+        "witness_sha256": "ccea06ee9580a7140f4a2be1c3b22048473bf819ab448643938e51ee40d407af",
+        "samples": {
+          "before": [
+            {
+              "load": 390.9839,
+              "prove": 1027.5885,
+              "verify": 3.5481000000000003,
+              "total": 1422.1205,
+              "wall": 1453.1122
+            },
+            {
+              "load": 397.23740000000004,
+              "prove": 1030.0195,
+              "verify": 3.4248999999999996,
+              "total": 1430.6818,
+              "wall": 1463.7861
+            },
+            {
+              "load": 391.059,
+              "prove": 1026.8116,
+              "verify": 3.6239,
+              "total": 1421.4945,
+              "wall": 1453.4406
+            },
+            {
+              "load": 396.1331,
+              "prove": 1033.5128,
+              "verify": 5.2992,
+              "total": 1434.9451,
+              "wall": 1468.2909
+            },
+            {
+              "load": 390.872,
+              "prove": 1038.0679,
+              "verify": 3.5777,
+              "total": 1432.5176000000001,
+              "wall": 1461.5132
+            }
+          ],
+          "native": [
+            {
+              "load": 375.3328,
+              "prove": 969.2463999999999,
+              "verify": 4.1072,
+              "total": 1348.6863999999998,
+              "wall": 1381.9146
+            },
+            {
+              "load": 386.9513,
+              "prove": 996.783,
+              "verify": 3.4421999999999997,
+              "total": 1387.1765,
+              "wall": 1420.5208
+            },
+            {
+              "load": 372.62260000000003,
+              "prove": 984.8637,
+              "verify": 3.411,
+              "total": 1360.8973,
+              "wall": 1393.0769
+            },
+            {
+              "load": 381.4842,
+              "prove": 980.8582000000001,
+              "verify": 3.3861999999999997,
+              "total": 1365.7286000000001,
+              "wall": 1399.709
+            },
+            {
+              "load": 377.34159999999997,
+              "prove": 994.8058,
+              "verify": 3.5252,
+              "total": 1375.6725999999999,
+              "wall": 1406.9317
+            }
+          ],
+          "snarkjs": [
+            {
+              "load": 1.5218999999999596,
+              "prove": 2490.3541999999998,
+              "verify": 9.668100000000322,
+              "total": 2501.5442000000003,
+              "wall": 3016.6474
+            },
+            {
+              "load": 0.8485999999999763,
+              "prove": 2457.5521,
+              "verify": 11.02539999999999,
+              "total": 2469.4260999999997,
+              "wall": 2972.5959
+            },
+            {
+              "load": 0.947400000000016,
+              "prove": 2471.917,
+              "verify": 10.106500000000324,
+              "total": 2482.9709000000003,
+              "wall": 2988.4906
+            },
+            {
+              "load": 0.931900000000013,
+              "prove": 2372.6052,
+              "verify": 10.38740000000007,
+              "total": 2383.9245,
+              "wall": 2891.4379
+            },
+            {
+              "load": 0.9170000000000016,
+              "prove": 2527.4781000000003,
+              "verify": 9.826799999999821,
+              "total": 2538.2219,
+              "wall": 3049.436
+            }
+          ]
+        },
+        "sha256": "7df932a0331ff22a1cd454ab768e4b63862fbb91691474825c60d116517cfdd1",
+        "median_ms": {
+          "before": {
+            "load": 391.059,
+            "prove": 1030.0195,
+            "verify": 3.5777,
+            "total": 1430.6818,
+            "wall": 1461.5132
+          },
+          "native": {
+            "load": 377.34159999999997,
+            "prove": 984.8637,
+            "verify": 3.4421999999999997,
+            "total": 1365.7286000000001,
+            "wall": 1399.709
+          },
+          "snarkjs": {
+            "load": 0.931900000000013,
+            "prove": 2471.917,
+            "verify": 10.106500000000324,
+            "total": 2482.9709000000003,
+            "wall": 2988.4906
+          }
+        }
+      },
+      {
+        "name": "bls_poseidon_merkle_d8",
+        "curve": "bls12381",
+        "protocol": "groth16",
+        "constraints": 3497,
+        "domain": 4096,
+        "key_sha256": "f4d22c9cf1b784e877637ed29c60425b7a5c88af4063da7f0e258bc87e26d178",
+        "witness_sha256": "5e152b8816b1ef9f8a63956e18ace4769b159e7f5f5ec98c941bebba3879eb3e",
+        "samples": {
+          "before": [
+            {
+              "load": 1591.3268,
+              "prove": 496.69160000000005,
+              "verify": 7.8317000000000005,
+              "total": 2095.8501,
+              "wall": 2126.4347
+            },
+            {
+              "load": 1559.6801,
+              "prove": 506.077,
+              "verify": 5.5743,
+              "total": 2071.3314,
+              "wall": 2100.1276
+            },
+            {
+              "load": 1579.5725,
+              "prove": 497.96889999999996,
+              "verify": 5.5738,
+              "total": 2083.1151999999997,
+              "wall": 2108.8935
+            },
+            {
+              "load": 1562.5795,
+              "prove": 492.0284,
+              "verify": 5.7181999999999995,
+              "total": 2060.3261,
+              "wall": 2086.9296
+            },
+            {
+              "load": 1571.387,
+              "prove": 495.2385,
+              "verify": 6.485,
+              "total": 2073.1105,
+              "wall": 2099.427
+            }
+          ],
+          "native": [
+            {
+              "load": 1509.7533999999998,
+              "prove": 472.72180000000003,
+              "verify": 5.411899999999999,
+              "total": 1987.8871,
+              "wall": 2015.1048
+            },
+            {
+              "load": 1535.2883,
+              "prove": 481.4093,
+              "verify": 5.129599999999999,
+              "total": 2021.8272,
+              "wall": 2048.8729
+            },
+            {
+              "load": 1516.5102,
+              "prove": 466.3883,
+              "verify": 5.3892999999999995,
+              "total": 1988.2878,
+              "wall": 2018.6814
+            },
+            {
+              "load": 1520.7162999999998,
+              "prove": 460.4392,
+              "verify": 7.1073,
+              "total": 1988.2627999999997,
+              "wall": 2014.8228
+            },
+            {
+              "load": 1504.5097,
+              "prove": 476.1679,
+              "verify": 5.435599999999999,
+              "total": 1986.1132,
+              "wall": 2011.1172
+            }
+          ],
+          "snarkjs": [
+            {
+              "load": 5.034600000000012,
+              "prove": 167.69979999999998,
+              "verify": 7.835100000000011,
+              "total": 180.5695,
+              "wall": 750.701
+            },
+            {
+              "load": 5.045900000000017,
+              "prove": 168.83819999999997,
+              "verify": 8.082899999999995,
+              "total": 181.96699999999998,
+              "wall": 735.6381
+            },
+            {
+              "load": 5.335800000000006,
+              "prove": 164.8001,
+              "verify": 7.787899999999979,
+              "total": 177.92379999999997,
+              "wall": 750.4235
+            },
+            {
+              "load": 5.2205000000000155,
+              "prove": 158.76819999999998,
+              "verify": 7.7690000000000055,
+              "total": 171.7577,
+              "wall": 745.3636
+            },
+            {
+              "load": 5.227000000000032,
+              "prove": 171.4121,
+              "verify": 7.763699999999972,
+              "total": 184.4028,
+              "wall": 770.4096
+            }
+          ]
+        },
+        "sha256": "479055a7c81fe96f3421cd42518f35f942e7ec741058b262972db66fb1f65630",
+        "median_ms": {
+          "before": {
+            "load": 1571.387,
+            "prove": 496.69160000000005,
+            "verify": 5.7181999999999995,
+            "total": 2073.1105,
+            "wall": 2100.1276
+          },
+          "native": {
+            "load": 1516.5102,
+            "prove": 472.72180000000003,
+            "verify": 5.411899999999999,
+            "total": 1988.2627999999997,
+            "wall": 2015.1048
+          },
+          "snarkjs": {
+            "load": 5.2205000000000155,
+            "prove": 167.69979999999998,
+            "verify": 7.787899999999979,
+            "total": 180.5695,
+            "wall": 750.4235
+          }
+        }
+      },
+      {
+        "name": "bls_poseidon_merkle_d8",
+        "curve": "bls12381",
+        "protocol": "plonk",
+        "constraints": 3497,
+        "domain": 8192,
+        "key_sha256": "ff1f1ce49f6fb94810de49bb0b6880752259a4be90b3ba052b89f50f26ad95e3",
+        "witness_sha256": "5e152b8816b1ef9f8a63956e18ace4769b159e7f5f5ec98c941bebba3879eb3e",
+        "samples": {
+          "before": [
+            {
+              "load": 1480.3401000000001,
+              "prove": 1824.5131000000001,
+              "verify": 9.031,
+              "total": 3313.8842000000004,
+              "wall": 3352.4629
+            },
+            {
+              "load": 1482.9273,
+              "prove": 1806.0041,
+              "verify": 10.5509,
+              "total": 3299.4823,
+              "wall": 3338.1921
+            },
+            {
+              "load": 1460.8799,
+              "prove": 1837.3504,
+              "verify": 7.9262,
+              "total": 3306.1565,
+              "wall": 3338.3565
+            },
+            {
+              "load": 1442.9812,
+              "prove": 1848.5753,
+              "verify": 7.869599999999999,
+              "total": 3299.4261,
+              "wall": 3330.7745
+            },
+            {
+              "load": 1502.3062,
+              "prove": 1894.1326999999999,
+              "verify": 7.9204,
+              "total": 3404.3593,
+              "wall": 3437.0703
+            }
+          ],
+          "native": [
+            {
+              "load": 1427.3195,
+              "prove": 1755.867,
+              "verify": 8.719100000000001,
+              "total": 3191.9056,
+              "wall": 3223.778
+            },
+            {
+              "load": 1418.245,
+              "prove": 1785.0353,
+              "verify": 10.007800000000001,
+              "total": 3213.2880999999998,
+              "wall": 3246.0988
+            },
+            {
+              "load": 1416.929,
+              "prove": 1773.2483,
+              "verify": 10.154200000000001,
+              "total": 3200.3315000000002,
+              "wall": 3233.7225
+            },
+            {
+              "load": 1418.368,
+              "prove": 1821.5636,
+              "verify": 7.910900000000001,
+              "total": 3247.8424999999997,
+              "wall": 3279.5002
+            },
+            {
+              "load": 1424.2087000000001,
+              "prove": 1815.7793000000001,
+              "verify": 7.885599999999999,
+              "total": 3247.8736000000004,
+              "wall": 3279.5167
+            }
+          ],
+          "snarkjs": [
+            {
+              "load": 0.9266000000000076,
+              "prove": 2631.7022,
+              "verify": 16.05769999999984,
+              "total": 2648.6865,
+              "wall": 3265.5807
+            },
+            {
+              "load": 0.9300999999999817,
+              "prove": 2672.8277,
+              "verify": 15.659900000000107,
+              "total": 2689.4177,
+              "wall": 3281.8927
+            },
+            {
+              "load": 0.8774999999999977,
+              "prove": 2661.8343000000004,
+              "verify": 16.76359999999977,
+              "total": 2679.4754000000003,
+              "wall": 3270.5691
+            },
+            {
+              "load": 0.8857000000000426,
+              "prove": 2695.7241,
+              "verify": 17.16489999999976,
+              "total": 2713.7747,
+              "wall": 3296.0282
+            },
+            {
+              "load": 0.9334999999999809,
+              "prove": 2691.1074000000003,
+              "verify": 17.73389999999972,
+              "total": 2709.7748,
+              "wall": 3288.1233
+            }
+          ]
+        },
+        "sha256": "33b889a6a49a40e9a5afbc63d3697d4b2adb1af8c61af08b82229e474b8dbc2d",
+        "median_ms": {
+          "before": {
+            "load": 1480.3401000000001,
+            "prove": 1837.3504,
+            "verify": 7.9262,
+            "total": 3306.1565,
+            "wall": 3338.3565
+          },
+          "native": {
+            "load": 1418.368,
+            "prove": 1785.0353,
+            "verify": 8.719100000000001,
+            "total": 3213.2880999999998,
+            "wall": 3246.0988
+          },
+          "snarkjs": {
+            "load": 0.9266000000000076,
+            "prove": 2672.8277,
+            "verify": 16.76359999999977,
+            "total": 2689.4177,
+            "wall": 3281.8927
+          }
+        }
+      }
+    ],
+    "node": "v24.14.1",
+    "moon": "moon 0.1.20261218 (6ec65ea 2026-12-18)",
+    "moonc": "v1.0.0-rc3+59b6157b9 (2026-12-22)",
+    "snarkjs": "0.7.4"
+  },
+  "circom": {
+    "version": "2.2.3",
+    "asset": "circom-windows-amd64.exe",
+    "sha256": "e43f132ee6f0aa79b705beceb59c2a7e6a54d7bdeab917ca34e9fc1951d185e1",
+    "cases": [
+      {
+        "name": "member",
+        "curve": "bn128",
+        "protocol": "groth16",
+        "constraints": 5222,
+        "wires": 5234,
+        "domain": 8192,
+        "evm": {
+          "negativeRejected": 8,
+          "protocol": "groth16",
+          "runtimeBytes": 1685,
+          "verifyGas": 209303,
+          "createGas": 337372
+        },
+        "key": "member-groth16.zkey",
+        "key_sha256": "0949543cadbdb746925b024d30802cf8ba4bbdb8bed6349ec3c4fbb216c94834",
+        "witness": "member-groth16.wtns",
+        "witness_sha256": "72aa7f85f7c9b25008f0954d669cf0db76190d2d1d33cf00387c48ec79fc1274",
+        "public": [
+          "11558050556572039810051660935135465292962442415720373727300382401478873674825",
+          "14359344278060065768837532269376546032860175139256682006559403025526001326641",
+          "42"
+        ],
+        "native_r1cs": true,
+        "r1cs_sha256": "c4e81914fe3de68dad438a06cb93e002603ef61b5d23340f559edcd2e6997401",
+        "reverse": true,
+        "snarkjs_rejected": 4,
+        "native_rejected": 4,
+        "witness_calculator_sha256": "cc2d37b2cff2a589dd86f8636f1a1dc9fe4a854550b021aa0cea2e235d14e942"
+      },
+      {
+        "name": "member",
+        "curve": "bn128",
+        "protocol": "plonk",
+        "constraints": 5222,
+        "wires": 5234,
+        "domain": 8192,
+        "gates": 7183,
+        "evm": {
+          "negativeRejected": 21,
+          "protocol": "plonk",
+          "runtimeBytes": 6160,
+          "verifyGas": 291543,
+          "createGas": 1233279
+        },
+        "key": "member-plonk.zkey",
+        "key_sha256": "c8dca40a74a4e946907c2c7f759f17f177f80c7d9f89834ac26d9ea85097c04e",
+        "witness": "member-plonk.wtns",
+        "witness_sha256": "72aa7f85f7c9b25008f0954d669cf0db76190d2d1d33cf00387c48ec79fc1274",
+        "public": [
+          "11558050556572039810051660935135465292962442415720373727300382401478873674825",
+          "14359344278060065768837532269376546032860175139256682006559403025526001326641",
+          "42"
+        ],
+        "native_r1cs": true,
+        "r1cs_sha256": "c4e81914fe3de68dad438a06cb93e002603ef61b5d23340f559edcd2e6997401",
+        "reverse": true,
+        "snarkjs_rejected": 4,
+        "native_rejected": 4,
+        "witness_calculator_sha256": "cc2d37b2cff2a589dd86f8636f1a1dc9fe4a854550b021aa0cea2e235d14e942"
+      },
+      {
+        "name": "balance",
+        "curve": "bn128",
+        "protocol": "groth16",
+        "constraints": 715,
+        "wires": 716,
+        "domain": 1024,
+        "evm": {
+          "negativeRejected": 7,
+          "protocol": "groth16",
+          "runtimeBytes": 1493,
+          "verifyGas": 202835,
+          "createGas": 298935
+        },
+        "key": "balance-groth16.zkey",
+        "key_sha256": "ac2e21843a669adb9f4e7c732520e2b51f0acf6834a3b7c8ef0dc9a271aa9a47",
+        "witness": "balance-groth16.wtns",
+        "witness_sha256": "ed8867e8a02f6d7cd9d565245f1037260e38595a2eced7da9738c3a6cc7238ce",
+        "public": [
+          "14444693569442910735966612943681233215899397284736145844441961612109260051618",
+          "2000"
+        ],
+        "native_r1cs": true,
+        "r1cs_sha256": "0be6641c394f333c0232fb47c35a6b2190c06d2ed5be1f256d3a0b6875800375",
+        "reverse": true,
+        "snarkjs_rejected": 3,
+        "native_rejected": 3,
+        "witness_calculator_sha256": "cc2d37b2cff2a589dd86f8636f1a1dc9fe4a854550b021aa0cea2e235d14e942"
+      },
+      {
+        "name": "balance",
+        "curve": "bn128",
+        "protocol": "plonk",
+        "constraints": 715,
+        "wires": 716,
+        "domain": 2048,
+        "gates": 1098,
+        "evm": {
+          "negativeRejected": 20,
+          "protocol": "plonk",
+          "runtimeBytes": 6163,
+          "verifyGas": 288526,
+          "createGas": 1233879
+        },
+        "key": "balance-plonk.zkey",
+        "key_sha256": "408417f9c61bf59c0ab5ff320c8fa4c7d3267178da1df992449c1d00241ce093",
+        "witness": "balance-plonk.wtns",
+        "witness_sha256": "ed8867e8a02f6d7cd9d565245f1037260e38595a2eced7da9738c3a6cc7238ce",
+        "public": [
+          "14444693569442910735966612943681233215899397284736145844441961612109260051618",
+          "2000"
+        ],
+        "native_r1cs": true,
+        "r1cs_sha256": "0be6641c394f333c0232fb47c35a6b2190c06d2ed5be1f256d3a0b6875800375",
+        "reverse": true,
+        "snarkjs_rejected": 3,
+        "native_rejected": 3,
+        "witness_calculator_sha256": "cc2d37b2cff2a589dd86f8636f1a1dc9fe4a854550b021aa0cea2e235d14e942"
+      },
+      {
+        "name": "spend",
+        "curve": "bls12381",
+        "protocol": "groth16",
+        "constraints": 1038,
+        "wires": 1042,
+        "domain": 2048,
+        "evm": {
+          "curve": "bls12381",
+          "protocol": "groth16",
+          "runtimeBytes": 2351,
+          "createGas": 470703,
+          "verifyGas": 201684,
+          "negativeRejected": 20
+        },
+        "key": "spend-groth16.zkey",
+        "key_sha256": "b5e0fee27611572cb8ac0f96d299273a634a86daeb7886f3dba5a5ae4ca706bd",
+        "witness": "spend-groth16.wtns",
+        "witness_sha256": "5eb4044da81e01689922182d3e53b0f0d55fd9085c652744beebbeae3cb1b7aa",
+        "public": [
+          "21410603137803100146674580279554240863809507520444271273987234079209564732193",
+          "27132041461548412309413061627121045877789375547001600663160265933511212517252",
+          "42"
+        ],
+        "native_r1cs": true,
+        "r1cs_sha256": "058ba17c8bef1f1aa4dc2e08e0ab2e2bcbb53476e9a5cf5ae77f3cfbd3b19e8d",
+        "reverse": true,
+        "snarkjs_rejected": 4,
+        "native_rejected": 4,
+        "witness_calculator_sha256": "cc2d37b2cff2a589dd86f8636f1a1dc9fe4a854550b021aa0cea2e235d14e942"
+      },
+      {
+        "name": "spend",
+        "curve": "bls12381",
+        "protocol": "plonk",
+        "constraints": 1038,
+        "wires": 1042,
+        "domain": 2048,
+        "gates": 1431,
+        "evm": {
+          "curve": "bls12381",
+          "protocol": "plonk",
+          "runtimeBytes": 7751,
+          "createGas": 1551822,
+          "verifyGas": 324454,
+          "negativeRejected": 28
+        },
+        "key": "spend-plonk.zkey",
+        "key_sha256": "4aa8f91ca2881725ef6457f64b62c9b7f13af37198b0e4b7f6f16c13b01c1047",
+        "witness": "spend-plonk.wtns",
+        "witness_sha256": "5eb4044da81e01689922182d3e53b0f0d55fd9085c652744beebbeae3cb1b7aa",
+        "public": [
+          "21410603137803100146674580279554240863809507520444271273987234079209564732193",
+          "27132041461548412309413061627121045877789375547001600663160265933511212517252",
+          "42"
+        ],
+        "native_r1cs": true,
+        "r1cs_sha256": "058ba17c8bef1f1aa4dc2e08e0ab2e2bcbb53476e9a5cf5ae77f3cfbd3b19e8d",
+        "reverse": true,
+        "snarkjs_rejected": 4,
+        "native_rejected": 4,
+        "witness_calculator_sha256": "cc2d37b2cff2a589dd86f8636f1a1dc9fe4a854550b021aa0cea2e235d14e942"
+      }
+    ],
+    "invalid_witness_rejected": [
+      "non-boolean direction",
+      "insufficient balance"
+    ]
+  },
+  "profiles": {
+    "base": {
+      "eddsa_poseidon_original-groth16.zkey": {
+        "stages": {
+          "parse": 11.4179,
+          "prove_other": 9.4689,
+          "encode": 0.0722,
+          "curve": 5.9075,
+          "g1": 0.0,
+          "g2": 647.4456,
+          "msm": 514.6906,
+          "fft": 19.6556,
+          "check_msm": 0.0,
+          "check_fft": 0.0
+        },
+        "load": 664.7744,
+        "prove": 543.8162,
+        "verify": 4.926699999999999,
+        "sha256": "f9bc9968ffe8a5a7e6d363405e47cc9eff617a942f2d2bebf2918c687754a7f2"
+      },
+      "poseidon_merkle_d8-groth16.zkey": {
+        "stages": {
+          "parse": 3.2923,
+          "prove_other": 3.6854,
+          "encode": 0.0705,
+          "curve": 2.1496,
+          "g1": 0.0,
+          "g2": 172.8621,
+          "msm": 244.0056,
+          "fft": 9.6626,
+          "check_msm": 0.0,
+          "check_fft": 0.0
+        },
+        "load": 178.30679999999998,
+        "prove": 257.3549,
+        "verify": 4.126600000000001,
+        "sha256": "1d75628a4cdbab77400ce0d9b79f365e0897f59533eb732ac5925129abf9c9f4"
+      },
+      "poseidon_merkle_d8-plonk.zkey": {
+        "stages": {
+          "parse": 54.0695,
+          "prove_other": 61.9813,
+          "encode": 0.2052,
+          "curve": 2.4138,
+          "g1": 0.0,
+          "g2": 0.394,
+          "msm": 856.6391,
+          "fft": 91.2048,
+          "check_msm": 192.1709,
+          "check_fft": 137.5826
+        },
+        "load": 386.6325,
+        "prove": 1009.8267000000001,
+        "verify": 3.5588,
+        "sha256": "7df932a0331ff22a1cd454ab768e4b63862fbb91691474825c60d116517cfdd1"
+      },
+      "bls_poseidon_merkle_d8-groth16.zkey": {
+        "stages": {
+          "parse": 7.8909,
+          "prove_other": 5.2803,
+          "encode": 0.0266,
+          "curve": 5.0373,
+          "g1": 1271.3462,
+          "g2": 198.0888,
+          "msm": 457.4802,
+          "fft": 10.1863,
+          "check_msm": 0.0,
+          "check_fft": 0.0
+        },
+        "load": 1482.3643,
+        "prove": 472.94789999999995,
+        "verify": 5.5018,
+        "sha256": "479055a7c81fe96f3421cd42518f35f942e7ec741058b262972db66fb1f65630"
+      },
+      "bls_poseidon_merkle_d8-plonk.zkey": {
+        "stages": {
+          "parse": 53.0138,
+          "prove_other": 70.4156,
+          "encode": 0.1164,
+          "curve": 2.6294,
+          "g1": 844.1931,
+          "g2": 0.441,
+          "msm": 1592.6192,
+          "fft": 100.3854,
+          "check_msm": 356.7151,
+          "check_fft": 153.414
+        },
+        "load": 1410.4080999999999,
+        "prove": 1763.4214,
+        "verify": 8.225100000000001,
+        "sha256": "33b889a6a49a40e9a5afbc63d3697d4b2adb1af8c61af08b82229e474b8dbc2d"
+      }
+    },
+    "z19": {
+      "eddsa_poseidon_original-groth16.zkey": {
+        "stages": {
+          "parse": 10.8402,
+          "prove_other": 8.1579,
+          "encode": 0.0854,
+          "curve": 5.9142,
+          "g1": 0.0,
+          "g2": 644.7259,
+          "msm": 488.2897,
+          "fft": 19.1329,
+          "check_msm": 0.0,
+          "check_fft": 0.0
+        },
+        "load": 661.4826999999999,
+        "prove": 515.5818,
+        "verify": 4.044,
+        "sha256": "f9bc9968ffe8a5a7e6d363405e47cc9eff617a942f2d2bebf2918c687754a7f2"
+      },
+      "poseidon_merkle_d8-groth16.zkey": {
+        "stages": {
+          "parse": 3.1909,
+          "prove_other": 3.328,
+          "encode": 0.0732,
+          "curve": 2.1388,
+          "g1": 0.0,
+          "g2": 165.9161,
+          "msm": 235.1888,
+          "fft": 8.7391,
+          "check_msm": 0.0,
+          "check_fft": 0.0
+        },
+        "load": 171.24809999999997,
+        "prove": 247.258,
+        "verify": 4.097300000000001,
+        "sha256": "1d75628a4cdbab77400ce0d9b79f365e0897f59533eb732ac5925129abf9c9f4"
+      },
+      "poseidon_merkle_d8-plonk.zkey": {
+        "stages": {
+          "parse": 53.4142,
+          "prove_other": 63.1216,
+          "encode": 0.2103,
+          "curve": 2.4313,
+          "g1": 0.0,
+          "g2": 0.3887,
+          "msm": 801.1767,
+          "fft": 87.6452,
+          "check_msm": 182.5146,
+          "check_fft": 131.4626
+        },
+        "load": 370.21290000000005,
+        "prove": 951.9449000000001,
+        "verify": 4.228899999999999,
+        "sha256": "7df932a0331ff22a1cd454ab768e4b63862fbb91691474825c60d116517cfdd1"
+      },
+      "bls_poseidon_merkle_d8-groth16.zkey": {
+        "stages": {
+          "parse": 6.9935,
+          "prove_other": 4.7693,
+          "encode": 0.0256,
+          "curve": 4.8298,
+          "g1": 1281.5719,
+          "g2": 201.2732,
+          "msm": 442.9493,
+          "fft": 10.3535,
+          "check_msm": 0.0,
+          "check_fft": 0.0
+        },
+        "load": 1494.6712,
+        "prove": 458.0732,
+        "verify": 5.2399,
+        "sha256": "479055a7c81fe96f3421cd42518f35f942e7ec741058b262972db66fb1f65630"
+      },
+      "bls_poseidon_merkle_d8-plonk.zkey": {
+        "stages": {
+          "parse": 51.5176,
+          "prove_other": 67.473,
+          "encode": 0.1069,
+          "curve": 2.3718,
+          "g1": 815.0371,
+          "g2": 0.4319,
+          "msm": 1480.086,
+          "fft": 97.8463,
+          "check_msm": 328.5831,
+          "check_fft": 142.7425
+        },
+        "load": 1340.6845,
+        "prove": 1645.4065,
+        "verify": 10.1065,
+        "sha256": "33b889a6a49a40e9a5afbc63d3697d4b2adb1af8c61af08b82229e474b8dbc2d"
+      }
+    }
+  },
+  "ablation": {
+    "bn128-groth16-mask": {
+      "base": [
+        {
+          "load": 680.1083000000001,
+          "prove": 542.9507,
+          "verify": 4.0941
+        },
+        {
+          "load": 653.2787,
+          "prove": 532.9417,
+          "verify": 3.9703999999999997
+        },
+        {
+          "load": 644.9623,
+          "prove": 523.3995,
+          "verify": 3.9665000000000004
+        }
+      ],
+      "mask": [
+        {
+          "load": 654.6015,
+          "prove": 529.934,
+          "verify": 4.0669
+        },
+        {
+          "load": 658.7185,
+          "prove": 510.1255,
+          "verify": 3.8882000000000003
+        },
+        {
+          "load": 637.3997,
+          "prove": 498.62359999999995,
+          "verify": 3.8699
+        }
+      ]
+    },
+    "bls12381-groth16-mask": {
+      "base": [
+        {
+          "load": 1505.5353,
+          "prove": 465.9374,
+          "verify": 5.6292
+        },
+        {
+          "load": 1493.6126000000002,
+          "prove": 471.022,
+          "verify": 5.5205
+        },
+        {
+          "load": 1498.6826999999998,
+          "prove": 466.9443,
+          "verify": 5.5747
+        }
+      ],
+      "mask": [
+        {
+          "load": 1454.8463000000002,
+          "prove": 453.5346,
+          "verify": 5.0374
+        },
+        {
+          "load": 1433.9985,
+          "prove": 442.2238,
+          "verify": 6.8566
+        },
+        {
+          "load": 1443.2065999999998,
+          "prove": 451.356,
+          "verify": 5.1335
+        }
+      ]
+    },
+    "bn128-groth16-field": {
+      "mask": [
+        {
+          "load": 651.2431,
+          "prove": 519.1038,
+          "verify": 3.9015999999999997
+        },
+        {
+          "load": 647.3917,
+          "prove": 516.2638000000001,
+          "verify": 3.9718
+        },
+        {
+          "load": 646.3947,
+          "prove": 517.3465000000001,
+          "verify": 4.0007
+        }
+      ],
+      "field": [
+        {
+          "load": 664.0613,
+          "prove": 527.478,
+          "verify": 4.1107
+        },
+        {
+          "load": 646.8528,
+          "prove": 526.8181,
+          "verify": 4.103400000000001
+        },
+        {
+          "load": 660.0608000000001,
+          "prove": 522.6515,
+          "verify": 4.0309
+        }
+      ]
+    },
+    "bls12381-groth16-field": {
+      "mask": [
+        {
+          "load": 1468.9999000000003,
+          "prove": 461.7203,
+          "verify": 5.5019
+        },
+        {
+          "load": 1445.8599000000002,
+          "prove": 439.1078,
+          "verify": 5.1533
+        },
+        {
+          "load": 1425.7759,
+          "prove": 444.4513,
+          "verify": 5.2011
+        }
+      ],
+      "field": [
+        {
+          "load": 1460.0082000000002,
+          "prove": 438.342,
+          "verify": 5.168699999999999
+        },
+        {
+          "load": 1448.0256000000002,
+          "prove": 441.3865,
+          "verify": 5.4246
+        },
+        {
+          "load": 1417.46,
+          "prove": 441.87620000000004,
+          "verify": 5.136699999999999
+        }
+      ]
+    },
+    "bn128-groth16-group": {
+      "mask": [
+        {
+          "load": 657.0203999999999,
+          "prove": 535.0714,
+          "verify": 4.0529
+        },
+        {
+          "load": 662.4852,
+          "prove": 529.6754,
+          "verify": 4.2706
+        },
+        {
+          "load": 659.1667,
+          "prove": 542.3157,
+          "verify": 5.1935
+        }
+      ],
+      "group": [
+        {
+          "load": 653.0701,
+          "prove": 560.3066,
+          "verify": 5.687
+        },
+        {
+          "load": 662.8266000000001,
+          "prove": 541.7406,
+          "verify": 4.0781
+        },
+        {
+          "load": 653.1501,
+          "prove": 528.4440999999999,
+          "verify": 4.012899999999999
+        }
+      ]
+    },
+    "bls12381-groth16-group": {
+      "mask": [
+        {
+          "load": 1521.4815,
+          "prove": 485.05559999999997,
+          "verify": 6.6143
+        },
+        {
+          "load": 1539.0017,
+          "prove": 477.89110000000005,
+          "verify": 6.3581
+        },
+        {
+          "load": 1537.472,
+          "prove": 486.69079999999997,
+          "verify": 5.2918
+        }
+      ],
+      "group": [
+        {
+          "load": 1570.4845,
+          "prove": 478.477,
+          "verify": 6.778
+        },
+        {
+          "load": 1539.7029,
+          "prove": 496.36789999999996,
+          "verify": 5.4184
+        },
+        {
+          "load": 1552.5842999999998,
+          "prove": 478.1224,
+          "verify": 5.324
+        }
+      ]
+    },
+    "bn128-groth16-mac": {
+      "mask": [
+        {
+          "load": 656.5481,
+          "prove": 525.2213,
+          "verify": 9.427100000000001
+        },
+        {
+          "load": 649.8246,
+          "prove": 512.6827000000001,
+          "verify": 3.9206
+        },
+        {
+          "load": 661.9428,
+          "prove": 533.1541,
+          "verify": 4.403899999999999
+        }
+      ],
+      "mac": [
+        {
+          "load": 672.5636000000001,
+          "prove": 540.47,
+          "verify": 4.1765
+        },
+        {
+          "load": 676.5043,
+          "prove": 541.7996999999999,
+          "verify": 4.162100000000001
+        },
+        {
+          "load": 709.0912000000001,
+          "prove": 556.9746,
+          "verify": 4.157799999999999
+        }
+      ]
+    },
+    "bls12381-groth16-mac": {
+      "mask": [
+        {
+          "load": 1513.7637,
+          "prove": 463.5017,
+          "verify": 10.434
+        },
+        {
+          "load": 1499.7225999999998,
+          "prove": 476.07509999999996,
+          "verify": 5.3725
+        },
+        {
+          "load": 1530.2862,
+          "prove": 483.3365,
+          "verify": 5.5503
+        }
+      ],
+      "mac": [
+        {
+          "load": 1527.6113,
+          "prove": 479.83930000000004,
+          "verify": 5.495
+        },
+        {
+          "load": 1566.6746,
+          "prove": 492.51640000000003,
+          "verify": 5.526599999999999
+        },
+        {
+          "load": 1569.495,
+          "prove": 498.042,
+          "verify": 5.4143
+        }
+      ]
+    },
+    "bn128-groth16-fast": {
+      "mask": [
+        {
+          "load": 659.8133,
+          "prove": 524.7931,
+          "verify": 5.5773
+        },
+        {
+          "load": 627.2864000000001,
+          "prove": 512.0287999999999,
+          "verify": 3.8647
+        },
+        {
+          "load": 642.0414000000001,
+          "prove": 513.5444,
+          "verify": 3.8586
+        }
+      ],
+      "fast": [
+        {
+          "load": 683.5566,
+          "prove": 536.9637,
+          "verify": 6.653899999999999
+        },
+        {
+          "load": 657.8237999999999,
+          "prove": 516.4588,
+          "verify": 4.136400000000001
+        },
+        {
+          "load": 666.9671000000001,
+          "prove": 511.5614000000001,
+          "verify": 4.1259
+        }
+      ]
+    },
+    "bls12381-groth16-fast": {
+      "mask": [
+        {
+          "load": 1439.1396000000002,
+          "prove": 469.802,
+          "verify": 12.698900000000002
+        },
+        {
+          "load": 1442.5352,
+          "prove": 462.5438,
+          "verify": 5.4152
+        },
+        {
+          "load": 1481.4787,
+          "prove": 456.8304,
+          "verify": 5.4274
+        }
+      ],
+      "fast": [
+        {
+          "load": 1502.2284,
+          "prove": 467.5185,
+          "verify": 7.867499999999999
+        },
+        {
+          "load": 1540.287,
+          "prove": 465.8347,
+          "verify": 5.7289
+        },
+        {
+          "load": 1539.7512,
+          "prove": 465.5571,
+          "verify": 5.889799999999999
+        }
+      ]
+    },
+    "bn128-plonk-seed": {
+      "mask": [
+        {
+          "load": 387.42,
+          "prove": 937.6519000000001,
+          "verify": 8.6338
+        },
+        {
+          "load": 360.17310000000003,
+          "prove": 920.2228999999999,
+          "verify": 3.4024
+        },
+        {
+          "load": 368.667,
+          "prove": 923.4727999999999,
+          "verify": 3.4064
+        }
+      ],
+      "seed": [
+        {
+          "load": 349.9957,
+          "prove": 917.0605,
+          "verify": 3.3823999999999996
+        },
+        {
+          "load": 348.27340000000004,
+          "prove": 923.765,
+          "verify": 4.3201
+        },
+        {
+          "load": 349.9548,
+          "prove": 923.2877000000001,
+          "verify": 3.3734
+        }
+      ]
+    },
+    "bls12381-plonk-seed": {
+      "mask": [
+        {
+          "load": 1356.9142000000002,
+          "prove": 1643.758,
+          "verify": 13.612
+        },
+        {
+          "load": 1333.028,
+          "prove": 1622.303,
+          "verify": 6.4860999999999995
+        },
+        {
+          "load": 1352.6569,
+          "prove": 1620.9339000000002,
+          "verify": 9.939
+        }
+      ],
+      "seed": [
+        {
+          "load": 1324.0832,
+          "prove": 1642.5350999999998,
+          "verify": 6.555899999999999
+        },
+        {
+          "load": 1318.5214,
+          "prove": 1638.4142,
+          "verify": 6.5617
+        },
+        {
+          "load": 1382.0943,
+          "prove": 1729.609,
+          "verify": 8.117299999999998
+        }
+      ]
+    },
+    "bn128-groth16-seed": {
+      "mask": [
+        {
+          "load": 637.2084,
+          "prove": 501.18569999999994,
+          "verify": 4.083
+        },
+        {
+          "load": 628.2342,
+          "prove": 508.5447,
+          "verify": 3.9036
+        },
+        {
+          "load": 666.8922000000001,
+          "prove": 504.8224,
+          "verify": 3.8858999999999995
+        }
+      ],
+      "seed": [
+        {
+          "load": 621.1918,
+          "prove": 499.707,
+          "verify": 3.8712
+        },
+        {
+          "load": 629.1047,
+          "prove": 499.3326,
+          "verify": 3.8923999999999994
+        },
+        {
+          "load": 627.3487,
+          "prove": 498.6143,
+          "verify": 3.8678
+        }
+      ]
+    },
+    "bls12381-groth16-seed": {
+      "mask": [
+        {
+          "load": 1426.9071000000001,
+          "prove": 446.7858,
+          "verify": 5.1747
+        },
+        {
+          "load": 1425.1805,
+          "prove": 439.5525,
+          "verify": 5.166600000000001
+        },
+        {
+          "load": 1486.3499,
+          "prove": 462.2992,
+          "verify": 5.1016
+        }
+      ],
+      "seed": [
+        {
+          "load": 1412.1790999999998,
+          "prove": 451.4686,
+          "verify": 5.2515
+        },
+        {
+          "load": 1420.9125,
+          "prove": 454.1988,
+          "verify": 5.251399999999999
+        },
+        {
+          "load": 1453.3918999999999,
+          "prove": 466.78760000000005,
+          "verify": 5.3567
+        }
+      ]
+    },
+    "bn128-plonk-fft": {
+      "mask": [
+        {
+          "load": 375.947,
+          "prove": 958.1644,
+          "verify": 7.5541
+        },
+        {
+          "load": 380.68760000000003,
+          "prove": 961.217,
+          "verify": 3.5111
+        },
+        {
+          "load": 383.81609999999995,
+          "prove": 972.5332,
+          "verify": 3.395
+        }
+      ],
+      "fft": [
+        {
+          "load": 384.9065,
+          "prove": 982.2387000000001,
+          "verify": 3.381
+        },
+        {
+          "load": 366.4935,
+          "prove": 971.3678000000001,
+          "verify": 4.0085
+        },
+        {
+          "load": 362.1966,
+          "prove": 977.3597000000001,
+          "verify": 3.413
+        }
+      ]
+    },
+    "bls12381-plonk-fft": {
+      "mask": [
+        {
+          "load": 1405.8695999999998,
+          "prove": 1754.0387,
+          "verify": 12.5252
+        },
+        {
+          "load": 1409.7218,
+          "prove": 1742.6577000000002,
+          "verify": 7.952400000000001
+        },
+        {
+          "load": 1410.0227000000002,
+          "prove": 1734.1095,
+          "verify": 9.247
+        }
+      ],
+      "fft": [
+        {
+          "load": 1421.6334,
+          "prove": 1737.5342,
+          "verify": 9.1441
+        },
+        {
+          "load": 1402.2432,
+          "prove": 1733.8836,
+          "verify": 7.902100000000001
+        },
+        {
+          "load": 1402.3194,
+          "prove": 1733.3103999999998,
+          "verify": 7.8785
+        }
+      ]
+    }
+  },
   "safety": [
     "Variable-time arithmetic. No constant-time or side-channel protection guarantee.",
     "No independent third-party security audit.",
     "Users must independently authenticate ceremony parameters, verification keys and expected commitments.",
     "Demo witnesses and local setups only. EVM execution gas excludes transaction costs and uses a local VM."
   ],
-  "payload_sha256": "da79d9472b66ca27d64d210da75739e088703ef1cec1ebf63c5ad45883d4733d"
+  "payload_sha256": "261363e34f31f876e6ec91ddf9f4746ec29c6f799b4a0c67d4d1a5a55a321185"
 }
