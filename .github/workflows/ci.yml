@@ -61,7 +61,7 @@ jobs:
           version = "0.2.1"
 
           import {
-            "Sam-Hui-dot/moon-zk@0.8.1",
+            "Sam-Hui-dot/moon-zk@0.9.0",
           }
           EOF
           cat > "$WS/consumer/moon.pkg" << 'EOF'

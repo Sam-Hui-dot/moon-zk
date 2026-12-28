@@ -1,6 +1,6 @@
 # moon-zk Standards Conformance & Interoperability Matrix
 
-[Review guide](JUDGING.md) · Version **0.8.1** published on Mooncakes · [BLS12-381 totals](#bls12-381-oracle-totals) · [Scope boundaries](#known-scope-boundaries)
+[Review guide](JUDGING.md) · Version **0.9.0** published on Mooncakes · [BLS12-381 totals](#bls12-381-oracle-totals) · [Scope boundaries](#known-scope-boundaries)
 
 | Standard / Ecosystem Target | Implemented Scope | Verification Oracle |
 | --- | --- | --- |
@@ -39,7 +39,7 @@ The Z5–Z7 totals, timings and test counts below describe those individual runs
 
 ## Sprint Z18 checked proving and Studio
 
-The core library uses only `moonbitlang/core`. The CLI uses official `moonbitlang/async`. The benchmark recorded `6e22614` as its measured commit. The receipt also identifies the later documentation commit containing the refreshed tables. Performance was measured against `a1d27c1` in a clean checkout with no concurrent verification jobs. The [receipt](verification-receipt.json) keeps full precision and individual samples. These branch results are separate from the 0.8.1 release receipt.
+The core library uses only `moonbitlang/core`. The CLI uses official `moonbitlang/async`. The benchmark recorded `6e22614` as its measured commit. The receipt also identifies the later documentation commit containing the refreshed tables. Performance was measured against `a1d27c1` in a clean checkout with no concurrent verification jobs. The [receipt](verification-receipt.json) keeps full precision and individual samples. Z18 is included in 0.9.0. The [release receipt](release-verification.json) records the package and consumer checks.
 
 ### Reading the comparison
 

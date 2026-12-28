@@ -19,17 +19,17 @@
 | BLS12-381 | 两次串联 Poseidon，868 | Groth16、PLONK | 182,924 / 318,363 (Pectra EIP-2537) |
 | BLS12-381 | 深度 8 Poseidon Merkle，3,497 | Groth16、PLONK | 182,924 / 318,583 (Pectra EIP-2537) |
 
-四条应用电路共用八把 snarkjs 二进制密钥做双向对拍，并在本地 EVM 完成 Groth16 与 PLONK 链上验签闭环（BN254 使用 Shanghai EIP-196/197，BLS12-381 使用 Pectra EIP-2537 `0x0b`/`0x0c`/`0x0f`）。BLS12-381 验证 Gas 已按 EIP-2929 预热所有活跃预编译地址，仅计执行开销。MoonBit 直接读入密钥和见证，双方及本地 EVM 均拒绝篡改的公开输入、证明点、非规范坐标与非子群点。每条曲线各用两个电路、每个电路四份不同的 PLONK 证明做混合批验。当前已发布版本为 0.8.1，包含 Sprint Z17 Pectra EIP-2537 链上验签闭环与 `moon 0.1.20261218` 兼容修复。
+四条应用电路共用八把 snarkjs 二进制密钥做双向对拍，并在本地 EVM 完成 Groth16 与 PLONK 链上验签闭环（BN254 使用 Shanghai EIP-196/197，BLS12-381 使用 Pectra EIP-2537 `0x0b`/`0x0c`/`0x0f`）。BLS12-381 验证 Gas 已按 EIP-2929 预热所有活跃预编译地址，仅计执行开销。MoonBit 直接读入密钥和见证，双方及本地 EVM 均拒绝篡改的公开输入、证明点、非规范坐标与非子群点。每条曲线各用两个电路、每个电路四份不同的 PLONK 证明做混合批验。当前已发布版本为 0.9.0，包含 Z18、Sprint Z17 Pectra EIP-2537 链上验签闭环与 `moon 0.1.20261218` 兼容修复。
 
 Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, with only MoonBit core in the library and official `moonbitlang/async` in the CLI. Both curves support R1CS, Groth16, universal PLONK/KZG and bidirectional proof verification with snarkjs. BN254 also supports Ethereum EIP-196/197. BLS12-381 provides the seven Ethereum Pectra **EIP-2537** precompiles, Deneb **EIP-4844** blob KZG, Fusaka **EIP-7594** PeerDAS cell KZG, RFC 9380 hash-to-G2, and Beacon Chain BLS aggregate signatures with proof of possession. The zero-upload Browser Studio runs proofs on both curves, PeerDAS recovery, the EIP-2537 byte ABI and BLS signatures locally.
 
 - **Live Browser Studio**: https://sam-hui-dot.github.io/moon-zk/
-- `Sam-Hui-dot/moon-zk@0.8.1` is published on [Mooncakes](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk) · [0.8.1 发版回执](docs/release-verification.json)
+- `Sam-Hui-dot/moon-zk@0.9.0` is published on [Mooncakes](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk) · [0.9.0 发版回执](docs/release-verification.json)
 - **License**: Apache-2.0
 
 ## Z18 · 双曲线出证与应用验真
 
-核心库仅依赖 MoonBit core（`moonbitlang/core`），CLI 工具使用官方 `moonbitlang/async`。两条曲线都能读取 snarkjs 密钥、用本地见证出证、交叉验证并导出以太坊合约。Z18 为开发分支结果，已发布的 0.8.1 和线上 Pages 仍按原版本看待。
+核心库仅依赖 MoonBit core（`moonbitlang/core`），CLI 工具使用官方 `moonbitlang/async`。两条曲线都能读取 snarkjs 密钥、用本地见证出证、交叉验证并导出以太坊合约。Mooncakes 0.9.0 已涵盖 Z18。
 
 下表每格为**出证 / 总计**（毫秒）。总计是每轮加载、出证和验证之和的中位数，变化率相对 `a1d27c1`。基线和 Z18 均用 moon 0.1.20261218、moonc v1.0.0-rc3+59b6157b9 构建。在同一台 Windows 11 主机上用 Node 24.14.1 运行 JS 和 Wasm，串行轮换三轮。每个样本用新进程，输入已在内存。snarkjs 加载只计导出 VK，出证时继续解析密钥，MoonBit 加载含完整密钥检查。原始电路和为两种协议归一化的电路分开列出。
 
@@ -73,7 +73,7 @@ Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, wi
 
 ## BLS12-381 Groth16
 
-Version 0.8.1 supports snarkjs 0.7.4 on `bls12381`. Use a matching private witness and a fresh output directory. For a ceremony key, verify both phases with snarkjs and pin the independently authenticated VK before accepting proofs.
+Version 0.9.0 supports snarkjs 0.7.4 on `bls12381`. Use a matching private witness and a fresh output directory. For a ceremony key, verify both phases with snarkjs and pin the independently authenticated VK before accepting proofs.
 
 ```bash
 moon build --target native --release --deny-warn cmd/main
@@ -211,12 +211,12 @@ These are short local runs. For instance, baseline blob verification ranged from
 
 ## Installation & Library Usage
 
-Version `0.8.1` is published on [Mooncakes](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk) ([0.8.1 release receipt](docs/release-verification.json)). The root library depends only on `moonbitlang/core` (the repository CLI additionally uses `moonbitlang/async@0.22.4`).
+Version `0.9.0` is published on [Mooncakes](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk) ([0.9.0 release receipt](docs/release-verification.json)). The root library depends only on `moonbitlang/core` (the repository CLI additionally uses `moonbitlang/async@0.22.4`).
 
 Install from Mooncakes:
 
 ```bash
-moon add Sam-Hui-dot/moon-zk@0.8.1
+moon add Sam-Hui-dot/moon-zk@0.9.0
 ```
 
 Or declare the dependency in `moon.mod` and import the package in `moon.pkg`:
@@ -224,7 +224,7 @@ Or declare the dependency in `moon.mod` and import the package in `moon.pkg`:
 ```moonbit
 // moon.mod
 import {
-  "Sam-Hui-dot/moon-zk@0.8.1",
+  "Sam-Hui-dot/moon-zk@0.9.0",
 }
 
 // moon.pkg

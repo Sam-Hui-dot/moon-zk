@@ -1,6 +1,6 @@
-# moon-zk 0.8.1 · 2027 年 1 月评审导览
+# moon-zk 0.9.0 · 2027 年 1 月评审导览
 
-[0.8.1](../moon.mod) 已在 Mooncakes 正式发布 · [本次发布的源码改动](https://github.com/Sam-Hui-dot/moon-zk/compare/ec47ef4...f0d4f5a) · [完整对拍记录](conformance.md)
+[0.9.0](../moon.mod) 已在 Mooncakes 正式发布 · [本次发布的源码改动](https://github.com/Sam-Hui-dot/moon-zk/compare/a1d27c1...main) · [完整对拍记录](conformance.md)
 
 ## 30 秒本地验收
 
@@ -10,7 +10,7 @@
 
 ## Z18 · 双曲线出证与应用验真
 
-核心库仅依赖 MoonBit core（`moonbitlang/core`），CLI 工具使用官方 `moonbitlang/async`。两条曲线都能读取 snarkjs 密钥、用本地见证出证、交叉验证并导出以太坊合约。Z18 为开发分支结果，已发布的 0.8.1 和线上 Pages 仍按原版本看待。
+核心库仅依赖 MoonBit core（`moonbitlang/core`），CLI 工具使用官方 `moonbitlang/async`。两条曲线都能读取 snarkjs 密钥、用本地见证出证、交叉验证并导出以太坊合约。Mooncakes 0.9.0 已涵盖 Z18。
 
 下表每格为**出证 / 总计**（毫秒）。总计是每轮加载、出证和验证之和的中位数，变化率相对 `a1d27c1`。基线和 Z18 均用 moon 0.1.20261218、moonc v1.0.0-rc3+59b6157b9 构建。在同一台 Windows 11 主机上用 Node 24.14.1 运行 JS 和 Wasm，串行轮换三轮。每个样本用新进程，输入已在内存。snarkjs 加载只计导出 VK，出证时继续解析密钥，MoonBit 加载含完整密钥检查。原始电路和为两种协议归一化的电路分开列出。
 
@@ -200,4 +200,4 @@ python3 -u demo/verify_arith_fuzz.py
 
 **[范围与限制](conformance.md#known-scope-boundaries)**　两条曲线均支持 Groth16 和通用 PLONK/KZG，可无损重编码导入的 PLONK `.zkey`。零公开输入时，snarkjs 0.7.4 出证会在读取 L1 时越界，MoonBit 可用该密钥出证并由 snarkjs 验签。BN254 零公开输入的 Groth16 样例触发 snarkjs 空 MSM 错误，改用 ffjavascript 与本地 EVM 核验。实现未经独立安全审计，无恒定时间、防侧信道或秘密内存擦除保证。使用方需独立认证仪式参数和验证密钥。
 
-[GitHub Actions CI](https://github.com/Sam-Hui-dot/moon-zk/actions/workflows/ci.yml) · [GitHub Pages Studio](https://sam-hui-dot.github.io/moon-zk/) · [Mooncakes 包与已发布版本](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk) · [0.8.1 发版回执](release-verification.json) · [LICENSE](../LICENSE) · [NOTICE](../NOTICE) · [第三方声明](../THIRD_PARTY_NOTICES.md) · [Pages 许可证](LICENSE)及[声明](NOTICE)
+[GitHub Actions CI](https://github.com/Sam-Hui-dot/moon-zk/actions/workflows/ci.yml) · [GitHub Pages Studio](https://sam-hui-dot.github.io/moon-zk/) · [Mooncakes 包与已发布版本](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk) · [0.9.0 发版回执](release-verification.json) · [LICENSE](../LICENSE) · [NOTICE](../NOTICE) · [第三方声明](../THIRD_PARTY_NOTICES.md) · [Pages 许可证](LICENSE)及[声明](NOTICE)
