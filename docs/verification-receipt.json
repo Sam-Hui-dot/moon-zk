@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "branch": "wave2/z18-prover-speed-studio-and-receipt",
-  "source_commit": "f64876b8b00a944a31785d4b82c69a803c3f4975",
+  "branch": "main",
+  "source_commit": "de4231b67e7bc7f9840225036ac932c3206ce3e2",
   "versions": {
     "moon": "moon 0.1.20261218 (6ec65ea 2026-12-18)",
     "moonc": "v1.0.0-rc3+59b6157b9 (2026-12-22)",
@@ -2008,5 +2008,5 @@
     "Users must independently authenticate ceremony parameters, verification keys and expected commitments.",
     "Demo witnesses and local setups only. EVM execution gas excludes transaction costs and uses a local VM."
   ],
-  "payload_sha256": "7e1d97f8922690b3ef837caac5129b087f16bcd2ea13cf06abe95c0445a5dfe7"
+  "payload_sha256": "da79d9472b66ca27d64d210da75739e088703ef1cec1ebf63c5ad45883d4733d"
 }
