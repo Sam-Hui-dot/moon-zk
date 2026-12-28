@@ -93,8 +93,16 @@ async function main() {
       get('key-file').files = [file(curve + '-' + protocol + '.zkey')];
       get('witness-file').files = [file(curve + '.wtns')];
       const status = get('key-status');
-      // Repeat with unchanged inputs so a previous completion cannot mask the read.
+      let firstProof;
+      // Same key bytes, different multiplication (8 * 13 instead of 7 * 13).
+      const other = fs.readFileSync(path.join(fixtures, curve + '.wtns'));
+      other.writeUInt32LE(104, 76 + 32);
+      other.writeUInt32LE(8, 76 + 64);
       for (let run = 0; run < 2; run++) {
+        if (run) {
+          get('witness-file').files = [new Blob([other])];
+          get('witness-file').onchange();
+        }
         const pending = get('run-key').onclick();
         assert.equal(status.className, 'status-bar');
         assert.equal(status['aria-busy'], 'true');
@@ -102,12 +110,28 @@ async function main() {
         assert.equal(get('key-exports').children.length, 0);
         await pending;
         assert.equal(status['aria-busy'], 'false');
-        assert.match(status.textContent, /Verified locally/);
+        assert.match(status.textContent, /Verified locally.*full subgroup checks [\d.]+ ms/);
+        assert.equal(status.textContent.includes('cache hit'), run === 1);
+        const view = get('key-exports').children[0].children;
+        assert.deepEqual(JSON.parse(view[4].textContent), [run ? '104' : '91']);
+        if (!run) firstProof = view[2].textContent;
+        else assert.notEqual(view[2].textContent, firstProof);
       }
       const [group] = get('key-exports').children;
       assert.equal(group.children.length, 9);
       assert.equal(JSON.parse(group.children[2].textContent).protocol, protocol);
-      assert.deepEqual(JSON.parse(group.children[4].textContent), ['91']);
+      const key = fs.readFileSync(path.join(fixtures, curve + '-' + protocol + '.zkey'));
+      const bad = Buffer.from(key);
+      bad[0] ^= 1;
+      get('key-file').files = [new Blob([bad])];
+      await get('run-key').onclick();
+      assert.equal(status.className, 'status-bar status-fail');
+      assert.equal(get('key-exports').children.length, 0);
+      const fresh = MoonZk.proveZkey(curve, protocol, key, other);
+      assert(fresh.verified && !fresh.cacheHit);
+      const hit = MoonZk.proveZkey(curve, protocol, key, other);
+      assert(hit.verified && hit.cacheHit && hit.loadMs === 0 && hit.firstLoadMs === fresh.firstLoadMs);
+      assert.notDeepEqual(hit.proof, fresh.proof);
       const dir = path.resolve(__dirname, 'out/studio', curve, protocol === 'plonk' ? 'plonk' : '');
       fs.mkdirSync(dir, {recursive: true});
       const name = (curve === 'bn128' ? '' : 'Bls') + (protocol === 'plonk' ? 'Plonk' : 'Groth16');

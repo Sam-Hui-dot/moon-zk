@@ -2,6 +2,7 @@ import {
   "moonbitlang/core/json",
   "moonbitlang/core/string",
   "Sam-Hui-dot/moon-zk",
+  "Sam-Hui-dot/moon-zk/internal/prover",
 }
 
 supported_targets = "js"

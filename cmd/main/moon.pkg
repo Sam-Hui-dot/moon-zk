@@ -7,6 +7,7 @@ import {
   "moonbitlang/core/json",
   "moonbitlang/core/string",
   "Sam-Hui-dot/moon-zk",
+  "Sam-Hui-dot/moon-zk/internal/prover",
 }
 
 #cfg(any(target="native", target="wasm"))

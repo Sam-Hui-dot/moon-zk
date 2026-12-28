@@ -39,12 +39,12 @@ def poseidon_parameters(prime):
     return rc, mds
 
 
-def bls_poseidon(*, merkle=False) -> Iden3Fixture:
+def bls_poseidon(*, merkle=False, leaf=1234567) -> Iden3Fixture:
     """Two chained Fr compressions or an eight-level private Merkle path."""
     rc, mds = poseidon_parameters(BLS_FR)
     private = [1234567, 789]
     if merkle:
-        private = [1234567, *range(11, 89, 11), *([1, 0] * 4)]
+        private = [leaf, *range(11, 89, 11), *([1, 0] * 4)]
     wires, rows = [1, 0, *private], []
 
     def value(lc):
@@ -116,9 +116,9 @@ def bls_poseidon(*, merkle=False) -> Iden3Fixture:
     return Iden3Fixture(name, 1, 0, len(private), wires, rows)
 
 
-def bn_fixture(cli: Path, directory: Path, name: str) -> Iden3Fixture:
+def bn_fixture(cli: Path, directory: Path, name: str, *flags) -> Iden3Fixture:
     """Read the library's own canonical export and normalize its linear rows."""
-    run_cli(cli, "prove", name, "--local-setup", "--out-dir", str(directory),
+    run_cli(cli, "prove", name, *flags, "--local-setup", "--out-dir", str(directory),
             "--out-witness", str(directory / "input.wtns"))
     summary = json.loads((directory / "summary.json").read_text())
     data = (directory / "circuit.r1cs").read_bytes()

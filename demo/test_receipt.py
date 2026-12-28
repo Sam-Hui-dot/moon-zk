@@ -15,6 +15,7 @@ class VerificationReceipt(unittest.TestCase):
 
     def reject(self, rehash=True, refresh=True):
         if refresh:
+            self.data["evidence_sha256"]["z20/benchmark.json"] = receipt.digest(self.data["batch"])
             for path, content in receipt.z19_files(self.data).items():
                 self.data["evidence_sha256"][path] = receipt.digest(content)
         if rehash:
@@ -38,10 +39,14 @@ class VerificationReceipt(unittest.TestCase):
                 subprocess.run(["git", "checkout", "--quiet", *switch, "HEAD"], cwd=root, check=True)
                 # Before the first source commit, the measured index contains the
                 # implementation. Reproduce that index in the disposable clone.
-                if switch[0] == "-b" and receipt.command("git", "rev-parse", "HEAD") == receipt.perf.BASE:
-                    patch = subprocess.check_output(["git", "diff", "--cached", "--binary"], cwd=receipt.ROOT)
-                    subprocess.run(["git", "apply", "--index", "--whitespace=nowarn"], input=patch,
-                                   cwd=root, check=True)
+                if switch[0] == "-b" and receipt.command("git", "rev-parse", "HEAD") == receipt.Z19:
+                    # Install byte-preserving rules before applying the source patch.
+                    attrs = "demo/circom/.gitattributes"
+                    for paths in ([attrs], [".", ":(exclude)" + attrs]):
+                        patch = subprocess.check_output(["git", "diff", "--cached", "--binary", "--", *paths],
+                                                        cwd=receipt.ROOT)
+                        subprocess.run(["git", "apply", "--index", "--whitespace=nowarn"], input=patch,
+                                       cwd=root, check=True)
                 subprocess.run(check, cwd=root, check=True, stdout=subprocess.PIPE)
             with (root / "README.md").open("a", encoding="utf-8") as stream:
                 stream.write("\nRelease notes\n")
@@ -224,6 +229,68 @@ class VerificationReceipt(unittest.TestCase):
 
     def test_circom_missing_witness_failure(self):
         self.data["circom"]["invalid_witness_rejected"].pop()
+        self.reject()
+
+    def test_different_fixed_binary(self):
+        self.data["fixed_comparison"]["native_sha256"] = "0"*64
+        self.data["evidence_sha256"]["z20/fixed.json"] = receipt.digest(self.data["fixed_comparison"])
+        self.reject()
+
+    def test_upstream_hash(self):
+        self.data["zk_kit"]["license_sha256"]["LICENSE"] = "0"*64
+        self.reject()
+
+    def test_upstream_dependency(self):
+        self.data["zk_kit"]["files"]["packages/utils/src/safe-comparators.circom"]["includes"].clear()
+        self.reject()
+
+    def test_replaced_license(self):
+        self.data["circom"]["zk_kit"]["local_license"] = "GPL-3.0"
+        self.reject()
+
+    def test_nonlocal_dependency(self):
+        self.data["circom"]["zk_kit"]["local"]["bitify.circom"]["includes"].append("circomlib/bitify.circom")
+        self.reject()
+
+    def test_wrong_template_hash(self):
+        self.data["circom"]["zk_kit"]["files"]["packages/utils/src/unpack-element.circom"] = "0"*64
+        self.reject()
+
+    def test_kit_batch_key(self):
+        self.data["batch"]["cases"][-1]["key_sha256"] = "0"*64
+        self.reject()
+
+    def test_missing_bound(self):
+        self.data["circom"]["bound_rejected"].pop()
+        self.reject()
+
+    def test_upstream_pin(self):
+        self.data["zk_kit"]["commit"] = "0"*40
+        self.reject()
+
+    def test_duplicate_witness(self):
+        witnesses = self.data["batch"]["cases"][0]["witness_sha256"]
+        witnesses[1] = witnesses[0]
+        self.reject()
+
+    def test_missed_batch(self):
+        self.data["batch"]["cases"][1]["samples"]["native_5"].pop()
+        self.reject()
+
+    def test_unverified_batch_member(self):
+        self.data["batch"]["cases"][2]["samples"]["native_5"][2]["rows"][3]["verified"] = False
+        self.reject()
+
+    def test_cross_verification(self):
+        self.data["batch"]["cases"][2]["cross_rejections"] = 24
+        self.reject()
+
+    def test_wrong_batch_total(self):
+        self.data["batch"]["cases"][0]["samples"]["snarkjs_5"][0]["per_proof"] *= 5
+        self.reject()
+
+    def test_wrong_batch_median(self):
+        self.data["batch"]["cases"][0]["median_ms"]["native_5"]["per_proof"] += 1
         self.reject()
 
     def test_bad_commit(self):

@@ -1,0 +1,26 @@
+// Generated file, DON'T EDIT IT
+package "Sam-Hui-dot/moon-zk/internal/prover"
+
+import {
+  "Sam-Hui-dot/moon-zk",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn load(String, String, Bytes) -> Key raise @moon-zk.ZkError
+
+// Errors
+
+// Types and methods
+pub enum Key {
+  BnGroth(@moon-zk.Zkey)
+  BnPlonk(@moon-zk.PlonkZkey)
+  BlsGroth(@moon-zk.BlsZkey)
+  BlsPlonk(@moon-zk.BlsPlonkZkey)
+}
+pub fn Key::prove(Self, Bytes, Bytes, contract? : Bool) -> (@json.Json, @json.Json, Double, Double, String, String) raise @moon-zk.ZkError
+pub fn Key::verification_key(Self) -> @json.Json raise @moon-zk.ZkError
+
+// Type aliases
+
+// Traits

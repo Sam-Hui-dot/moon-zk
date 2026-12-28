@@ -1,4 +1,4 @@
-"""Build the Z19 evidence receipt. --check works offline in a source checkout."""
+"""Build the Z20 evidence receipt. --check works offline in a source checkout."""
 import argparse
 import hashlib
 import json
@@ -11,10 +11,13 @@ from pathlib import Path
 
 import verify_bls as bls
 import benchmark_z19 as perf
+import benchmark_z20 as batch
+from audit_zkkit import TEMPLATES, build_inventory
 from profile_zkey import STAGES
-from verify_circom import ASSETS, VERSION, SUITES, inputs, poseidon_parameters
+from verify_circom import ASSETS, VERSION, SUITES, inputs, kit_inputs, poseidon_parameters
 from verify_zk import DEMO_OUT, ROOT, SNARKJS_CACHE, SNARKJS_VERSION, native_bin
 
+Z19 = "c2aaaa92aca9fcb248cd47a6ea9008149c449216"
 BASE = "a1d27c136bc30d0a761946dc2f160d93ed9c4d3e"
 RECEIPT = ROOT / "docs/verification-receipt.json"
 OFFICIAL = {"Geth Pectra": 928, "c-kzg Deneb": 253, "c-kzg Fulu": 72,
@@ -40,7 +43,7 @@ BENCHMARK_SCOPE = "Serial rotated fresh processes, in-memory load + prove + veri
 ENGINE = "EthereumJS VM 8.1.1, Shanghai BN254 and custom final Pectra EIP-2537"
 EVIDENCE = ("bls-oracle.json", "zk-oracle.json", "peerdas-native.json", "peerdas-wasm.json",
             "application-keys/manifest.json", "z19/benchmark.json", "z19/circom.json",
-            "z19/profile-base.json", "z19/profile-z19.json", "z19/ablation.json")
+            "z19/profile-base.json", "z19/profile-z19.json", "z19/ablation.json", "z20/benchmark.json", "z20/fixed.json")
 CASES = [(name, curve, protocol, size)
          for name, curve, size in [("poseidon_merkle_d8", "bn128", 2601), ("eddsa_poseidon", "bn128", 7992),
                                    ("bls_poseidon", "bls12381", 868), ("bls_poseidon_merkle_d8", "bls12381", 3497)]
@@ -168,17 +171,22 @@ def archived_benchmark():
 def validate_circom(report):
     name, sha = report["asset"], report["sha256"]
     require((name, sha) in ASSETS.values() and report["version"] == VERSION, "wrong Circom release")
-    require(report["invalid_witness_rejected"] == ["non-boolean direction", "insufficient balance"],
+    require(report["invalid_witness_rejected"] == ["non-boolean direction", "insufficient balance",
+            "bn128 lt64 overflow", "bls12381 lt64 overflow"] and report["bound_rejected"] == ["p", "p+1", "2^254-1"],
             "missing Circom witness negative")
+    require(report["zk_kit"] == build_inventory()["compiled"], "wrong compiled dependency tree")
     rows = report["cases"]
     expected = [("member", "bn128", 5222, 5234, 7183, 8, 21),
                 ("balance", "bn128", 715, 716, 1098, 7, 20),
-                ("spend", "bls12381", 1038, 1042, 1431, 20, 28)]
-    require(len(rows) == 6, "missing Circom run")
+                ("lt64", "bn128", 198, 198, 387, 7, 20),
+                ("unpack", "bn128", 514, 361, 1011, 10, 23),
+                ("spend", "bls12381", 1038, 1042, 1431, 20, 28),
+                ("bls_lt64", "bls12381", 198, 198, 387, 19, 27)]
+    require(len(rows) == 2*len(expected), "missing Circom run")
     for i, (circuit, curve, n, wires, gates, g_neg, p_neg) in enumerate(expected):
         groth, plonk = rows[2*i:2*i+2]
         prime = SUITES[curve][0]
-        _, signals = inputs(circuit, prime, *poseidon_parameters(prime))
+        _, signals = kit_inputs(circuit) if circuit in TEMPLATES else inputs(circuit, prime, *poseidon_parameters(prime))
         for protocol, r, count in [("groth16", groth, g_neg), ("plonk", plonk, p_neg)]:
             require((r["name"], r["curve"], r["protocol"], r["constraints"], r["wires"]) ==
                     (circuit, curve, protocol, n, wires), "wrong Circom circuit")
@@ -261,8 +269,54 @@ def validate_ablation(rows):
                         all(map(positive, s.values())) for s in samples), "invalid ablation sample")
 
 
+def validate_batch(data):
+    require(data["zk_kit"] == build_inventory()["upstream"], "zk-kit inventory mismatch")
+    report = data["batch"]
+    require(report["scope"] == batch.SCOPE and report["iterations"] == 5
+            and valid_hash(report["native_sha256"]) and report["processor"] and report["machine"],
+            "invalid batch provenance")
+    kit = [r for r in data["circom"]["cases"] if r["name"] in TEMPLATES]
+    expected = [CASES[i] for i in (9, 0, 1, 6, 7)] + [
+        (r["name"], r["curve"], r["protocol"], r["constraints"]) for r in kit]
+    require([tuple(row[k] for k in ("name", "curve", "protocol", "constraints"))
+             for row in report["cases"]] == expected, "wrong batch workloads")
+    require([r["domain"] for r in report["cases"]] == [8192, 4096, 8192, 4096, 8192] +
+            [r["domain"] for r in kit], "batch domains")
+    for case, original in zip(report["cases"][5:], kit):
+        require(case["key_sha256"] == original["key_sha256"] and
+                case["witness_sha256"][0] == original["witness_sha256"], "batch and Circom inputs differ")
+    inputs = {}
+    for case in report["cases"]:
+        hashes = case["witness_sha256"]
+        require(valid_hash(case["key_sha256"]) and len(hashes) == len(set(hashes)) == 5 and
+                all(map(valid_hash, hashes)) and inputs.setdefault(case["name"], hashes) == hashes,
+                "missing or mismatched batch inputs")
+        require(case["independent_accepts"] == case["cross_rejections"] == 25,
+                "missing independent batch checks")
+        samples = case["samples"]
+        require(set(samples) == set(batch.TARGETS), "missing batch target")
+        for target, group in samples.items():
+            n = int(target[-1])
+            require(len(group) == 5, "missing batch round")
+            for sample in group:
+                rows = sample["rows"]
+                require(len(rows) == n and all(r["index"] == i and r["verified"] is True and
+                        positive(r["prove_ms"]) and positive(r["verify_ms"])
+                        for i, r in enumerate(rows, 1)), "incomplete witness checks")
+                require(all(positive(sample[k]) for k in ("load", "prove", "verify", "total", "wall", "per_proof"))
+                        and sample["wall"] >= sample["total"], "invalid batch time")
+                for phase in ("prove", "verify"):
+                    require(math.isclose(sample[phase], math.fsum(r[phase + "_ms"] for r in rows)/n,
+                                         rel_tol=1e-12), "wrong average phase")
+                require(math.isclose(sample["total"], sample["load"] + n*(sample["prove"]+sample["verify"]),
+                                     rel_tol=1e-12) and sample["per_proof"] == sample["total"]/n,
+                        "wrong amortization")
+        require(batch.medians(samples) == case["median_ms"], "wrong batch median")
+    require(digest(report) == data["evidence_sha256"]["z20/benchmark.json"], "batch digest mismatch")
+
+
 def validate(data):
-    require(data["schema"] == 2 and valid_hash(data["source_sha256"]) and isinstance(data["branch"], str) and data["branch"].strip() and
+    require(data["schema"] == 3 and valid_hash(data["source_sha256"]) and isinstance(data["branch"], str) and data["branch"].strip() and
             re.fullmatch("[0-9a-f]{40}", data["source_commit"]), "invalid source identity")
     require(set(data["versions"]) == {"moon", "moonc", "node", "snarkjs", "solc"}, "missing tool")
     require(data["versions"]["solc"].startswith("0.8.30+") and
@@ -284,6 +338,10 @@ def validate(data):
         require(contracts(group["contracts"], n, neg) == group, "EVM summary mismatch")
     peer(data["peerdas"])
     z = data["interop"]
+    fixed = data["fixed_comparison"]
+    require(fixed["cases"] == z["binary_plonk"] and fixed["native_sha256"] == data["batch"]["native_sha256"]
+            and fixed["baseline_sha256"] == data["z19"]["baseline_sha256"]
+            and digest(fixed) == data["evidence_sha256"]["z20/fixed.json"], "fixed comparison mismatch")
     require(z == interop(dict(z, snarkjs=SNARKJS_VERSION), data["benchmark"]["cases"][:8]), "interop mismatch")
     b = data["benchmark"]
     require(re.fullmatch("[0-9a-f]{40}", b["measured_commit"]), "invalid measured revision")
@@ -299,6 +357,13 @@ def validate(data):
     require(digest(b) == "67cf6a67f67d0759969f0ce514bb2f09e2b9ecb14a95e1f02485e323751328dc",
             "historical benchmark changed")
     validate_z19(data)
+    # Historical binaries need not survive a release rebuild. Pin the actual
+    # Z19 measurement series, separately from this run's native binary.
+    require(digest(data["z19"]) == "eb00a30ac28abaf18e5df58911896ff126c8393a6d9f1edaa7b048bdce381e9b"
+            and digest(data["profiles"]) == "0e5132422df7a8680222b93367ca545ee4fec62dd9269d72708af7d8c7f9b394"
+            and digest(data["ablation"]) == "083ecbc871785b83dbbc11adb182d0a7e775e6935aacf782a44a0262d37780a8",
+            "historical Z19 samples changed")
+    validate_batch(data)
     require(data["payload_sha256"] == digest({k: v for k, v in data.items() if k != "payload_sha256"}),
             "receipt digest mismatch")
 
@@ -337,14 +402,14 @@ def source_digest(revision=None):
 
 
 def verify_source(source, measured, fingerprint):
-    for start, end in [(BASE, measured), (measured, perf.BASE), (perf.BASE, source), (source, "HEAD")]:
+    for start, end in [(BASE, measured), (measured, perf.BASE), (perf.BASE, Z19), (Z19, source), (source, "HEAD")]:
         subprocess.run(["git", "merge-base", "--is-ancestor", start, end], cwd=ROOT, check=True)
     require(archived_benchmark()["measured_commit"] == measured, "wrong historical measurement")
     require(source_digest() == fingerprint, "checkout differs from receipt source")
     # A pre-commit run records the frozen parent and the staged source digest.
     # Once pinned, both the committed source and current checkout must match.
-    if source == perf.BASE:
-        require(command("git", "rev-parse", "HEAD") == perf.BASE, "unpinned receipt")
+    if source == Z19:
+        require(command("git", "rev-parse", "HEAD") == Z19, "unpinned receipt")
         return
     require(source_digest("HEAD") == fingerprint, "committed checkout differs from receipt source")
     require(source_digest(source) == fingerprint, "source commit mismatch")
@@ -364,6 +429,12 @@ def ci_without_version(text):
 def generate(baseline, source=None, branch=None):
     files = {f: read(DEMO_OUT / f) for f in EVIDENCE}
     zk = files["zk-oracle.json"]
+    # Different ceremonies produce different hashes. Match the complete
+    # workload identities before attaching the separate baseline comparison.
+    fixed = files["z20/fixed.json"]
+    def identities(rows):
+        return [(r["curve"], r["name"], r["reverse"]) for r in rows]
+    require(identities(fixed["cases"]) == identities(zk["binary_plonk"]), "fixed comparison suite mismatch")
     b = files["z19/benchmark.json"]
     old = archived_benchmark()
     fingerprint = source_digest()
@@ -371,7 +442,9 @@ def generate(baseline, source=None, branch=None):
     verify_source(source, old["measured_commit"], fingerprint)
     # Replay uses the original provenance even on a merged or detached checkout.
     branch = branch or command("git", "branch", "--show-current") or "HEAD"
-    require(bls.digest(baseline) == b["baseline_sha256"] and bls.digest(native_bin()) == b["native_sha256"],
+    current = files["z20/benchmark.json"]
+    require(bls.digest(baseline) == b["baseline_sha256"] and
+            bls.digest(native_bin()) == current["native_sha256"],
             "binary digest mismatch")
     for name, expected in ARCHIVES.items():
         require(bls.digest(bls.CACHE / name) == expected, f"archive digest mismatch: {name}")
@@ -389,15 +462,26 @@ def generate(baseline, source=None, branch=None):
                 name = f"{r['name']}-{r['protocol']}.{suffix}"
                 require(Path(name).name == name and r.get(field, name) == name and
                         bls.digest(folder / name) == r[field + "_sha256"], "fixture digest mismatch")
+    sources = manifest + read(DEMO_OUT / "application-keys/original.json") + files["z19/circom.json"]["cases"]
+    for row in current["cases"]:
+        source_row = next(r for r in sources if (r["name"], r["protocol"]) == (row["name"], row["protocol"]))
+        require(all(source_row[k] == row[k] for k in ("domain", "curve", "key_sha256", "constraints")) and
+                row["witness_sha256"][0] == source_row["witness_sha256"], "wrong batch artifacts")
+        for field in ("key", "witness"):
+            folder = perf.OUT if row["name"] in TEMPLATES else DEMO_OUT / "application-keys"
+            require(bls.digest(folder / source_row[field]) == source_row[field + "_sha256"],
+                    "changed batch artifact")
     versions = dict(moon=command("moon", "version"), moonc=command("moonc", "-v").splitlines()[0],
                     node=command("node", "-v"),
                     solc=command("node", "-p", "require('./demo/.snarkjs-cache/node_modules/solc').version()"),
                     snarkjs=read(SNARKJS_CACHE / "node_modules/snarkjs/package.json")["version"])
     require(all(versions[k] == b[k] for k in ("moon", "moonc", "node", "snarkjs")), "toolchain changed")
     require(versions["solc"].startswith("0.8.30+"), "unexpected solc")
-    data = dict(schema=2, source_sha256=fingerprint, branch=branch, source_commit=source, versions=versions,
+    data = dict(schema=3, batch=current, fixed_comparison=fixed, zk_kit=build_inventory()["upstream"],
+                source_sha256=fingerprint, branch=branch, source_commit=source, versions=versions,
                 evidence_sha256={k: digest(v) for k, v in files.items()},
-                bls12_381=oracle(files["bls-oracle.json"]), interop=interop(zk, manifest),
+                bls12_381=oracle(files["bls-oracle.json"]),
+                interop=interop(dict(zk, binary_plonk=fixed["cases"]), manifest),
                 evm=dict(bn128=contracts(zk["contracts"]["bn128"], 22, 295),
                          bls12381=contracts(zk["contracts"]["bls12381"], 11, 240),
                          engine=ENGINE),

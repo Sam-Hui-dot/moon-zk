@@ -545,6 +545,18 @@ extern "js" fn perf_now() -> Double =
   #|() => performance.now()
 
 ///|
+priv struct CachedKey {
+  curve : String
+  protocol : String
+  fingerprint : Bytes
+  key : @prover.Key
+  first_ms : Double
+}
+
+///|
+let last_key : Ref[CachedKey?] = Ref(None)
+
+///|
 fn prove_zkey_json(
   curve : String,
   protocol : String,
@@ -553,152 +565,49 @@ fn prove_zkey_json(
   entropy : Bytes,
 ) -> String {
   try {
-    match (curve, protocol) {
-      ("bn128", "groth16") => {
-        let witness = @moon-zk.decode_iden3_wtns(wtns_bytes[:])
+    let start = perf_now()
+    let fingerprint = @moon-zk.sha256(zkey_bytes[:])
+    let hash_ms = perf_now() - start
+    let (entry, hit) = match last_key.val {
+      Some(old) if old.curve == curve &&
+        old.protocol == protocol &&
+        old.fingerprint == fingerprint => (old, true)
+      _ => {
+        last_key.val = None
         let t0 = perf_now()
-        let key = @moon-zk.zkey_from_bytes(zkey_bytes[:])
-        let load_ms = perf_now() - t0
-        let vk = @moon-zk.zkey_verification_key(key)
-        guard witness.length() >= vk.ic.length() else {
-          raise @moon-zk.ZkError::InvalidInput(
-            "witness shorter than public inputs",
-          )
+        let key = @prover.load(curve, protocol, zkey_bytes)
+        let fresh : CachedKey = {
+          curve,
+          protocol,
+          fingerprint,
+          key,
+          first_ms: perf_now() - t0,
         }
-        let inputs = witness[1:vk.ic.length()].to_owned()
-        let t1 = perf_now()
-        let proof = @moon-zk.groth16_prove_zkey(key, witness, entropy[:])
-        let prove_ms = perf_now() - t1
-        let t2 = perf_now()
-        let verified = @moon-zk.groth16_verify(vk, inputs, proof)
-        let verify_ms = perf_now() - t2
-        Json::object({
-          "ok": Json::boolean(true),
-          "curve": Json::string(curve),
-          "protocol": Json::string(protocol),
-          "verified": Json::boolean(verified),
-          "loadMs": Json::number(load_ms),
-          "proveMs": Json::number(prove_ms),
-          "verifyMs": Json::number(verify_ms),
-          "public": @moon-zk.public_inputs_to_snarkjs_json(inputs),
-          "proof": @moon-zk.proof_to_snarkjs_json(proof),
-          "solidity": Json::string(@moon-zk.export_solidity_verifier(vk)),
-          "calldata": Json::string(
-            @moon-zk.export_solidity_calldata(proof, inputs),
-          ),
-        }).stringify()
+        last_key.val = Some(fresh)
+        (fresh, false)
       }
-      ("bn128", "plonk") => {
-        let witness = @moon-zk.decode_iden3_wtns(wtns_bytes[:])
-        let t0 = perf_now()
-        let key = @moon-zk.plonk_zkey_from_bytes(zkey_bytes[:])
-        let load_ms = perf_now() - t0
-        let vk = @moon-zk.plonk_zkey_verification_key(key)
-        guard witness.length() >= 1 + vk.num_public else {
-          raise @moon-zk.ZkError::InvalidInput(
-            "witness shorter than public inputs",
-          )
-        }
-        let inputs = witness[1:1 + vk.num_public].to_owned()
-        let t1 = perf_now()
-        let proof = @moon-zk.plonk_prove_zkey(key, witness, entropy[:])
-        let prove_ms = perf_now() - t1
-        let t2 = perf_now()
-        let verified = @moon-zk.plonk_verify(vk, inputs, proof)
-        let verify_ms = perf_now() - t2
-        Json::object({
-          "ok": Json::boolean(true),
-          "curve": Json::string(curve),
-          "protocol": Json::string(protocol),
-          "verified": Json::boolean(verified),
-          "loadMs": Json::number(load_ms),
-          "proveMs": Json::number(prove_ms),
-          "verifyMs": Json::number(verify_ms),
-          "public": @moon-zk.public_inputs_to_snarkjs_json(inputs),
-          "proof": @moon-zk.plonk_proof_to_snarkjs_json(proof),
-          "solidity": Json::string(@moon-zk.export_plonk_solidity_verifier(vk)),
-          "calldata": Json::string(
-            @moon-zk.export_plonk_solidity_calldata(proof, inputs),
-          ),
-        }).stringify()
-      }
-      ("bls12381", "groth16") => {
-        let witness = @moon-zk.bls_decode_iden3_wtns(wtns_bytes[:])
-        let t0 = perf_now()
-        let key = @moon-zk.bls_zkey_from_bytes(zkey_bytes[:])
-        let load_ms = perf_now() - t0
-        let vk = @moon-zk.bls_zkey_verification_key(key)
-        guard witness.length() >= vk.ic.length() else {
-          raise @moon-zk.ZkError::InvalidInput(
-            "witness shorter than public inputs",
-          )
-        }
-        let inputs = witness[1:vk.ic.length()].to_owned()
-        let t1 = perf_now()
-        let proof = @moon-zk.bls_groth16_prove_zkey(key, witness, entropy[:])
-        let prove_ms = perf_now() - t1
-        let t2 = perf_now()
-        let verified = @moon-zk.bls_groth16_verify(vk, inputs, proof)
-        let verify_ms = perf_now() - t2
-        Json::object({
-          "ok": Json::boolean(true),
-          "curve": Json::string(curve),
-          "protocol": Json::string(protocol),
-          "verified": Json::boolean(verified),
-          "loadMs": Json::number(load_ms),
-          "proveMs": Json::number(prove_ms),
-          "verifyMs": Json::number(verify_ms),
-          "public": @moon-zk.bls_public_inputs_to_snarkjs_json(inputs),
-          "proof": @moon-zk.bls_proof_to_snarkjs_json(proof),
-          "solidity": Json::string(
-            @moon-zk.bls_groth16_export_solidity_verifier(vk),
-          ),
-          "calldata": Json::string(
-            @moon-zk.bls_groth16_export_solidity_calldata(proof, inputs),
-          ),
-        }).stringify()
-      }
-      ("bls12381", "plonk") => {
-        let witness = @moon-zk.bls_decode_iden3_wtns(wtns_bytes[:])
-        let t0 = perf_now()
-        let key = @moon-zk.bls_plonk_zkey_from_bytes(zkey_bytes[:])
-        let load_ms = perf_now() - t0
-        let vk = @moon-zk.bls_plonk_zkey_verification_key(key)
-        guard witness.length() >= 1 + vk.num_public else {
-          raise @moon-zk.ZkError::InvalidInput(
-            "witness shorter than public inputs",
-          )
-        }
-        let inputs = witness[1:1 + vk.num_public].to_owned()
-        let t1 = perf_now()
-        let proof = @moon-zk.bls_plonk_prove_zkey(key, witness, entropy[:])
-        let prove_ms = perf_now() - t1
-        let t2 = perf_now()
-        let verified = @moon-zk.bls_plonk_verify(vk, inputs, proof)
-        let verify_ms = perf_now() - t2
-        Json::object({
-          "ok": Json::boolean(true),
-          "curve": Json::string(curve),
-          "protocol": Json::string(protocol),
-          "verified": Json::boolean(verified),
-          "loadMs": Json::number(load_ms),
-          "proveMs": Json::number(prove_ms),
-          "verifyMs": Json::number(verify_ms),
-          "public": @moon-zk.bls_public_inputs_to_snarkjs_json(inputs),
-          "proof": @moon-zk.bls_plonk_proof_to_snarkjs_json(proof),
-          "solidity": Json::string(
-            @moon-zk.bls_plonk_export_solidity_verifier(vk),
-          ),
-          "calldata": Json::string(
-            @moon-zk.bls_plonk_export_solidity_calldata(proof, inputs),
-          ),
-        }).stringify()
-      }
-      _ =>
-        raise @moon-zk.ZkError::InvalidInput(
-          "unsupported curve/protocol: \{curve}/\{protocol}",
-        )
     }
+    let (proof, signals, prove_ms, verify_ms, solidity, calldata) = entry.key.prove(
+      wtns_bytes,
+      entropy,
+      contract=true,
+    )
+    Json::object({
+      "ok": Json::boolean(true),
+      "curve": Json::string(curve),
+      "protocol": Json::string(protocol),
+      "verified": Json::boolean(true),
+      "cacheHit": Json::boolean(hit),
+      "hashMs": Json::number(hash_ms),
+      "firstLoadMs": Json::number(entry.first_ms),
+      "loadMs": Json::number(if hit { 0.0 } else { entry.first_ms }),
+      "proveMs": Json::number(prove_ms),
+      "verifyMs": Json::number(verify_ms),
+      "public": signals,
+      "proof": proof,
+      "solidity": Json::string(solidity),
+      "calldata": Json::string(calldata),
+    }).stringify()
   } catch {
     err => json_err(err)
   }
@@ -735,7 +644,7 @@ extern "js" fn register_browser_api(
   #|    proveCircuit: (circuit, params = {}, opts = {}) => withEntropy(2, (setup, proof) =>
   #|      proveFn(circuit, JSON.stringify(params || {}), opts.tamper ? 1 : 0, setup, proof, opts.protocol || 'groth16', opts.srs || new Uint8Array(0))),
   #|    proveZkey: (curve, protocol, zkeyBytes, wtnsBytes) => withEntropy(1, entropy =>
-  #|      proveZkeyFn(curve, protocol, zkeyBytes, wtnsBytes, entropy)),
+  #|      proveZkeyFn(curve, protocol, new Uint8Array(zkeyBytes), wtnsBytes, entropy)),
   #|    blsGroth16Demo: () => withEntropy(2, grothFn),
   #|    blsPlonkDemo: () => withEntropy(3, plonkFn),
   #|    peerDasDemo: (count = 65) => {

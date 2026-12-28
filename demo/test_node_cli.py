@@ -26,6 +26,13 @@ def main():
             subprocess.run(verify, check=True, timeout=90)
             if not subprocess.run(prove, capture_output=True, timeout=90).returncode or proof.read_bytes() != before:
                 raise AssertionError(f"{target} overwrote a proof")
+            paths = out / "batch.json"
+            paths.write_text(json.dumps([str(fixtures / "bn128.wtns")] * 2))
+            batch = [*command, "prove-zkey", fixtures / "bn128-groth16.zkey",
+                     "--batch", paths, "--out-dir", out / "batch"]
+            summary = json.loads(subprocess.check_output(batch, timeout=90))
+            assert [r["verified"] for r in summary["results"]] == [True, True]
+            assert (out / "batch/1/proof.json").read_bytes() != (out / "batch/2/proof.json").read_bytes()
             inputs = json.loads(public.read_text())
             inputs[0] = str(int(inputs[0]) ^ 1)
             public.write_text(json.dumps(inputs))

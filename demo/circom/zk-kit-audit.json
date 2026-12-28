@@ -1,0 +1,260 @@
+{
+  "circomlib": {
+    "archive_sha256": "9f80fa85d9c186589998d15e6dcb8ec59a6ed3fe1ec3cb2f753e493d94dd46b6",
+    "includes": {
+      "circuits/aliascheck.circom": [
+        "circuits/compconstant.circom"
+      ],
+      "circuits/babyjub.circom": [
+        "circuits/bitify.circom",
+        "circuits/escalarmulfix.circom"
+      ],
+      "circuits/binsum.circom": [],
+      "circuits/bitify.circom": [
+        "circuits/comparators.circom",
+        "circuits/aliascheck.circom"
+      ],
+      "circuits/comparators.circom": [
+        "circuits/bitify.circom",
+        "circuits/binsum.circom"
+      ],
+      "circuits/compconstant.circom": [
+        "circuits/bitify.circom"
+      ],
+      "circuits/escalarmulany.circom": [
+        "circuits/montgomery.circom",
+        "circuits/babyjub.circom",
+        "circuits/comparators.circom"
+      ],
+      "circuits/escalarmulfix.circom": [
+        "circuits/mux3.circom",
+        "circuits/montgomery.circom",
+        "circuits/babyjub.circom"
+      ],
+      "circuits/gates.circom": [],
+      "circuits/montgomery.circom": [],
+      "circuits/multiplexer.circom": [],
+      "circuits/mux1.circom": [],
+      "circuits/mux3.circom": [],
+      "circuits/poseidon.circom": [
+        "circuits/poseidon_constants.circom"
+      ],
+      "circuits/poseidon_constants.circom": [],
+      "circuits/poseidon_old.circom": [
+        "circuits/poseidon_constants.circom"
+      ],
+      "circuits/sha256/ch.circom": [],
+      "circuits/sha256/constants.circom": [],
+      "circuits/sha256/maj.circom": [],
+      "circuits/sha256/rotate.circom": [],
+      "circuits/sha256/sha256.circom": [
+        "circuits/sha256/constants.circom",
+        "circuits/sha256/sha256compression.circom"
+      ],
+      "circuits/sha256/sha256compression.circom": [
+        "circuits/sha256/constants.circom",
+        "circuits/sha256/t1.circom",
+        "circuits/sha256/t2.circom",
+        "circuits/binsum.circom",
+        "circuits/sha256/sigmaplus.circom",
+        "circuits/sha256/sha256compression_function.circom"
+      ],
+      "circuits/sha256/sha256compression_function.circom": [],
+      "circuits/sha256/shift.circom": [],
+      "circuits/sha256/sigma.circom": [
+        "circuits/sha256/xor3.circom",
+        "circuits/sha256/rotate.circom",
+        "circuits/sha256/shift.circom"
+      ],
+      "circuits/sha256/sigmaplus.circom": [
+        "circuits/binsum.circom",
+        "circuits/sha256/sigma.circom"
+      ],
+      "circuits/sha256/t1.circom": [
+        "circuits/binsum.circom",
+        "circuits/sha256/sigma.circom",
+        "circuits/sha256/ch.circom"
+      ],
+      "circuits/sha256/t2.circom": [
+        "circuits/binsum.circom",
+        "circuits/sha256/sigma.circom",
+        "circuits/sha256/maj.circom"
+      ],
+      "circuits/sha256/xor3.circom": []
+    },
+    "license": "GPL-3.0",
+    "version": "2.0.5"
+  },
+  "commit": "c322e17468dd601729a2c6544807c742939553ab",
+  "files": {
+    "packages/binary-merkle-root-sha256/src/binary-merkle-root-sha256.circom": {
+      "includes": [
+        "circomlib/circuits/sha256/sha256.circom",
+        "circomlib/circuits/comparators.circom",
+        "circomlib/circuits/bitify.circom"
+      ],
+      "package_license": "MIT",
+      "sha256": "877479aa4d6d69b0c3c3913aec29e6f1d019983ec5ab90f96b5c5cecb32e8211",
+      "templates": [
+        "BinaryMerkleRootSha256LimbsToBits",
+        "BinaryMerkleRootSha256BitsToLimbs",
+        "BinaryMerkleRootSha256"
+      ]
+    },
+    "packages/binary-merkle-root/src/binary-merkle-root.circom": {
+      "includes": [
+        "circomlib/circuits/poseidon.circom",
+        "circomlib/circuits/mux1.circom",
+        "circomlib/circuits/comparators.circom"
+      ],
+      "package_license": "MIT",
+      "sha256": "39adb3f24849775325b322ca53b5a114a5e4e175501a8cb5f4f9c4235e5fe835",
+      "templates": [
+        "BinaryMerkleRoot"
+      ]
+    },
+    "packages/ecdh/src/ecdh.circom": {
+      "includes": [
+        "circomlib/circuits/bitify.circom",
+        "circomlib/circuits/escalarmulany.circom"
+      ],
+      "package_license": "MIT",
+      "sha256": "c4c79f97c44f6187fb65dfb019b32548eeec8c344ab1b42d72ff1e8626fc7165",
+      "templates": [
+        "Ecdh"
+      ]
+    },
+    "packages/lazytower/circuits/lazytower-hash-chain.circom": {
+      "includes": [
+        "circomlib/circuits/multiplexer.circom",
+        "circomlib/circuits/poseidon.circom",
+        "circomlib/circuits/comparators.circom",
+        "circomlib/circuits/gates.circom",
+        "circomlib/circuits/bitify.circom"
+      ],
+      "package_license": "GPL-3.0",
+      "sha256": "3c3a58ca9b77215b8cd0a8da440b086f8c080b7bf0e3f55d2e79e91a5e3f3562",
+      "templates": [
+        "PickOne",
+        "HashChain",
+        "IsNonZero",
+        "Must",
+        "MustEQ",
+        "Include",
+        "LeadingOnes",
+        "IncludeInPrefix",
+        "CheckMerkleProofAndComputeRoot",
+        "ComputeDataHeightAndLevelLengthArray",
+        "LazyTowerHashChain"
+      ]
+    },
+    "packages/lean-imt-plus-sha256/src/lean-imt-plus-sha256.circom": {
+      "includes": [
+        "circomlib/circuits/sha256/sha256.circom",
+        "circomlib/circuits/comparators.circom",
+        "circomlib/circuits/bitify.circom"
+      ],
+      "package_license": "MIT",
+      "sha256": "398b19464fd743679dd99965120a3e45dacf514badfed7581722e1034baeb98e",
+      "templates": [
+        "LeanIMTPlusSha256LimbsToBits",
+        "LeanIMTPlusSha256BitsToLimbs",
+        "LeanIMTPlusSha256LessThan",
+        "LeanIMTPlusSha256IsZero",
+        "LeanIMTPlusSha256"
+      ]
+    },
+    "packages/lean-imt-plus/src/lean-imt-plus.circom": {
+      "includes": [
+        "circomlib/circuits/poseidon.circom",
+        "circomlib/circuits/comparators.circom",
+        "circomlib/circuits/mux1.circom",
+        "circomlib/circuits/bitify.circom"
+      ],
+      "package_license": "MIT",
+      "sha256": "4800d880754a01b2c52c44b13b580b1a09fd16a487f640fa5eaa5038de9ed21d",
+      "templates": [
+        "LeanIMTPlus"
+      ]
+    },
+    "packages/poseidon-cipher/src/poseidon-cipher.circom": {
+      "includes": [
+        "packages/poseidon-cipher/src/poseidon-constants-old.circom",
+        "circomlib/circuits/poseidon_old.circom",
+        "circomlib/circuits/comparators.circom",
+        "circomlib/circuits/bitify.circom"
+      ],
+      "package_license": "MIT",
+      "sha256": "9981abd2ae7b3d400801e4b868ed8970059fb1d6f9cf9f0890499869c90c71af",
+      "templates": [
+        "PoseidonDecrypt",
+        "PoseidonDecryptWithoutCheck",
+        "PoseidonDecryptIterations",
+        "PoseidonPerm"
+      ]
+    },
+    "packages/poseidon-cipher/src/poseidon-constants-old.circom": {
+      "includes": [],
+      "package_license": "MIT",
+      "sha256": "82d726b25a7374f553c3e4823517d29365b705f93356ef93a623f0c2988ba06a",
+      "templates": []
+    },
+    "packages/poseidon-proof/src/poseidon-proof.circom": {
+      "includes": [
+        "circomlib/circuits/poseidon.circom"
+      ],
+      "package_license": "MIT",
+      "sha256": "124640ce656a51def143c87add4aa759f8a86f4bfc326315e884043a9caf71f6",
+      "templates": [
+        "PoseidonProof"
+      ]
+    },
+    "packages/utils/src/float.circom": {
+      "includes": [
+        "circomlib/circuits/bitify.circom",
+        "circomlib/circuits/comparators.circom",
+        "circomlib/circuits/mux1.circom"
+      ],
+      "package_license": "MIT",
+      "sha256": "ef9b1be956949822f162d682a3728f3744837061ef9b07c5ec4a2a7e6ff3af09",
+      "templates": [
+        "MSB",
+        "Shift",
+        "IntegerDivision",
+        "ToFloat",
+        "DivisionFromFloat",
+        "DivisionFromNormal",
+        "MultiplicationFromFloat",
+        "MultiplicationFromNormal"
+      ]
+    },
+    "packages/utils/src/safe-comparators.circom": {
+      "includes": [
+        "circomlib/circuits/bitify.circom"
+      ],
+      "package_license": "MIT",
+      "sha256": "236912cfeb6fcfa4b5675ee87dc18e7fbc8e58eed378b23b0b9758be7edf0a50",
+      "templates": [
+        "SafeLessThan",
+        "SafeLessEqThan",
+        "SafeGreaterThan",
+        "SafeGreaterEqThan"
+      ]
+    },
+    "packages/utils/src/unpack-element.circom": {
+      "includes": [
+        "circomlib/circuits/bitify.circom"
+      ],
+      "package_license": "MIT",
+      "sha256": "5c6d570185177001102a8f6b0b650d5e04cbcfbdcad16c4044da40876a8d1ebc",
+      "templates": [
+        "UnpackElement"
+      ]
+    }
+  },
+  "license_sha256": {
+    "LICENSE": "cfcf88f57e7bdeeae0a02b1ed1c2e320b88ebfe527fd25b5237b7dc829c7620c",
+    "packages/utils/LICENSE": "4c464ee9833d8723f3643cbff029f8febd1cf40e0e57e81ee0cfd298d1feee5f"
+  },
+  "repository": "privacy-scaling-explorations/zk-kit.circom"
+}

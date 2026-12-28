@@ -1,0 +1,2 @@
+upstream/zk-kit/** -text
+adapters/*.circom text eol=lf

@@ -583,7 +583,9 @@
     const proveKey = labRunner(keyControls, keyStatus, result => {
       if (!result.verified) throw new Error('Proof rejected');
       showArtifacts(byId('key-exports'), [result], true);
-      return 'Verified locally · load ' + result.loadMs.toFixed(1) + ' ms · prove ' +
+      return 'Verified locally · ' + (result.cacheHit ? 'key cache hit · ' : '') +
+        'first load with full subgroup checks ' + result.firstLoadMs.toFixed(1) +
+        ' ms · SHA-256 ' + result.hashMs.toFixed(1) + ' ms · prove ' +
         result.proveMs.toFixed(1) + ' ms · verify ' + result.verifyMs.toFixed(1) + ' ms';
     });
     keyButton.onclick = async () => {

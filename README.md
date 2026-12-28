@@ -27,6 +27,32 @@ Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, wi
 - `Sam-Hui-dot/moon-zk@0.9.0` is published on [Mooncakes](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk) · [0.9.0 发版回执](docs/release-verification.json)
 - **License**: Apache-2.0
 
+## Z20 · 一把密钥连续出证（开发分支）
+
+在当前工作目录准备 `paths.json`，内容为 `["a.wtns","b.wtns"]`。运行 `moon-zk prove-zkey circuit.zkey --batch paths.json --out-dir proofs`。BN254 PLONK、BLS12-381 Groth16 和 BLS12-381 PLONK 分别用 `plonk-prove-zkey`、`bls-groth16-prove-zkey` 和 `bls-plonk-prove-zkey`。原有单份 `--witness` 命令保持不变。
+
+批量模式只完整加载一次密钥。每条见证独立取随机数、出证并验真。整批通过后才写共享的 `verification_key.json` 和从 1 开始编号的 `proof.json`、`public.json`。标准输出的 JSON 给出加载、逐条出证、验真与均摊耗时。Studio 在当前 Worker 内按曲线、协议和密钥字节 SHA-256 复用一个句柄。换见证时可看到缓存命中和首次完整校验用时。密钥和见证留在本地。
+
+`python demo/test_batch.py` 覆盖独立验真、交换公开输入、损坏密钥与见证、约束不满足和重新盲化。`python demo/verify_circom.py` 校验 zk-kit 固定提交的原文件和 MIT 许可证。上游默认接入 GPL 的 circomlib。本仓库保持两个 MIT 模板字节不变，在隔离目录用独立编写的 Apache-2.0 位分解接口满足同名 include。64 位比较覆盖两条曲线，五段解包限 BN254。[依赖树、负例和计时口径](docs/conformance.md#sprint-z20-batch-proving)与[机器回执](docs/verification-receipt.json)分别列出审查结果和实测数据。
+
+下表为同机五轮中位数，单位为毫秒。G 表示 Groth16，P 表示 PLONK。单份独立启动，批量每次使用五份不同见证，均摊包含一次加载和逐条验真。snarkjs 的加载只计导出验证密钥，出证时还会解码其他段。表中不含进程启动和文件读写。
+
+| 电路 | MoonBit 单份 | MoonBit 批量均摊 | snarkjs 批量均摊 |
+| --- | ---: | ---: | ---: |
+| BN EdDSA G | 1213.0 | 682.7 | 231.4 |
+| BN Merkle d8 G | 436.7 | 290.5 | 104.2 |
+| BN Merkle d8 P | 1395.2 | 1150.5 | 2834.0 |
+| BLS Merkle d8 G | 2024.2 | 823.3 | 171.4 |
+| BLS Merkle d8 P | 3255.1 | 2339.7 | 3233.0 |
+| BN SafeLessThan G | 39.9 | 18.3 | 31.8 |
+| BN SafeLessThan P | 157.1 | 130.8 | 267.8 |
+| BN UnpackElement G | 59.4 | 32.2 | 39.0 |
+| BN UnpackElement P | 231.4 | 183.5 | 413.3 |
+| BLS SafeLessThan G | 141.1 | 45.1 | 32.2 |
+| BLS SafeLessThan P | 343.5 | 248.6 | 209.1 |
+
+11 组中 MoonBit 批量均摊均低于自身单份用时。两条曲线的深度 8 Merkle 均是 MoonBit 的 PLONK 更快，snarkjs 的 Groth16 更快。snarkjs 另行验过全部 275 份 MoonBit 批量证明，交换公开输入后全部拒绝。
+
 ## Z19 · 官方 Circom 双曲线互操作（开发分支）
 
 运行 `python demo/verify_circom.py`。脚本按 SHA-256 校验官方 Circom v2.2.3 编译器，用它生成 R1CS、Wasm 和 JS 见证计算器。下表三条电路均为本仓库自写的 Apache-2.0 实现。各自完成原生 R1CS 读取，以及 snarkjs 0.7.4 建钥、MoonBit 加载二进制密钥和见证、Groth16 / PLONK 双向出证验真、合约本地执行。每项公开输入和证明的篡改在两个方向均被拒绝。

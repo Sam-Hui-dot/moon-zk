@@ -37,6 +37,83 @@ The native release [oracle](../demo/verify_bls.py) passed **2,048/2,048** cases.
 
 The Z5–Z7 totals, timings and test counts below describe those individual runs. See Z10 for the earlier arithmetic benchmarks, Z16 for same-host Native/Wasm application measurements, and Z17 (included in `0.8.1`) for Pectra EIP-2537 BLS12-381 Solidity verification and Node.js 24 V8 JS bundle measurements.
 
+## Sprint Z20 batch proving
+
+The four commands accept a JSON array of nonempty witness paths. Paths are resolved from the calling process's working directory. Use a fresh output directory. A batch writes one shared verification key, then one-based directories containing only proof and public JSON. There is no witness export. One example using the existing public fixture follows.
+
+```sh
+printf '%s\n' '["demo/fixtures/studio/bn128.wtns","demo/fixtures/studio/bn128.wtns"]' > paths.json
+moon-zk prove-zkey demo/fixtures/studio/bn128-groth16.zkey --batch paths.json --out-dir proofs
+```
+
+| Curve | Groth16 | PLONK |
+| --- | --- | --- |
+| BN254 | `prove-zkey` | `plonk-prove-zkey` |
+| BLS12-381 | `bls-groth16-prove-zkey` | `bls-plonk-prove-zkey` |
+
+The batch loads the full key once through the same strict decoder as a single proof. It draws fresh OS entropy, decodes each witness and verifies each proof. The ordinary verifier still checks verification key and proof points. Only the large proving tables avoid repeated decoding and subgroup checks. All public results stay in memory until every proof passes. A failing witness reports its one-based index and leaves the output untouched. A filesystem error during the subsequent exclusive writes can leave partial files. Memory for public results grows with batch size. Native and MoonRun commands retain their 120-second timeout.
+
+Studio keeps one checked key per proving worker. The lookup uses curve, protocol and SHA-256 over a private snapshot of the supplied key. Each call reads the files and hashes the key. Replacement evicts the previous entry before decoding. A malformed replacement cannot fall back to an old key. The worker clears witness bytes after each request and the bridge draws fresh Web Crypto entropy. Closing the tab releases the worker. The cache provides no authentication of the key's origin. The UI shows the first full load time, subsequent hits, hashing, proving and verification separately.
+
+Run `python demo/test_batch.py` for four native paths using two different public products and a repeated first witness. Checks include independent snarkjs verification, swapped public inputs, a malformed second witness, a well-formed unsatisfied witness and damaged keys. The BLS tests replace table entries with a noncanonical coordinate, an off-curve point, an order-three point and two points with cancelling torsion. The CI zk-oracle job runs these checks. The Node Studio harness exercises the real page handlers and worker dispatch with a simulated DOM. It does not measure rendering.
+
+### Upstream include audit
+
+The [fixed zk-kit tree](https://github.com/privacy-scaling-explorations/zk-kit.circom/tree/c322e17468dd601729a2c6544807c742939553ab) has 12 Circom files. The [inventory](../demo/circom/zk-kit-audit.json) records every file digest, package license, template and include edge. All 11 files defining templates resolve at least one direct dependency to circomlib under the upstream build configuration. The remaining file only defines constants. The upstream lockfile selects circomlib 2.0.5. Its package metadata declares GPL-3.0. The audit traverses 29 library files, including cycles between bit decomposition and comparison helpers.
+
+| Excluded package or file | Reason under upstream resolution |
+| --- | --- |
+| binary-merkle-root, lean-imt-plus | Poseidon, mux and comparators |
+| binary-merkle-root-sha256, lean-imt-plus-sha256 | SHA-256, comparators and bit decomposition |
+| ecdh | Bit decomposition and scalar multiplication |
+| lazytower | GPL-3.0 package metadata and explicit circomlib paths |
+| poseidon-cipher | Local constants plus external poseidon_old, comparators and bit decomposition |
+| poseidon-proof | External Poseidon |
+| utils/float | Bit decomposition, comparators and mux |
+| utils/safe-comparators, utils/unpack-element | Both require bitify, which includes comparators and aliascheck |
+
+To reproduce the graph, run `python demo/audit_zkkit.py KIT.tar.gz circomlib-2.0.5.tgz` with the [upstream tarball](https://codeload.github.com/privacy-scaling-explorations/zk-kit.circom/tar.gz/c322e17468dd601729a2c6544807c742939553ab) and [dependency tarball](https://registry.npmjs.org/circomlib/-/circomlib-2.0.5.tgz) outside the checkout. This read-only comparison does not extract sources. The offline receipt and Circom gate check the pinned inventory digest. No template can use its original upstream dependencies under the MIT/Apache-2.0 filter.
+
+The compiled examples use two unchanged MIT utility files with a different include resolution. Each clean build directory holds exactly one template, one local main and one independent Apache-2.0 `bitify.circom`. There is no library search path. The three interfaces build on this project's unsigned balance check, little-endian Horner evaluation and a most-significant-prefix bound. The two [MIT texts and source hashes](../THIRD_PARTY_NOTICES.md#3-zk-kitcircom-utility-templates) are pinned. Git disables text conversion for the upstream bytes. The receipt separates the original graph (`zk_kit`) and the compiled files (`circom.zk_kit`).
+
+`SafeLessThan(64)` compares a private value to a public limit and exposes the result. On both curves the witness generator rejects 2^64. `UnpackElement(5)` outputs five big-endian 50-bit limbs of the low 250 bits of a canonical BN254 field element. The top four bits are discarded. This is not a commitment to a unique input. A separate witness harness drives the bound directly with binary digits and checks 0, p−1, p, p+1 and 2^254−1. Only the comparison is used on BLS12-381. The official calculator and the native prover are checked against Python integer results. The two-direction proofs and EVM negatives follow the same protocol as the Z19 cases.
+
+The compiled MIT templates passed all six combinations. Each pair below lists Groth16 then PLONK. Gas is local execution only. The BN254 VM runs Shanghai and the BLS12-381 VM uses the Pectra EIP-2537 adapter.
+
+| Template | Field | Constraints | PLONK gates | Domain | Gas | EVM negatives rejected |
+| --- | --- | ---: | ---: | --- | --- | --- |
+| SafeLessThan(64) | BN254 | 198 | 387 | 256 / 512 | 202835 / 288306 | 7 / 20 |
+| UnpackElement(5) | BN254 | 514 | 1011 | 1024 / 1024 | 222468 / 296807 | 10 / 23 |
+| SafeLessThan(64) | BLS12-381 | 198 | 387 | 256 / 512 | 193816 / 321193 | 19 / 27 |
+
+### Measurement protocol
+
+Run `python demo/verify_zk.py`, `python demo/prepare_original.py` and then `python demo/benchmark_z20.py` with other test jobs stopped. The benchmark uses the original 7,602-constraint EdDSA key, both depth-eight circuits and all six utility runs. Circom regenerates five witnesses per utility from independent integer inputs. Five distinct demo signatures vary nonce and message. Merkle paths use five different leaves. Each round rotates fresh native and Node processes across one and five witnesses. The first witness is shared. Every native batch proof also goes through snarkjs with its own and the next witness's signals outside the timed interval.
+
+Milliseconds are medians of five observations per column. Total is one key load plus all proving and verification calls. CLI `per_proof_ms` divides this sum by the witness count. The receipt includes individual timings and parent wall time with startup and I/O. The snarkjs 0.7.4 public API exports the VK once and decodes additional key sections in every prove call. It uses in-memory files. Native writes proof files, while the Node timer includes writing only the public signal list. Wall time also includes curve initialization in Node. These are process-cold samples without filesystem cache eviction.
+
+### Z20 five-round medians
+
+Windows, Intel Core Ultra 9 275HX, MoonBit rc3 native release, Node v24.14.1. Other verification jobs had finished. The OS reported 7% CPU load just before measurement. G denotes Groth16 and P denotes PLONK. Time is in milliseconds. The N=5 load is per batch. Prove and verify are per item, and mean includes one fifth of the load.
+
+| Circuit | Native N=1 | Load | Prove | Verify | N=5 total | Mean | snarkjs N=1 | VK export | N=5 total | Mean |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| BN EdDSA G | 1212.95 | 659.28 | 545.90 | 4.12 | 3413.70 | 682.74 | 237.56 | 4.65 | 1156.79 | 231.36 |
+| BN Merkle d8 G | 436.66 | 180.26 | 250.60 | 4.00 | 1452.34 | 290.47 | 122.96 | 4.72 | 521.23 | 104.25 |
+| BN Merkle d8 P | 1395.21 | 379.37 | 1069.47 | 3.84 | 5752.71 | 1150.54 | 2693.73 | 0.92 | 14169.89 | 2833.98 |
+| BLS Merkle d8 G | 2024.21 | 1529.22 | 512.00 | 5.90 | 4116.54 | 823.31 | 184.60 | 5.55 | 857.22 | 171.44 |
+| BLS Merkle d8 P | 3255.08 | 1420.66 | 2046.74 | 8.82 | 11698.47 | 2339.69 | 2979.97 | 0.96 | 16164.97 | 3232.99 |
+| BN SafeLessThan G | 39.89 | 26.11 | 8.82 | 4.10 | 91.63 | 18.33 | 44.12 | 4.94 | 158.76 | 31.75 |
+| BN SafeLessThan P | 157.09 | 37.34 | 119.51 | 3.64 | 653.87 | 130.77 | 284.60 | 1.00 | 1338.79 | 267.76 |
+| BN UnpackElement G | 59.44 | 34.99 | 21.04 | 4.11 | 161.11 | 32.22 | 55.08 | 4.94 | 194.92 | 38.98 |
+| BN UnpackElement P | 231.38 | 62.79 | 167.27 | 3.60 | 917.52 | 183.50 | 414.96 | 0.85 | 2066.69 | 413.34 |
+| BLS SafeLessThan G | 141.06 | 118.17 | 16.12 | 5.30 | 225.27 | 45.05 | 43.47 | 5.25 | 161.07 | 32.21 |
+| BLS SafeLessThan P | 343.45 | 115.27 | 218.25 | 7.00 | 1243.05 | 248.61 | 238.29 | 0.88 | 1045.48 | 209.10 |
+
+All 11 native workloads reduced per-proof time. BLS Merkle Groth16 saved about 59% but snarkjs still had the lower mean. Both depth-eight PLONK runs favored the native prover. The smaller BLS comparison favored snarkjs in both systems. Across 55 native batches, snarkjs independently accepted 275 proofs and rejected all 275 rotations of public inputs.
+
+For the six fixed-blinding regression hashes, run `python demo/verify_fixed.py --baseline-cli demo/out/z19/base.exe`. It uses separate fresh test ceremonies and requires equality with the frozen build on identical keys and witnesses. These deterministic test vectors are separate from the randomized proofs in the throughput series. For local receipt replay keep the Z19 measurements and baseline referenced below, the current oracle files and the Z20 measurements. Run `python demo/generate_verification_receipt.py --check --baseline-cli demo/out/z19/base.exe`. The offline check needs only the checkout and Git history.
+
 ## Sprint Z19 Circom and key loading
 
 This development snapshot leaves the 0.9.0 release receipt unchanged. Run `python demo/verify_circom.py` with Node 24, npm, curl and the MoonBit toolchain. It downloads only the pinned official [Circom v2.2.3](https://github.com/iden3/circom/releases/tag/v2.2.3) compiler for Windows or Linux amd64, checks SHA-256 and version, and compiles the local Apache-2.0 sources with `--O1 --r1cs --wasm`. Generated JS, parameters and ceremonies stay outside Git. The CI zk-oracle job runs the same program. Local results below use Windows.
@@ -108,7 +185,7 @@ Only base-field subtraction and halving use masked correction. The private PLONK
 
 1. Use a separate full-history checkout of `34bd66a` on Windows with rc3 and MSVC. Run `python demo/verify_zk.py` and `python demo/prepare_original.py` to create fresh application files. From that checkout run the Z19 copy of `demo/profile_zkey.py base` with Python. The script requires a fresh destination for `demo/out/z19/fixtures` and saves `base.exe` plus `profile-base.json`.
 2. Copy those three ignored items to the same relative location in the Z19 checkout. Run `python demo/profile_zkey.py z19`. With other jobs stopped run `python demo/benchmark_z19.py --baseline-cli demo/out/z19/base.exe`. Fresh setups change key and proof hashes. Each measurement compares matching files within its own run.
-3. Run `python demo/test_receipt.py` and `python demo/generate_verification_receipt.py --check` offline with Git history. The receipt records the Z19 source tree and commits, preserves the Z18 benchmark from the frozen parent, and embeds all ablation samples. Only documentation and release pins are excluded from the source fingerprint. Add `--baseline-cli demo/out/z19/base.exe` to the check to compare the original local binaries, reports, fixtures, archives and ablation log. Those ignored inputs are required for exact replay. Rejected trial implementations are not shipped. The receipt is a drift check without a signature or trusted timestamp.
+3. Run `python demo/test_receipt.py` and `python demo/generate_verification_receipt.py --check` offline with Git history. The Z20 receipt pins the historical Z19 benchmark, profiles and ablations and preserves the Z18 benchmark from the frozen parent. Only documentation and release pins are excluded from the source fingerprint. Add `--baseline-cli demo/out/z19/base.exe` to the check to check the frozen baseline binary, current native binary, reports, fixtures, archives and ablation log. Those ignored inputs are required for exact replay. Rejected trial implementations are not shipped. The receipt is a drift check without a signature or trusted timestamp.
 4. For the additional CLI hosts, build `cmd/main` separately with `--target js` and `--target wasm-gc`, then run `python demo/test_node_cli.py`. Node 24 runs `node _build/js/debug/build/cmd/main/main.js --help` or `node demo/run_wasm_gc.cjs _build/wasm-gc/debug/build/cmd/main/main.wasm --help`. The latter requires trusted local Wasm. Both use synchronous Node file operations without the native async timeout. The smoke test uses a real BN254 Groth16 key, system randomness, round trips, refusal to overwrite output and a changed public signal.
 
 ## Sprint Z18 checked proving and Studio

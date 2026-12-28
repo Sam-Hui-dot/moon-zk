@@ -5,6 +5,7 @@ let usage : String =
   #|moon-zk setup-r1cs CIRCUIT.r1cs --out-dir NEW_DIR
   #|moon-zk prove-r1cs CIRCUIT.r1cs --proving-key FILE --witness INPUT.wtns --out-dir NEW_DIR
   #|moon-zk inspect-zkey CIRCUIT.zkey [--format json]
+  #|moon-zk [bls-groth16-|plonk-|bls-plonk-]prove-zkey CIRCUIT.zkey --batch PATHS.json --out-dir NEW_DIR
   #|moon-zk prove-zkey CIRCUIT.zkey --witness INPUT.wtns --out-dir NEW_DIR [--check-roundtrip]
   #|moon-zk prove <circuit> (--proving-key FILE | --local-setup) [--inputs FILE] [--out-dir NEW_DIR] [--out-witness PRIVATE_FILE]
   #|              [--x N] [--a N] [--b N] [--preimage N] [--key N] [--leaf N] [--s0 N ... --s3 N] [--dir0 0|1 ... --dir3 0|1] [--val N] [--salt N]
@@ -911,6 +912,16 @@ fn bench_circuit(name : String, iters : Int32) -> Int32 raise @moon-zk.ZkError {
 
 ///|
 async fn run(args : Array[String]) -> Int32 {
+  if args is [cmd, path, "--batch", manifest, "--out-dir", dir] {
+    let (curve, protocol) = match cmd {
+      "prove-zkey" => ("bn128", "groth16")
+      "plonk-prove-zkey" => ("bn128", "plonk")
+      "bls-groth16-prove-zkey" => ("bls12381", "groth16")
+      "bls-plonk-prove-zkey" => ("bls12381", "plonk")
+      _ => raise @moon-zk.ZkError::InvalidInput(usage)
+    }
+    return prove_batch(curve, protocol, path, manifest, dir)
+  }
   match args.get(0) {
     Some("setup") => cmd_setup(args)
     Some("setup-r1cs") => cmd_setup_r1cs(args)

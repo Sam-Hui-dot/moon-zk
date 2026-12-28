@@ -187,6 +187,7 @@ jobs:
         run: |
           python3 demo/verify_zk.py
           python3 demo/verify_circom.py
+          python3 demo/test_batch.py
           cat demo/out/zk-oracle-summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: External Oracle (Geth Pectra, c-kzg Deneb and Fulu, RFC 9380 and Beacon BLS)
         if: matrix.check == 'bls-oracle'

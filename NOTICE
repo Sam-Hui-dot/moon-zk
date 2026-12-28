@@ -3,6 +3,16 @@ Copyright 2026 Sam-Hui-dot
 
 Licensed under the Apache License, Version 2.0 (see LICENSE).
 
+Circom examples include two unchanged zk-kit.circom utility files
+(safe-comparators.circom and unpack-element.circom) from
+privacy-scaling-explorations/zk-kit.circom at
+c322e17468dd601729a2c6544807c742939553ab.
+Copyright (c) 2025 Ethereum Foundation (repository)
+Copyright (c) 2024 Ethereum Foundation (utils)
+MIT license texts accompany the sources at demo/circom/upstream/zk-kit/LICENSE
+and demo/circom/upstream/zk-kit/packages/utils/LICENSE.
+The local Apache-2.0 bit interfaces are independent of circomlib.
+
 ================================================================================
 Upstream Notices for Redistributed Compiled Artifacts (Apache-2.0 Section 4(d))
 ================================================================================
