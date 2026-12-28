@@ -13,7 +13,7 @@ jobs:
       matrix:
         check: [targets, studio, zk-oracle, bls-oracle]
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.check == 'zk-oracle' && 30 || 15 }}
+    timeout-minutes: ${{ matrix.check == 'zk-oracle' && 60 || 15 }}
     env:
       MOON_WORK: 'off'
     steps:
@@ -45,7 +45,10 @@ jobs:
             moon check --target "$target" --deny-warn
             moon test --target "$target" --deny-warn
           done
-          moon build --target wasm --deny-warn cmd/main
+          for target in wasm wasm-gc js; do
+            moon build --target "$target" --deny-warn cmd/main
+          done
+          python3 demo/test_node_cli.py
           moon build --target native --release --deny-warn cmd/main
       - name: Verify root library from an independent consumer module
         if: matrix.check == 'targets'
@@ -183,6 +186,7 @@ jobs:
         if: matrix.check == 'zk-oracle'
         run: |
           python3 demo/verify_zk.py
+          python3 demo/verify_circom.py
           cat demo/out/zk-oracle-summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: External Oracle (Geth Pectra, c-kzg Deneb and Fulu, RFC 9380 and Beacon BLS)
         if: matrix.check == 'bls-oracle'

@@ -575,6 +575,12 @@ fn BlsG2Projective::psi(self : BlsG2Projective) -> BlsG2Projective {
 
 ///|
 pub fn BlsG2::is_in_subgroup(self : BlsG2) -> Bool {
+  self.is_on_curve() && self.has_prime_order()
+}
+
+///|
+// Precondition: affine curve membership has already been checked.
+fn BlsG2::has_prime_order(self : BlsG2) -> Bool {
   if self.infinity {
     return true
   }

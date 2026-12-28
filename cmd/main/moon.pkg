@@ -6,11 +6,20 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/json",
   "moonbitlang/core/string",
-  "moonbitlang/async",
-  "moonbitlang/async/fs",
   "Sam-Hui-dot/moon-zk",
 }
 
-supported_targets = "wasm+native"
+#cfg(any(target="native", target="wasm"))
+import {
+  "moonbitlang/async",
+  "moonbitlang/async/fs",
+}
+
+#cfg(any(target="js", target="wasm-gc"))
+import {
+  "Sam-Hui-dot/moon-zk/cmd/internal/nodefs" @fs,
+}
+
+supported_targets = "native+wasm+wasm-gc+js"
 
 pkgtype(kind: "executable")

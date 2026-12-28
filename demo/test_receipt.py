@@ -13,7 +13,10 @@ class VerificationReceipt(unittest.TestCase):
     def setUp(self):
         self.data = receipt.read(receipt.RECEIPT)
 
-    def reject(self, rehash=True):
+    def reject(self, rehash=True, refresh=True):
+        if refresh:
+            for path, content in receipt.z19_files(self.data).items():
+                self.data["evidence_sha256"][path] = receipt.digest(content)
         if rehash:
             self.data.pop("payload_sha256")
             self.data["payload_sha256"] = receipt.digest(self.data)
@@ -33,6 +36,12 @@ class VerificationReceipt(unittest.TestCase):
                      "--output", str(receipt.RECEIPT)]
             for switch in (["-b", "receipt-replay"], ["--detach"]):
                 subprocess.run(["git", "checkout", "--quiet", *switch, "HEAD"], cwd=root, check=True)
+                # Before the first source commit, the measured index contains the
+                # implementation. Reproduce that index in the disposable clone.
+                if switch[0] == "-b" and receipt.command("git", "rev-parse", "HEAD") == receipt.perf.BASE:
+                    patch = subprocess.check_output(["git", "diff", "--cached", "--binary"], cwd=receipt.ROOT)
+                    subprocess.run(["git", "apply", "--index", "--whitespace=nowarn"], input=patch,
+                                   cwd=root, check=True)
                 subprocess.run(check, cwd=root, check=True, stdout=subprocess.PIPE)
             with (root / "README.md").open("a", encoding="utf-8") as stream:
                 stream.write("\nRelease notes\n")
@@ -140,6 +149,81 @@ class VerificationReceipt(unittest.TestCase):
 
     def test_missing_security_boundary(self):
         self.data["safety"].pop()
+        self.reject()
+
+    def test_circom_wrong_compiler(self):
+        self.data["circom"]["sha256"] = "0" * 64
+        self.reject()
+
+    def test_missing_circom_case(self):
+        self.data["circom"]["cases"].pop()
+        self.reject()
+
+    def test_circom_wrong_prime(self):
+        self.data["circom"]["cases"][-1]["curve"] = "bn128"
+        self.reject()
+
+    def test_circom_mismatched_witness(self):
+        self.data["circom"]["cases"][1]["witness_sha256"] = "0" * 64
+        self.reject()
+
+    def test_circom_unbound_signal(self):
+        self.data["circom"]["cases"][0]["public"][-1] = "0"
+        self.reject()
+
+    def test_circom_no_reverse(self):
+        self.data["circom"]["cases"][2]["reverse"] = False
+        self.reject()
+
+    def test_circom_missing_negative(self):
+        self.data["circom"]["cases"][-1]["evm"]["negativeRejected"] -= 1
+        self.reject()
+
+    def test_z19_missing_round(self):
+        self.data["z19"]["cases"][1]["samples"]["native"].pop()
+        self.reject()
+
+    def test_z19_bad_baseline(self):
+        self.data["z19"]["baseline_commit"] = receipt.BASE
+        self.reject()
+
+    def test_z19_wrong_median(self):
+        self.data["z19"]["cases"][0]["median_ms"]["before"]["wall"] += 1
+        self.reject()
+
+    def test_z19_bad_wall_time(self):
+        self.data["z19"]["cases"][0]["samples"]["native"][0]["wall"] = 1
+        self.reject()
+
+    def test_z19_missing_subgroup(self):
+        self.data["profiles"]["base"]["bls_poseidon_merkle_d8-groth16.zkey"]["stages"]["g1"] = 0
+        self.reject()
+
+    def test_z19_missing_ablation(self):
+        self.data["ablation"].pop("bn128-groth16-group")
+        self.reject()
+
+    def test_z19_mixed_proof(self):
+        self.data["profiles"]["z19"]["poseidon_merkle_d8-plonk.zkey"]["sha256"] = "c" * 64
+        self.reject()
+
+    def test_z19_evidence_digest(self):
+        self.data["evidence_sha256"]["z19/circom.json"] = "f" * 64
+        self.reject(refresh=False)
+    def test_z19_wrong_domain(self):
+        self.data["z19"]["cases"][0]["domain"] *= 2
+        self.reject()
+
+    def test_z19_wrong_runtime(self):
+        self.data["z19"]["node"] = "v0"
+        self.reject()
+
+    def test_circom_missing_native_r1cs(self):
+        self.data["circom"]["cases"][0]["native_r1cs"] = False
+        self.reject()
+
+    def test_circom_missing_witness_failure(self):
+        self.data["circom"]["invalid_witness_rejected"].pop()
         self.reject()
 
     def test_bad_commit(self):

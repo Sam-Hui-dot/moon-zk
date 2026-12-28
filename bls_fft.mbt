@@ -21,27 +21,21 @@ pub fn bls_fft_in_place(a : Array[BlsFr], omega : BlsFr) -> Unit raise ZkError {
 
 ///|
 fn bls_radix2_fft_in_place(a : Array[BlsFr], powers : Array[BlsFr]) -> Unit {
+  bls_radix2_fft_core(a, powers, padded4=false)
+}
+
+///|
+fn bls_radix2_fft_core(
+  a : Array[BlsFr],
+  powers : Array[BlsFr],
+  padded4~ : Bool,
+) -> Unit {
   let n = a.length()
   if n <= 1 {
     return
   }
-  // Bit-reversal permutation
-  let mut j = 0
-  for i = 1; i < n; i = i + 1 {
-    let mut bit = n >> 1
-    while (j & bit) != 0 {
-      j = j ^ bit
-      bit = bit >> 1
-    }
-    j = j ^ bit
-    if i < j {
-      let tmp = a[i]
-      a[i] = a[j]
-      a[j] = tmp
-    }
-  }
-  // Butterfly stages
-  let mut len = 2
+  radix2_prepare(a, padded4~)
+  let mut len = if padded4 { 8 } else { 2 }
   while len <= n {
     let step = n / len
     let half = len >> 1

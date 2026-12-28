@@ -11,10 +11,10 @@ from verify_zk import (BLS_FR, DEMO_OUT, FR_MODULUS, ROOT, CeremonyCircuit,
                        Iden3Fixture, bls_evm_oracle, evm_oracle, run_ceremony, run_cli)
 
 
-def bls_poseidon(*, merkle=False) -> Iden3Fixture:
-    """Two chained Fr compressions or an eight-level private Merkle path."""
-    # Same parameter recipe as poseidon.mbt with a 255-bit field.
-    state = [int(b) for b in f"{1:02b}{0:04b}{255:012b}{3:012b}{8:010b}{57:010b}"] + [1] * 30
+def poseidon_parameters(prime):
+    """Field-specific Grain constants and Cauchy matrix from poseidon.mbt."""
+    bits = prime.bit_length()
+    state = [int(b) for b in f"{1:02b}{0:04b}{bits:012b}{3:012b}{8:010b}{57:010b}"] + [1] * 30
 
     def bit():
         b = state[62] ^ state[51] ^ state[38] ^ state[23] ^ state[13] ^ state[0]
@@ -25,17 +25,23 @@ def bls_poseidon(*, merkle=False) -> Iden3Fixture:
     def constant():
         while True:
             x = 0
-            for _ in range(255):
+            for _ in range(bits):
                 while not bit():
                     bit()
                 x = 2 * x + bit()
-            if x < BLS_FR:
+            if x < prime:
                 return x
 
     for _ in range(160):
         bit()
     rc = [constant() for _ in range(195)]
-    mds = [[pow(i + 3 + j, -1, BLS_FR) for j in range(3)] for i in range(3)]
+    mds = [[pow(i + 3 + j, -1, prime) for j in range(3)] for i in range(3)]
+    return rc, mds
+
+
+def bls_poseidon(*, merkle=False) -> Iden3Fixture:
+    """Two chained Fr compressions or an eight-level private Merkle path."""
+    rc, mds = poseidon_parameters(BLS_FR)
     private = [1234567, 789]
     if merkle:
         private = [1234567, *range(11, 89, 11), *([1, 0] * 4)]
@@ -189,7 +195,7 @@ CASES = {
 }
 
 
-def verify_pair(cli, cache, case, curve, protocol, ptau):
+def verify_pair(cli, cache, case, curve, protocol, ptau, *, keys=KEYS):
     plonk = protocol == "plonk"
     bn = curve == "bn128"
     directory = case.r1cs.parent
@@ -242,7 +248,7 @@ def verify_pair(cli, cache, case, curve, protocol, ptau):
         del row["evm"]["directory"]
     for field, source in [("key", key), ("witness", case.witness)]:
         data = source.read_bytes()
-        target = KEYS / f"{case.name}-{protocol}{source.suffix}"
+        target = keys / f"{case.name}-{protocol}{source.suffix}"
         target.write_bytes(data)
         row[field] = target.name
         row[field + "_sha256"] = hashlib.sha256(data).hexdigest()

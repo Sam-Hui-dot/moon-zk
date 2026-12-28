@@ -166,13 +166,22 @@ pub fn Fp::add(self : Fp, other : Fp) -> Fp {
 }
 
 ///|
+// Select either p or zero from a single-bit borrow or parity flag.
+#inline
+fn fp_correction(bit : UInt64) -> U256 {
+  let mask = 0UL - bit
+  U256::new(
+    fp_modulus.l0 & mask,
+    fp_modulus.l1 & mask,
+    fp_modulus.l2 & mask,
+    fp_modulus.l3 & mask,
+  )
+}
+
+///|
 pub fn Fp::sub(self : Fp, other : Fp) -> Fp {
   let d = self.v.diff_words(other.v)
-  if d.borrow == 0UL {
-    { v: d.low, }
-  } else {
-    { v: d.low.sum_words(fp_modulus).low, }
-  }
+  { v: d.low.sum_words(fp_correction(d.borrow)).low, }
 }
 
 ///|
@@ -257,10 +266,6 @@ pub impl Neg for Fp with fn neg(self) {
 ///|
 // For odd representatives add p before shifting. 2p < 2^256.
 fn Fp::half(self : Fp) -> Fp {
-  let n = if (self.v.l0 & 1UL) == 0UL {
-    self.v
-  } else {
-    self.v.sum_words(fp_modulus).low
-  }
+  let n = self.v.sum_words(fp_correction(self.v.l0 & 1UL)).low
   { v: n.shr1(), }
 }

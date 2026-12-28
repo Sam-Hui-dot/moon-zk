@@ -37,9 +37,83 @@ The native release [oracle](../demo/verify_bls.py) passed **2,048/2,048** cases.
 
 The Z5–Z7 totals, timings and test counts below describe those individual runs. See Z10 for the earlier arithmetic benchmarks, Z16 for same-host Native/Wasm application measurements, and Z17 (included in `0.8.1`) for Pectra EIP-2537 BLS12-381 Solidity verification and Node.js 24 V8 JS bundle measurements.
 
+## Sprint Z19 Circom and key loading
+
+This development snapshot leaves the 0.9.0 release receipt unchanged. Run `python demo/verify_circom.py` with Node 24, npm, curl and the MoonBit toolchain. It downloads only the pinned official [Circom v2.2.3](https://github.com/iden3/circom/releases/tag/v2.2.3) compiler for Windows or Linux amd64, checks SHA-256 and version, and compiles the local Apache-2.0 sources with `--O1 --r1cs --wasm`. Generated JS, parameters and ceremonies stay outside Git. The CI zk-oracle job runs the same program. Local results below use Windows.
+
+The width-three Poseidon permutation uses the repository's field-specific Grain constants, a Cauchy matrix, exponent five, eight full and 57 partial rounds. Capacity values 0, 1, 2 and 3 separate tree nodes, openings, scoped nullifiers and balances. The Python statement evaluator computes the expected public values separately from Circom wire assignment. These application examples make no claim of parameter compatibility with circomlib or a deployed Semaphore instance. Authenticate the root or commitment, select the scope and enforce nullifier uniqueness outside the proof. Test inputs and both local ceremony phases are public development fixtures.
+
+| Circuit | Prime | Constraints / wires | PLONK gates | Domain G / P | EVM gas G / P | EVM negatives G / P |
+|---|---|---:|---:|---:|---:|---:|
+| member, depth 8 | bn128 | 5222 / 5234 | 7183 | 8192 / 8192 | 209303 / 291543 | 8 / 21 |
+| balance, unsigned 64-bit | bn128 | 715 / 716 | 1098 | 1024 / 2048 | 202835 / 288526 | 7 / 20 |
+| spend, scoped note | bls12381 | 1038 / 1042 | 1431 | 2048 / 2048 | 201684 / 324454 | 20 / 28 |
+
+G and P denote Groth16 and PLONK. The official JS calculator rejected a non-Boolean direction and an amount below the minimum. Native setup/proving also read each R1CS and witness directly. The snarkjs 0.7.4 setup path independently checked VK equality, binary round trips, proofs in both directions, all public signal changes and one proof mutation per pair (22 rejections per verifier). Gas covers local execution under Shanghai or the Pectra EIP-2537 adapter. These six runs use public inputs and standard constraints. The earlier zero-public PLONK reverse-proving limit in snarkjs remains.
+
+### Five cold launches per implementation and workload
+
+| Case | Build | Load | Prove | Verify | Total | Wall |
+|---|---|---:|---:|---:|---:|---:|
+| BN EdDSA G | 34bd66a | 659.81 | 544.54 | 4.10 | 1221.83 | 1249.83 |
+| BN EdDSA G | Z19 | 656.03 | 512.45 | 3.87 | 1178.42 | 1207.57 |
+| BN EdDSA G | snarkjs 0.7.4 | 4.67 | 216.45 | 7.41 | 229.24 | 712.57 |
+| BN d8 G | 34bd66a | 182.07 | 259.88 | 4.06 | 444.53 | 470.55 |
+| BN d8 G | Z19 | 177.37 | 243.64 | 3.99 | 428.00 | 453.97 |
+| BN d8 G | snarkjs 0.7.4 | 4.77 | 112.98 | 7.26 | 125.00 | 622.36 |
+| BN d8 P | 34bd66a | 391.06 | 1030.02 | 3.58 | 1430.68 | 1461.51 |
+| BN d8 P | Z19 | 377.34 | 984.86 | 3.44 | 1365.73 | 1399.71 |
+| BN d8 P | snarkjs 0.7.4 | 0.93 | 2471.92 | 10.11 | 2482.97 | 2988.49 |
+| BLS d8 G | 34bd66a | 1571.39 | 496.69 | 5.72 | 2073.11 | 2100.13 |
+| BLS d8 G | Z19 | 1516.51 | 472.72 | 5.41 | 1988.26 | 2015.10 |
+| BLS d8 G | snarkjs 0.7.4 | 5.22 | 167.70 | 7.79 | 180.57 | 750.42 |
+| BLS d8 P | 34bd66a | 1480.34 | 1837.35 | 7.93 | 3306.16 | 3338.36 |
+| BLS d8 P | Z19 | 1418.37 | 1785.04 | 8.72 | 3213.29 | 3246.10 |
+| BLS d8 P | snarkjs 0.7.4 | 0.93 | 2672.83 | 16.76 | 2689.42 | 3281.89 |
+
+All five median loads and wall times fell. BLS d8 PLONK verification rose from 7.93 to 8.72 ms. The 0.57% EdDSA loading change is small relative to run-to-run variation. These five-sample medians do not establish statistical significance.
+
+The five workloads are the existing applications, separate from the three new Circom sources. Every round alternates the order of the two release builds then runs snarkjs on the same files. Each sample starts a fresh process, with no forced OS cache eviction. Load, prove and verify are measured after input reads. snarkjs load covers only VK export and proving decodes more key data. Total is the median of per-run sums. Wall uses a parent timer around process creation, I/O, execution, output parsing and exit. Proof hashes agree across both fixed-blinding native builds and both diagnostic runs. Never use fixed blinding in an application.
+
+### Stage profile
+
+One Windows QueryPerformanceCounter diagnostic per file and binary, in ms, baseline → candidate. Instrumentation wraps a copy of generated C and introduces overhead. Use the uninstrumented medians for comparisons. Parse includes byte decoding, Montgomery conversion and residual loader work such as pairing consistency checks. G2 includes the BN seed chain and Frobenius relation or the BLS seed chain and psi. BLS G1 includes both seed multiplications and phi. BN254 G1 has cofactor one. Check MSM and FFT belong to PLONK key validation. Proof encoding measures construction of the snarkjs JSON value separately from proving, excluding stringification and hashing.
+
+| Case | Parse | Curve | G1 | G2 | Check MSM | Check FFT | Prove MSM | Prove FFT | Other prove | Encode |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| BN EdDSA G | 11.42 → 10.84 | 5.91 → 5.91 | — | 647.45 → 644.73 | — | — | 514.69 → 488.29 | 19.66 → 19.13 | 9.47 → 8.16 | 0.072 → 0.085 |
+| BN d8 G | 3.29 → 3.19 | 2.15 → 2.14 | — | 172.86 → 165.92 | — | — | 244.01 → 235.19 | 9.66 → 8.74 | 3.69 → 3.33 | 0.070 → 0.073 |
+| BN d8 P | 54.07 → 53.41 | 2.41 → 2.43 | — | 0.39 → 0.39 | 192.17 → 182.51 | 137.58 → 131.46 | 856.64 → 801.18 | 91.20 → 87.65 | 61.98 → 63.12 | 0.205 → 0.210 |
+| BLS d8 G | 7.89 → 6.99 | 5.04 → 4.83 | 1271.35 → 1281.57 | 198.09 → 201.27 | — | — | 457.48 → 442.95 | 10.19 → 10.35 | 5.28 → 4.77 | 0.027 → 0.026 |
+| BLS d8 P | 53.01 → 51.52 | 2.63 → 2.37 | 844.19 → 815.04 | 0.44 → 0.43 | 356.72 → 328.58 | 153.41 → 142.74 | 1592.62 → 1480.09 | 100.39 → 97.85 | 70.42 → 67.47 | 0.116 → 0.107 |
+
+### Three-round ablations
+
+Each cell gives median load / prove, reference → trial in ms. Groth16 uses the original BN EdDSA and BLS Merkle d8. PLONK uses both d8 keys. Each pair was measured separately, so compare only within a cell. The reference after the first row includes masked corrections. The seed trial combined a BLS mixed first seed multiplication with the padded FFT on PLONK. Its BN Groth16 arm is a control. The final FFT comparison excludes the seed experiment.
+
+| Trial | BN254 | BLS12-381 | Decision |
+|---|---:|---:|---|
+| Mask sub / half | 653.3 / 532.9 → 654.6 / 510.1 | 1498.7 / 466.9 → 1443.2 / 451.4 | Keep |
+| Fq2 sums / unrolled reduction | 647.4 / 517.3 → 660.1 / 526.8 | 1445.9 / 444.5 → 1448.0 / 441.4 | Drop |
+| BN fixed odd multiples / group formulas | 659.2 / 535.1 → 653.2 / 541.7 | 1537.5 / 485.1 → 1552.6 / 478.5 | Drop |
+| Fused 32-bit products | 656.5 / 525.2 → 676.5 / 541.8 | 1513.8 / 476.1 → 1566.7 / 492.5 | Drop |
+| Mask addition and scalar corrections | 642.0 / 513.5 → 667.0 / 516.5 | 1442.5 / 462.5 → 1539.8 / 465.8 | Drop |
+| Mixed seed | 637.2 / 504.8 → 627.3 / 499.3 | 1426.9 / 446.8 → 1420.9 / 454.2 | Drop |
+| Mixed seed and FFT | 368.7 / 923.5 → 350.0 / 923.3 | 1352.7 / 1622.3 → 1324.1 / 1642.5 | Drop mixed seed |
+| 4n FFT alone over mask | 380.7 / 961.2 → 366.5 / 977.4 | 1409.7 / 1742.7 → 1402.3 / 1733.9 | Keep |
+
+Only base-field subtraction and halving use masked correction. The private PLONK table FFT receives an explicitly zero-padded 4n scratch array. Bit reversal puts each coefficient in a block [x,0,0,0], whose first two butterfly stages give [x,x,x,x]. All serialized evaluations are still decoded and compared. The public BLS predicates check curve membership before the order relation. The private decoder checks the curve during affine construction, then checks order individually. There is no probabilistic aggregation. Tests cover the modulus boundary, off-curve input, order-three torsion in every slot of a 14-point BLS PLONK table, opposite torsion in Groth16 and PLONK, and single and cancelling corruptions in both curves' G2 readers.
+
+### Reproduction
+
+1. Use a separate full-history checkout of `34bd66a` on Windows with rc3 and MSVC. Run `python demo/verify_zk.py` and `python demo/prepare_original.py` to create fresh application files. From that checkout run the Z19 copy of `demo/profile_zkey.py base` with Python. The script requires a fresh destination for `demo/out/z19/fixtures` and saves `base.exe` plus `profile-base.json`.
+2. Copy those three ignored items to the same relative location in the Z19 checkout. Run `python demo/profile_zkey.py z19`. With other jobs stopped run `python demo/benchmark_z19.py --baseline-cli demo/out/z19/base.exe`. Fresh setups change key and proof hashes. Each measurement compares matching files within its own run.
+3. Run `python demo/test_receipt.py` and `python demo/generate_verification_receipt.py --check` offline with Git history. The receipt records the Z19 source tree and commits, preserves the Z18 benchmark from the frozen parent, and embeds all ablation samples. Only documentation and release pins are excluded from the source fingerprint. Add `--baseline-cli demo/out/z19/base.exe` to the check to compare the original local binaries, reports, fixtures, archives and ablation log. Those ignored inputs are required for exact replay. Rejected trial implementations are not shipped. The receipt is a drift check without a signature or trusted timestamp.
+4. For the additional CLI hosts, build `cmd/main` separately with `--target js` and `--target wasm-gc`, then run `python demo/test_node_cli.py`. Node 24 runs `node _build/js/debug/build/cmd/main/main.js --help` or `node demo/run_wasm_gc.cjs _build/wasm-gc/debug/build/cmd/main/main.wasm --help`. The latter requires trusted local Wasm. Both use synchronous Node file operations without the native async timeout. The smoke test uses a real BN254 Groth16 key, system randomness, round trips, refusal to overwrite output and a changed public signal.
+
 ## Sprint Z18 checked proving and Studio
 
-The core library uses only `moonbitlang/core`. The CLI uses official `moonbitlang/async`. The benchmark recorded `6e22614` as its measured commit. The receipt also identifies the later documentation commit containing the refreshed tables. Performance was measured against `a1d27c1` in a clean checkout with no concurrent verification jobs. The [receipt](verification-receipt.json) keeps full precision and individual samples. Z18 is included in 0.9.0. The [release receipt](release-verification.json) records the package and consumer checks.
+The core library uses only `moonbitlang/core`. The CLI uses official `moonbitlang/async`. The benchmark recorded `6e22614` as its measured commit. The Z19 receipt preserves those archived samples under `benchmark`. Performance was measured against `a1d27c1` in a clean checkout with no concurrent verification jobs. The [receipt](verification-receipt.json) keeps full precision and individual samples. Z18 is included in 0.9.0. The [release receipt](release-verification.json) records the package and consumer checks.
 
 ### Reading the comparison
 
@@ -87,7 +161,7 @@ The Node smoke test uses the local release-mode JS build and real Worker handler
 
 The main EVM suite verified 22 BN254 contracts with 295 negative cases and 11 Pectra contracts with 240 negatives. The additional original inputs and page exports are excluded from those totals. Gas is execution only in the local [Z17 VM](#final-pectra-eip-2537-precompile-alignment). The BLS suite counts 1,359 upstream vectors, eight local checks and 681 independent Python checks. The two-worker downloader verifies all 18 Geth file hashes and the archives before atomic replacement. It retries transient HTTP and transport errors with jitter and caps Retry-After at 60 seconds. Offline mocks exercise failures even with a warm cache.
 
-Use Python 3.11+, Node 24, MoonBit and a Native compiler. Use a clean checkout with full Git history. The recorded branch and baseline identify the original run. Replay also works after a merge or with detached HEAD if the measured sources are unchanged. Build the baseline separately from an archive of `a1d27c1` with the same toolchain, using `moon build --release --target native cmd/main` with dependencies resolved, then save the executable outside the tracked tree. The example assumes a Windows executable in `demo/out/z18`. Use the corresponding executable path on Unix.
+For this historical Z18 procedure use a separate checkout at `34bd66a` with Python 3.11+, Node 24, MoonBit and a Native compiler. Use a clean checkout with full Git history. The recorded branch and baseline identify the original run. Replay also works after a merge or with detached HEAD if the measured sources are unchanged. Build the baseline separately from an archive of `a1d27c1` with the same toolchain, using `moon build --release --target native cmd/main` with dependencies resolved, then save the executable outside the tracked tree. The example assumes a Windows executable in `demo/out/z18`. Use the corresponding executable path on Unix.
 
 ```sh
 python3 demo/generate_verification_receipt.py --check

@@ -357,13 +357,24 @@ pub fn BlsFp::add(self : BlsFp, other : BlsFp) -> BlsFp {
 }
 
 ///|
+// Select either p or zero from a single-bit borrow or parity flag.
+#inline
+fn bls_fp_correction(bit : UInt64) -> BlsFpLimbs {
+  let mask = 0UL - bit
+  BlsFpLimbs::new(
+    bls_fp_modulus.l0 & mask,
+    bls_fp_modulus.l1 & mask,
+    bls_fp_modulus.l2 & mask,
+    bls_fp_modulus.l3 & mask,
+    bls_fp_modulus.l4 & mask,
+    bls_fp_modulus.l5 & mask,
+  )
+}
+
+///|
 pub fn BlsFp::sub(self : BlsFp, other : BlsFp) -> BlsFp {
   let d = self.v.sub_borrow(other.v)
-  if d.borrow == 0UL {
-    { v: d.low, }
-  } else {
-    { v: d.low.add_low(bls_fp_modulus), }
-  }
+  { v: d.low.add_low(bls_fp_correction(d.borrow)), }
 }
 
 ///|
@@ -383,11 +394,7 @@ pub fn BlsFp::double(self : BlsFp) -> BlsFp {
 ///|
 // Modular halving also works on Montgomery representatives (2p < R).
 fn BlsFp::half(self : BlsFp) -> BlsFp {
-  let t = if (self.v.l0 & 1UL) == 0UL {
-    self.v
-  } else {
-    self.v.add_low(bls_fp_modulus)
-  }
+  let t = self.v.add_low(bls_fp_correction(self.v.l0 & 1UL))
   {
     v: BlsFpLimbs::new(
       (t.l0 >> 1) | (t.l1 << 63),

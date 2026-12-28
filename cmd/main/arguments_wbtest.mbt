@@ -1,4 +1,5 @@
 ///|
+#cfg(any(target="wasm", target="native"))
 async test "eip197 rejects trailing arguments" {
   let result = Ok(run(["eip197", "empty", "unexpected"])) catch {
     error => Err(error)
@@ -10,6 +11,7 @@ async test "eip197 rejects trailing arguments" {
 }
 
 ///|
+#cfg(any(target="wasm", target="native"))
 async test "inspect rejects an unknown output format" {
   let result = Ok(run(["inspect", "cubic", "--format", "typo"])) catch {
     error => Err(error)
@@ -21,6 +23,7 @@ async test "inspect rejects an unknown output format" {
 }
 
 ///|
+#cfg(any(target="wasm", target="native"))
 async fn expect_invalid_option(args : Array[String], expected : String) -> Unit {
   let result = Ok(run(args)) catch { error => Err(error) }
   assert_true(
@@ -30,6 +33,7 @@ async fn expect_invalid_option(args : Array[String], expected : String) -> Unit 
 }
 
 ///|
+#cfg(any(target="wasm", target="native"))
 async test "a following option cannot supply a missing value" {
   expect_invalid_option(
     ["bls-groth16-prove", "cubic", "--out-dir", "--solidity"],
@@ -48,6 +52,7 @@ async test "a following option cannot supply a missing value" {
 }
 
 ///|
+#cfg(any(target="wasm", target="native"))
 async test "single-value options cannot be repeated" {
   expect_invalid_option(
     [
@@ -79,6 +84,7 @@ async test "single-value options cannot be repeated" {
 }
 
 ///|
+#cfg(any(target="wasm", target="native"))
 async test "BLS Groth16 round trip is limited to file inputs" {
   expect_invalid_option(
     ["bls-groth16-prove", "cubic", "--out-dir", "out", "--check-roundtrip"],

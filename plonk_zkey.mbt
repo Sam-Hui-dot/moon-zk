@@ -43,7 +43,7 @@ pub fn plonk_zkey_from_bytes(data : BytesView) -> PlonkZkey raise ZkError {
     roots,
     vk.k1,
     vk.k2,
-    a => radix2_fft_in_place(a, twiddles),
+    a => radix2_fft_core(a, twiddles, padded4=true),
   )
   let powers = zkey_points(sections, 14U, n + 6, 64, zkey_g1)
   let srs = kzg_owned_points(powers, vk.tau_g2)

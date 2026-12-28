@@ -42,7 +42,10 @@ fn bls_zkey_g1(data : BytesView, offset : Int32) -> BlsG1 raise ZkError {
     bls_zkey_fp(data, offset),
     bls_zkey_fp(data, offset + 48),
   )
-  p.require_subgroup()
+  // from_xy_or_zero checked the curve equation above.
+  if !p.has_prime_order() {
+    raise ZkError::InvalidSubgroup("BLS G1 outside subgroup at \{offset}")
+  }
   p
 }
 
@@ -52,7 +55,10 @@ fn bls_zkey_g2(data : BytesView, offset : Int32) -> BlsG2 raise ZkError {
     BlsFp2::new(bls_zkey_fp(data, offset), bls_zkey_fp(data, offset + 48)),
     BlsFp2::new(bls_zkey_fp(data, offset + 96), bls_zkey_fp(data, offset + 144)),
   )
-  p.require_subgroup()
+  // from_xy_or_zero checked the curve equation above.
+  if !p.has_prime_order() {
+    raise ZkError::InvalidSubgroup("BLS G2 outside subgroup at \{offset}")
+  }
   p
 }
 

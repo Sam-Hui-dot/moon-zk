@@ -48,6 +48,7 @@ let usage : String =
   #|moon-zk bench [--iters N] [--circuit CIRCUIT|poseidon_merkle_d10]
 
 ///|
+#cfg(not(target="wasm-gc"))
 fn os_entropy() -> Bytes raise @moon-zk.ZkError {
   guard @env.rand(2048) is Some(entropy) else {
     raise @moon-zk.ZkError::InvalidInput(
@@ -996,6 +997,7 @@ async fn run(args : Array[String]) -> Int32 {
 }
 
 ///|
+#cfg(any(target="native", target="wasm"))
 async fn main {
   let args = @env.args()
   if args.length() == 2 && (args[1] == "--help" || args[1] == "-h") {
@@ -1017,4 +1019,51 @@ async fn main {
     }
   }
   @env.exit(exit_code)
+}
+
+///|
+#cfg(target="wasm-gc")
+fn os_entropy() -> Bytes raise @moon-zk.ZkError {
+  guard @fs.random_bytes(2048) is Some(entropy) else {
+    raise @moon-zk.ZkError::InvalidInput(
+      "Node cryptographic random source unavailable",
+    )
+  }
+  entropy
+}
+
+///|
+#cfg(target="js")
+fn node_args() -> Array[String] {
+  @env.args()[1:].to_owned()
+}
+
+///|
+#cfg(target="wasm-gc")
+fn node_args() -> Array[String] {
+  @fs.args()
+}
+
+///|
+// With synchronous Node I/O the command does not suspend.
+#cfg(any(target="js", target="wasm-gc"))
+fn run_node(work : async () -> Unit noraise) -> Unit = "%async.run"
+
+///|
+#cfg(any(target="js", target="wasm-gc"))
+fn main {
+  let args = node_args()
+  if args.length() == 2 && (args[1] == "--help" || args[1] == "-h") {
+    println(usage)
+    return
+  }
+  run_node(() => {
+    let code = run(args[1:].to_owned()) catch {
+      error => {
+        println(@moon-zk.error_message(error))
+        2
+      }
+    }
+    @env.exit(code)
+  })
 }

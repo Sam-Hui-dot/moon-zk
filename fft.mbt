@@ -39,27 +39,17 @@ pub fn fft_in_place(a : Array[Fr], omega : Fr) -> Unit {
 
 ///|
 fn radix2_fft_in_place(a : Array[Fr], powers : Array[Fr]) -> Unit {
+  radix2_fft_core(a, powers, padded4=false)
+}
+
+///|
+fn radix2_fft_core(a : Array[Fr], powers : Array[Fr], padded4~ : Bool) -> Unit {
   let n = a.length()
   if n <= 1 {
     return
   }
-  // Bit-reversal permutation
-  let mut j = 0
-  for i = 1; i < n; i = i + 1 {
-    let mut bit = n >> 1
-    while (j & bit) != 0 {
-      j = j ^ bit
-      bit = bit >> 1
-    }
-    j = j ^ bit
-    if i < j {
-      let tmp = a[i]
-      a[i] = a[j]
-      a[j] = tmp
-    }
-  }
-  // Butterfly stages
-  let mut len = 2
+  radix2_prepare(a, padded4~)
+  let mut len = if padded4 { 8 } else { 2 }
   while len <= n {
     let step = n / len
     let half = len >> 1
@@ -249,4 +239,34 @@ fn qap_quotient(
   }
   let _ = a.pop()
   a
+}
+
+///|
+fn[T] radix2_prepare(a : Array[T], padded4~ : Bool) -> Unit {
+  let n = a.length()
+  // Bit-reversal permutation
+  let mut j = 0
+  for i = 1; i < n; i = i + 1 {
+    let mut bit = n >> 1
+    while (j & bit) != 0 {
+      j = j ^ bit
+      bit = bit >> 1
+    }
+    j = j ^ bit
+    if i < j {
+      let tmp = a[i]
+      a[i] = a[j]
+      a[j] = tmp
+    }
+  }
+  // With n/4 coefficients and zero padding, bit reversal puts
+  // [x, 0, 0, 0] in each block. The first two stages give [x,x,x,x].
+  if padded4 {
+    for i = 0; i < n; i = i + 4 {
+      let x = a[i]
+      a[i + 1] = x
+      a[i + 2] = x
+      a[i + 3] = x
+    }
+  }
 }

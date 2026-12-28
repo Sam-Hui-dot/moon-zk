@@ -27,6 +27,32 @@ Pure-MoonBit Optimal Ate pairings on **BN254 (alt_bn128)** and **BLS12-381**, wi
 - `Sam-Hui-dot/moon-zk@0.9.0` is published on [Mooncakes](https://mooncakes.io/docs/Sam-Hui-dot/moon-zk) · [0.9.0 发版回执](docs/release-verification.json)
 - **License**: Apache-2.0
 
+## Z19 · 官方 Circom 双曲线互操作（开发分支）
+
+运行 `python demo/verify_circom.py`。脚本按 SHA-256 校验官方 Circom v2.2.3 编译器，用它生成 R1CS、Wasm 和 JS 见证计算器。下表三条电路均为本仓库自写的 Apache-2.0 实现。各自完成原生 R1CS 读取，以及 snarkjs 0.7.4 建钥、MoonBit 加载二进制密钥和见证、Groth16 / PLONK 双向出证验真、合约本地执行。每项公开输入和证明的篡改在两个方向均被拒绝。
+
+| 电路 | 曲线 | R1CS 约束 | PLONK 门 | EVM 拒绝数（Groth16 / PLONK） |
+|---|---|---:|---:|---:|
+| member · 8 层私密路径、成员根和作用域内防重标识 | BN254 | 5,222 | 7,183 | 8 / 21 |
+| balance · 金额承诺与 64 位余额下限 | BN254 | 715 | 1,098 | 7 / 20 |
+| spend · 票据承诺开口和作用域绑定 | BLS12-381 | 1,038 | 1,431 | 20 / 28 |
+
+这些电路采用仓库的 Poseidon 参数生成方法，未验证与特定 Semaphore 部署的参数兼容性。应用须核对已登记的根或承诺、指定作用域并保存已用标识。测试见证和本地仪式仅供复现，未经独立安全审计。
+
+相对冻结基线 `34bd66a`，同机五轮交替冷进程中位数如下（毫秒）。每格为基线 → Z19，墙钟包含启动、文件读写和退出。这里沿用原应用密钥，和上方三条新编译电路分开计量。
+
+| 应用 | 加载 | 出证 | 墙钟 |
+|---|---:|---:|---:|
+| BN EdDSA G | 659.8 → 656.0 | 544.5 → 512.5 | 1249.8 → 1207.6 |
+| BN d8 G | 182.1 → 177.4 | 259.9 → 243.6 | 470.6 → 454.0 |
+| BN d8 P | 391.1 → 377.3 | 1030.0 → 984.9 | 1461.5 → 1399.7 |
+| BLS d8 G | 1571.4 → 1516.5 | 496.7 → 472.7 | 2100.1 → 2015.1 |
+| BLS d8 P | 1480.3 → 1418.4 | 1837.4 → 1785.0 | 3338.4 → 3246.1 |
+
+G 表示 Groth16，P 表示 PLONK。BLS d8 PLONK 单独验真从 7.93 增至 8.72 毫秒。保留了基域减法和除二的掩码修正、PLONK 密钥表零填充 FFT 的前两级合并。每个点仍独立检查规范编码、曲线方程和子群归属，BLS 公开子群接口也先检查曲线方程。
+
+用 `python demo/generate_verification_receipt.py --check` 离线核对[回执](docs/verification-receipt.json)。[完整计时、消融与复现步骤](docs/conformance.md#sprint-z19-circom-and-key-loading)区分了本次开发结果与已发布的 0.9.0。
+
 ## Z18 · 双曲线出证与应用验真
 
 核心库仅依赖 MoonBit core（`moonbitlang/core`），CLI 工具使用官方 `moonbitlang/async`。两条曲线都能读取 snarkjs 密钥、用本地见证出证、交叉验证并导出以太坊合约。Mooncakes 0.9.0 已涵盖 Z18。

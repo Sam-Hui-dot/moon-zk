@@ -45,7 +45,7 @@ pub fn bls_plonk_zkey_from_bytes(
     roots,
     vk.k1,
     vk.k2,
-    a => bls_radix2_fft_in_place(a, twiddles),
+    a => bls_radix2_fft_core(a, twiddles, padded4=true),
   )
   let powers = zkey_points(sections, 14U, n + 6, 96, bls_zkey_g1)
   for point in powers {

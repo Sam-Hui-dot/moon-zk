@@ -568,16 +568,21 @@ let bls_g1_beta : BlsFp = BlsFp::from_montgomery({
 
 ///|
 pub fn BlsG1::is_in_subgroup(self : BlsG1) -> Bool {
+  self.is_on_curve() && self.has_prime_order()
+}
+
+///|
+// Precondition: affine curve membership has already been checked.
+fn BlsG1::has_prime_order(self : BlsG1) -> Bool {
   if self.infinity {
     return true
   }
-  let phi : BlsG1 = { x: self.x.mul(bls_g1_beta), y: self.y, infinity: false, }
   self
   .to_projective()
   .mul_seed()
   .mul_seed()
   .neg()
-  .same_point(phi.to_projective())
+  .same_point(self.phi().to_projective())
 }
 
 ///|
